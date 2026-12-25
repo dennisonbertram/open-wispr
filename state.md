@@ -8,8 +8,8 @@
 ## Progress
 
 - [x] Step 1: Intake — repo initialized, 4 intake decisions recorded in `decisions.md`
-- [ ] Step 2: Research (in progress — 3 parallel research threads)
-- [ ] Step 3: Stories, adversarial review, and scope
+- [x] Step 2: Research — `research.md` written (full Wispr Flow story enumeration, design/UX reference, competitors, macOS Apple Silicon feasibility)
+- [ ] Step 3: Stories, adversarial review, and scope — initial `docs/ux-paths/catalog.md` drafted (14 stories); ready for 4 parallel adversarial reviewers
 - [ ] Step 4: Brief and riskiest assumptions
 - [ ] Step 5: Interpretation check
 - [ ] Step 6: Design direction and mockups
@@ -21,4 +21,4 @@
 
 ## Next action
 
-Synthesize parallel research results into `research.md`, commit, and move to Step 3.
+Run 4 parallel adversarial reviewers (Missing users, Lifecycle, Failure & abuse, Skeptic) on `docs/ux-paths/catalog.md`, then merge into `scope.md` and refine the v1 catalog.
