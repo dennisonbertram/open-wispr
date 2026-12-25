@@ -1,21 +1,22 @@
 # UX Path Catalog: Open Wispr
 
 Generated: 2026-12-25
-Total Stories: 9
+Total Stories: 10
 
 ## Coverage Matrix
 
 | Feature Area | Stories | Gaps |
 |---|---|---|
 | Onboarding & Setup | STORY-001, STORY-002 | Multi-language model switcher (Later: STORY-014) |
-| Push-to-Talk Dictation | STORY-003 | Hands-free lock & 14-day audio retry (Later: STORY-004, STORY-005) |
-| Meeting Auto-Detection & Capture | STORY-006 | Mid-meeting private dictation (Later: STORY-008) |
+| Push-to-Talk Dictation | STORY-003, STORY-008 | Hands-free lock & 14-day audio retry (Later: STORY-004, STORY-005) |
+| Meeting Auto-Detection & Capture | STORY-006, STORY-008 | In-person conference room multi-mic (handled via single-mic toggle in STORY-009) |
 | Speaker Identification & Review | STORY-009, STORY-010, STORY-011 | Cross-meeting Q&A & MCP server (Later: STORY-017) |
 | Personalization & Resilience | STORY-012, STORY-015 | Snippets, Styles, Command Mode, Vibe Coding (Later: STORY-016) |
 
 ## Story Dependency Graph
 - `STORY-001` (First-run permissions & model download) must complete before `STORY-003` (Dictation) and `STORY-006` (Meeting auto-detect & capture).
-- `STORY-006` (Meeting capture) must complete before `STORY-009` (Speaker identification & 1-click rename), `STORY-010` (Meeting summary & Markdown export), and `STORY-011` (Search past meetings).
+- `STORY-006` (Meeting capture) must complete before `STORY-008` (Mid-meeting private dictation), `STORY-009` (Speaker identification & 1-click rename), `STORY-010` (Meeting summary & Markdown export), and `STORY-011` (Search past meetings).
+- `STORY-008` depends on both `STORY-003` and `STORY-006`.
 - `STORY-012` (Personal dictionary) feeds vocabulary biasing into both `STORY-003` and `STORY-006`.
 - `STORY-015` (Recovery) guards `STORY-001`, `STORY-003`, and `STORY-006` across macOS updates, crashes, and sleep/wake cycles.
 
@@ -121,6 +122,28 @@ Total Stories: 9
 - Passive media (YouTube/Spotify): Output-only processes (`IsRunningInput == 0`) never trigger meeting detection
 - Silent CoreAudio TCC denial/revocation mid-call: If target app has active output (`IsRunningOutput == 1`) while tap receives bit-exact `0.0` buffers, shows live warning banner linking to System Audio settings while preserving `You` channel
 - Disk space drops during a long call: Polls every 30s; warns at <300 MB and gracefully closes audio capture at <100 MB while preserving SQLite transcript text
+
+## STORY-008: Dictate Privately During a Recorded Meeting
+
+**Type**: short
+**Topic**: Meeting Auto-Detection & Capture
+**Persona**: User on a Zoom, Google Meet, or Slack Huddle who wants to send a quick Slack DM or jot a private note using `fn` dictation
+**Goal**: Hold `fn` mid-meeting to dictate into another app without leaking the private words into the meeting transcript or interrupting remote participant capture
+**Preconditions**: Active meeting recording in progress (`STORY-006`)
+**Ideal path**: 3 steps — focus target app and hold `fn`, speak private note, release `fn`
+**Alternate paths**: Type directly instead of dictating
+
+### Steps
+1. While a meeting is actively recording, focus another app (e.g., Slack DM or Cursor) and hold `fn` → Open Wispr routes microphone frames exclusively to the dictation buffer while muting the meeting's `You` channel; CoreAudio Process Tap continues recording `Remote` participants uninterrupted, and media auto-mute is suppressed
+2. Speak private note and release `fn` → Cleaned text inserts at the cursor without touching clipboard history; the meeting transcript inserts a subtle `[Dictation pause — 4s]` marker and excludes the private words
+3. Microphone frames automatically resume feeding the meeting's `You` channel → Zero gap in remote participant transcription
+
+### Variations
+- Tap-to-Toggle mode active: First tap pauses meeting `You` channel and starts dictation; second tap inserts text and resumes meeting `You` channel
+
+### Edge Cases
+- Accidental short tap (<0.4s): Resumes `You` channel immediately without inserting a `[Dictation pause]` marker
+- Meeting ends while `fn` is held: Finishes the dictation cleanly and triggers meeting finalization right after
 
 ## STORY-009: Identify Speakers Automatically & Rename in One Click
 

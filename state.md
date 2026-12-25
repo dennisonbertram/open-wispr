@@ -9,10 +9,10 @@
 
 - [x] Step 1: Intake — repo initialized, 4 intake decisions recorded in `decisions.md`
 - [x] Step 2: Research — `research.md` written
-- [x] Step 3: Stories, adversarial review, and scope — 4 adversarial reviews merged into `scope.md` and trimmed 9-story v1 `docs/ux-paths/catalog.md`
+- [x] Step 3: Stories, adversarial review, and scope — 4 adversarial reviews merged into `scope.md` and `docs/ux-paths/catalog.md`
 - [x] Step 4: Brief and riskiest assumptions — `brief.md` written, local Apple Silicon SDK verified
-- [ ] Step 5: Interpretation check (in progress — 3 fresh subagents reading user prompt + decisions + brief)
-- [ ] Step 6: Design direction and mockups
+- [x] Step 5: Interpretation check — 3 independent readers compared; 3 user decisions (D-05, D-06, D-07) and 8 engineering assumptions (A-01..A-08) recorded; `catalog.md` (10 stories), `scope.md`, and `brief.md` updated
+- [ ] Step 6: Design direction and mockups (in progress)
 - [ ] Step 7: Prototype
 - [ ] Step 8: UX review and fixes
 - [ ] Step 9: Write the spec (PRD, architecture, build plan, trace, SPEC)
@@ -21,4 +21,4 @@
 
 ## Next action
 
-Compare the 3 interpretation check outputs, sort ambiguities into ask vs assume, ask any consequential questions, update `decisions.md` and docs, and move to Step 6.
+Create 3 distinct visual design directions in `mockups/directions.html` (referencing Wispr Flow's editorial aesthetic vs native macOS studio vs high-craft dark precision), pick the best direction, write `design.md`, and mock up all v1 views.

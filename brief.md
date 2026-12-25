@@ -30,8 +30,8 @@ Users on Apple Silicon Macs already have hardware capable of running 120x–200x
 
 ## v1 Summary
 
-- **In v1 (9 stories):** First-run guided TCC permissions & local model setup (`STORY-001`), Settings for hotkey/mic/BYO API/storage & clean uninstall (`STORY-002`), clipboard-safe `fn` push-to-talk dictation (`STORY-003`), auto-detected + manual bot-free meeting capture for Zoom/Meet/Slack Huddles (`STORY-006`), local WeSpeaker speaker ID + Calendar suggestions + 1-click rename (`STORY-009`), local `Qwen3-4B` (or BYO) summaries & Markdown export (`STORY-010`), SQLite FTS5 meeting search (`STORY-011`), manual Personal Dictionary (`STORY-012`), and crash/sleep/post-update TCC recovery (`STORY-015`).
-- **Out of v1:** Hands-free `fn+Space` lock, 14-day dictation audio retry, mid-meeting private dictation, multi-engine 99-language WhisperKit switcher, Snippets/Styles/Command Mode/Vibe Coding, cross-meeting Q&A/MCP server, Intel/Windows/mobile, and cloud sync.
+- **In v1 (10 stories):** First-run guided TCC permissions & local model setup (`STORY-001`), Settings for hotkey/mic/BYO API/storage & clean uninstall (`STORY-002`), clipboard-safe `fn` push-to-talk dictation (`STORY-003`), auto-detected (10s countdown banner + optional instant auto-start) & manual bot-free meeting capture for Zoom/Meet/Slack Huddles (`STORY-006`), mid-meeting private `fn` dictation that mutes the meeting `You` channel (`STORY-008`), local WeSpeaker speaker ID + Calendar suggestions + 1-click current-meeting rename & opt-in voiceprint save (`STORY-009`), local `Qwen3-4B` (or BYO) summaries & Markdown export (`STORY-010`), SQLite FTS5 meeting search (`STORY-011`), manual Personal Dictionary (`STORY-012`), and crash/sleep/post-update TCC recovery (`STORY-015`).
+- **Out of v1:** Hands-free `fn+Space` lock, 14-day dictation audio retry, multi-engine 99-language WhisperKit switcher, Snippets/Styles/Command Mode/Vibe Coding, cross-meeting Q&A/MCP server, Intel/Windows/mobile, and cloud sync.
 
 ## Riskiest Technical Assumptions
 
