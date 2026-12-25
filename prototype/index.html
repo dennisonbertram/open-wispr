@@ -11,8 +11,8 @@
   <header class="macos-bar" role="banner">
     <div class="macos-left">
       <strong>Open Wispr Prototype</strong>
-      <label for="sim-state" class="sr-only" style="position:absolute;left:-9999px;">Simulate State</label>
-      <select id="sim-state" class="bar-select" aria-label="Simulate App State">
+      <label for="sim-state" class="sr-only">Simulate App State</label>
+      <select id="sim-state" class="bar-select">
         <option value="normal">State: Normal (Seeded)</option>
         <option value="onboarding">State: First-Run Onboarding (VIEW-01)</option>
         <option value="empty">State: Empty Meetings</option>
@@ -54,9 +54,9 @@
   </aside>
 
   <!-- VIEW-02: Meeting Auto-Detection Banner -->
-  <aside id="detect-banner" class="detect-banner" role="alert" aria-live="polite">
+  <aside id="detect-banner" class="detect-banner" role="region" aria-label="Meeting detected">
     <div class="row-between">
-      <strong id="detect-title">Google Meet detected</strong>
+      <strong id="detect-title" aria-live="polite">Google Meet detected</strong>
       <span id="detect-countdown" class="mono">0:10</span>
     </div>
     <p id="detect-sub" style="font-size:12.5px;color:var(--text-secondary);">Captures You (Mic) + Remote via CoreAudio Process Tap. Zero bots join.</p>
@@ -64,7 +64,7 @@
     <div class="row-between">
       <button id="btn-detect-start" class="btn">Start Transcribing</button>
       <button id="btn-detect-notice" class="btn-sec">Copy Notice</button>
-      <button id="btn-detect-dismiss" class="btn-sec" aria-label="Dismiss">✕</button>
+      <button id="btn-detect-dismiss" class="btn-sec" aria-label="Dismiss meeting banner">✕</button>
     </div>
   </aside>
 
@@ -77,10 +77,9 @@
           <span class="brand-name">Open Wispr</span>
         </div>
         <div class="nav-list">
-          <button class="nav-btn active" data-view="meetings">Meetings <span id="nav-count" class="mono">3</span></button>
+          <button class="nav-btn active" data-view="meetings" aria-current="page">Meetings <span id="nav-count" class="mono">3</span></button>
           <button class="nav-btn" data-view="dictionary">Dictionary <span id="dict-count" class="mono">3</span></button>
           <button class="nav-btn" data-view="settings">Settings <span class="mono">⌘,</span></button>
-          <button class="nav-btn" data-view="onboarding">Setup Wizard</button>
         </div>
       </div>
       <div class="privacy-pill" id="sidebar-privacy">
@@ -93,14 +92,14 @@
       <!-- STORY-015 Recovery Banners -->
       <div id="banner-tcc" class="recovery-strip" role="alert">
         <span><strong>Permissions need refresh:</strong> Accessibility &amp; System Audio reset after macOS update.</span>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="btn-fix-tcc" class="btn">Re-verify Permissions</button>
           <button id="btn-copy-tccutil" class="btn-sec">Copy tccutil Hint</button>
         </div>
       </div>
       <div id="banner-crash" class="recovery-strip" role="alert">
         <span><strong>Interrupted meeting recovered (42 min):</strong> Local WAL audio chunks found after unexpected quit.</span>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button id="btn-recover-crash" class="btn">Finalize &amp; Transcribe</button>
           <button id="btn-discard-crash" class="btn-sec">Discard</button>
         </div>
@@ -111,13 +110,13 @@
         <div class="page-pad">
           <div>
             <h1 class="detail-title">Welcome to Open Wispr</h1>
-            <p style="color:var(--text-secondary);margin-top:6px;">Free, 100% local voice dictation and bot-free meeting transcription on Apple Silicon. Zero bytes leave your Mac.</p>
+            <p style="color:var(--text-secondary);margin-top:6px;">Free, 100% local voice dictation and bot-free meeting transcription on Apple Silicon. Zero bytes leave your Mac by default.</p>
           </div>
           <div class="card">
-            <div class="row-between"><strong>1. macOS Permissions</strong><span id="ob-perm-status" class="mono">0 / 4 granted</span></div>
-            <div class="row-between"><span>Microphone, Input Monitoring &amp; Accessibility (for fn-key &amp; cursor paste)</span><button id="ob-grant-core" class="btn-sec">Grant Core Permissions</button></div>
+            <div class="row-between"><strong>1. macOS Permissions</strong><span id="ob-perm-status" class="mono">0 / 3 steps checked</span></div>
+            <div class="row-between"><span>Microphone, Input Monitoring &amp; Accessibility (fn-key &amp; cursor paste)</span><button id="ob-grant-core" class="btn-sec">Grant Core Permissions</button></div>
             <div class="row-between"><span>System Audio Recording (CoreAudio Process Tap — no Screen Recording)</span><button id="ob-grant-audio" class="btn-sec">Grant &amp; Play Verification Chime</button></div>
-            <div class="row-between"><span>macOS Calendar (Optional — suggests meeting titles &amp; attendee names)</span><button id="ob-grant-cal" class="btn-sec">Grant Calendar (Optional)</button></div>
+            <div class="row-between"><span>macOS Calendar (Optional — meeting titles &amp; attendee suggestions)</span><button id="ob-grant-cal" class="btn-sec">Grant Calendar (Optional)</button></div>
             <p style="font-size:12px;color:var(--text-secondary);">Tip: Set <em>System Settings → Keyboard → Press 🌐 key to → Do Nothing</em> to prevent Emoji picker conflicts.</p>
           </div>
           <div class="card">
@@ -130,8 +129,8 @@
             </div>
           </div>
           <div class="card">
-            <strong>3. Test Push-to-Talk Dictation</strong>
-            <textarea id="ob-sandbox" class="input" rows="2" placeholder="Focus here, then hold the fn button below to test dictation..."></textarea>
+            <label for="ob-sandbox"><strong>3. Test Push-to-Talk Dictation</strong></label>
+            <textarea id="ob-sandbox" class="input" rows="2" placeholder="Focus here, then hold 'Hold fn to Dictate' on the Flow Bar below..."></textarea>
             <div class="row-between">
               <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;"><input type="checkbox" id="ob-login" checked /> Launch Open Wispr at login</label>
               <button id="ob-finish" class="btn">Finish Setup</button>
@@ -148,12 +147,13 @@
               <strong style="font-size:14px;">Meetings</strong>
               <button id="btn-new-meeting" class="btn" style="padding:5px 10px;font-size:12px;">+ Record</button>
             </div>
-            <input id="meeting-search" class="input" type="search" placeholder="Search transcripts & speakers (⌘K)..." aria-label="Search meetings" />
+            <label for="meeting-search" class="sr-only">Search meetings and speakers</label>
+            <input id="meeting-search" class="input" type="search" placeholder="Search transcripts &amp; speakers (⌘K)..." />
             <div class="chip-row" role="group" aria-label="Filter by platform">
-              <button class="chip active" data-platform="all">All</button>
-              <button class="chip" data-platform="Google Meet">Google Meet</button>
-              <button class="chip" data-platform="Zoom">Zoom</button>
-              <button class="chip" data-platform="Slack Huddle">Slack Huddle</button>
+              <button class="chip active" data-platform="all" aria-pressed="true">All</button>
+              <button class="chip" data-platform="Google Meet" aria-pressed="false">Google Meet</button>
+              <button class="chip" data-platform="Zoom" aria-pressed="false">Zoom</button>
+              <button class="chip" data-platform="Slack Huddle" aria-pressed="false">Slack Huddle</button>
             </div>
             <div id="meetings-list" style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;"></div>
           </div>
@@ -164,10 +164,10 @@
             <!-- Interactive Target App Box for STORY-003 & STORY-008 -->
             <div class="dictation-sandbox">
               <div class="sandbox-head">
-                <strong style="font-size:12.5px;">Simulated Active App (Slack / Cursor) — Test Clipboard-Safe <code>fn</code> Dictation</strong>
-                <span class="mono">AXUIElement + TransientType (400ms restore)</span>
+                <label for="target-textbox" style="font-size:12.5px;font-weight:600;">Simulated Active App (Slack / Cursor) — Test Clipboard-Safe <code>fn</code> Dictation</label>
+                <span class="mono" id="sandbox-delay-label">AXUIElement + TransientType (400ms restore)</span>
               </div>
-              <textarea id="target-textbox" class="input" rows="2" placeholder="Click here to focus cursor, then press & hold the 'Hold fn to Dictate' button on the Flow Bar below..."></textarea>
+              <textarea id="target-textbox" class="input" rows="2" placeholder="Click here to focus cursor, then hold 'Hold fn to Dictate' (or press Space/Enter while focused on it)..."></textarea>
             </div>
           </div>
         </div>
@@ -176,21 +176,26 @@
       <!-- VIEW-05: Personal Dictionary -->
       <section id="view-dictionary" class="view" aria-label="Personal Dictionary">
         <div class="page-pad">
-          <div class="row-between">
-            <div>
-              <h1 class="detail-title">Personal Dictionary</h1>
-              <p style="color:var(--text-secondary);margin-top:4px;">Custom jargon and <code>Misspelling → Correct</code> rules applied to both local ASR and LLM cleanup.</p>
-            </div>
+          <div>
+            <h1 class="detail-title">Personal Dictionary</h1>
+            <p style="color:var(--text-secondary);margin-top:4px;">Custom jargon and <code>Misspelling → Correct</code> rules applied to both local ASR and LLM cleanup.</p>
           </div>
           <form id="dict-form" class="card" novalidate>
-            <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;">
-              <input id="dict-from" class="input" placeholder="Misspelling (optional, e.g. whisper flow)" maxlength="65" />
-              <input id="dict-to" class="input" placeholder="Exact term (e.g. Wispr Flow or CoreAudio)" required maxlength="65" />
+            <div class="dict-grid">
+              <div>
+                <label for="dict-from" class="sr-only">Misspelling (optional)</label>
+                <input id="dict-from" class="input" placeholder="Misspelling (optional, e.g. whisper flow)" maxlength="65" />
+              </div>
+              <div>
+                <label for="dict-to" class="sr-only">Exact target term</label>
+                <input id="dict-to" class="input" placeholder="Exact term (e.g. Wispr Flow or CoreAudio)" required maxlength="65" />
+              </div>
               <button type="submit" class="btn">Add Term</button>
             </div>
             <div id="dict-err" class="err-text" role="alert"></div>
           </form>
-          <input id="dict-filter" class="input" type="search" placeholder="Filter dictionary..." aria-label="Filter dictionary" />
+          <label for="dict-filter" class="sr-only">Filter dictionary</label>
+          <input id="dict-filter" class="input" type="search" placeholder="Filter dictionary..." />
           <div id="dict-list" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
       </section>
@@ -203,15 +208,15 @@
           <div class="card">
             <strong>Shortcuts &amp; Dictation</strong>
             <div class="row-between">
-              <span>Activation Mode</span>
-              <select id="set-activation" class="input" style="width:220px;">
+              <label for="set-activation">Activation Mode</label>
+              <select id="set-activation" class="input ctrl-select">
                 <option value="hold">Hold to Talk (Default)</option>
                 <option value="toggle">Tap to Toggle (Accessibility)</option>
               </select>
             </div>
             <div class="row-between">
-              <span>Push-to-Talk Keys (up to 2)</span>
-              <select id="set-hotkey" class="input" style="width:220px;">
+              <label for="set-hotkey">Push-to-Talk Keys (up to 2)</label>
+              <select id="set-hotkey" class="input ctrl-select">
                 <option value="fn + Right ⌘">fn (Built-in) + Right ⌘ (External)</option>
                 <option value="fn">fn (Globe) only</option>
                 <option value="F13">F13 (External Keyboard)</option>
@@ -220,19 +225,22 @@
             </div>
             <div id="set-iso-warn" class="err-text" style="display:none;">Warning: Right Option acts as AltGr on European/ISO layouts and may block typing { } [ ] @.</div>
             <div class="row-between">
-              <span>Electron Clipboard Restore Delay (<span id="delay-val">400</span> ms)</span>
-              <input id="set-delay" type="range" min="150" max="800" step="50" value="400" style="width:220px;" />
+              <label for="set-delay">Electron Clipboard Restore Delay (<span id="delay-val">400</span> ms)</label>
+              <input id="set-delay" type="range" min="150" max="800" step="50" value="400" class="ctrl-select" />
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
               <input type="checkbox" id="set-autostart" /> Instant zero-click auto-start on detected meetings (skips 10s countdown)
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;">
+              <input type="checkbox" id="set-hide-share" /> Hide Flow Bar during screen sharing (menu bar ● REC stays visible)
             </label>
           </div>
 
           <div class="card">
             <strong>Audio &amp; Microphones</strong>
             <div class="row-between">
-              <span>Microphone Priority #1</span>
-              <select id="set-mic" class="input" style="width:240px;">
+              <label for="set-mic">Microphone Priority #1</label>
+              <select id="set-mic" class="input ctrl-select">
                 <option value="MacBook Pro Mic">MacBook Pro Built-In Mic (Lowest latency)</option>
                 <option value="Shure MV7 USB">Shure MV7 USB</option>
                 <option value="AirPods Pro">AirPods Pro (HFP wake delay)</option>
@@ -249,19 +257,22 @@
               <input type="checkbox" id="set-raw-asr" /> Raw ASR only for dictation (&lt;200 ms, recommended for 8 GB Macs)
             </label>
             <div class="row-between">
-              <span>Meeting Summary Provider</span>
-              <select id="set-byo-provider" class="input" style="width:240px;">
+              <label for="set-byo-provider">Meeting Summary Provider</label>
+              <select id="set-byo-provider" class="input ctrl-select">
                 <option value="local">Local Qwen3-4B 4-bit (MLX · 0 B cloud)</option>
                 <option value="anthropic">BYO Anthropic API (HTTPS)</option>
+                <option value="openai">BYO OpenAI-Compatible API (HTTPS)</option>
                 <option value="ollama">Local Ollama (http://localhost:11434)</option>
               </select>
             </div>
             <div id="byo-fields" style="display:none;flex-direction:column;gap:8px;">
-              <input id="set-byo-url" class="input" value="https://api.anthropic.com/v1" placeholder="Endpoint URL (https:// required for remote)" />
-              <input id="set-byo-key" class="input" type="password" placeholder="API Key (stored in macOS Keychain)" />
+              <label for="set-byo-url" class="mono">Endpoint URL (https:// required for remote)</label>
+              <input id="set-byo-url" class="input" value="https://api.anthropic.com/v1" />
+              <label for="set-byo-key" class="mono">API Key (stored in macOS Keychain)</label>
+              <input id="set-byo-key" class="input" type="password" placeholder="sk-..." />
               <div class="row-between">
                 <button id="btn-test-byo" class="btn-sec">Validate &amp; Save to Keychain</button>
-                <span id="byo-msg" class="mono"></span>
+                <span id="byo-msg" class="mono" role="status" aria-live="polite"></span>
               </div>
             </div>
           </div>
@@ -269,20 +280,20 @@
           <div class="card">
             <strong>Privacy, Retention &amp; Storage</strong>
             <div class="row-between">
-              <span>Raw Meeting Audio Retention</span>
-              <select id="set-retention" class="input" style="width:240px;">
+              <label for="set-retention">Raw Meeting Audio Retention</label>
+              <select id="set-retention" class="input ctrl-select">
                 <option value="14d">Keep 14 days (Default)</option>
                 <option value="immediate">Delete immediately after transcription</option>
                 <option value="forever">Keep forever</option>
               </select>
             </div>
             <div class="row-between">
-              <span>Auto-Export Finished Meetings to Folder</span>
-              <input id="set-obsidian" class="input" style="width:240px;" placeholder="~/Obsidian/Meetings (optional)" />
+              <label for="set-obsidian">Auto-Export Finished Meetings to Folder</label>
+              <input id="set-obsidian" class="input ctrl-select" placeholder="~/Obsidian/Meetings (optional)" />
             </div>
             <div class="row-between">
               <span>Saved Local Voiceprints</span>
-              <span id="saved-voices-list" class="mono">Alex Rivera</span>
+              <div id="saved-voices-list" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
             </div>
             <div class="row-between" style="padding-top:6px;border-top:1px solid var(--border);">
               <span class="mono">Disk: 3.9 GB models · 142 MB audio · 12 MB SQLite</span>
@@ -295,9 +306,9 @@
   </div>
 
   <!-- VIEW-02: Floating Flow Bar (Bottom-Center Pill) -->
-  <div id="flow-bar" class="flow-bar idle" role="status" aria-live="polite">
+  <div id="flow-bar" class="flow-bar idle">
     <div class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
-    <span id="flow-label">Ready</span>
+    <span id="flow-label" class="flow-label" role="status" aria-live="polite">Ready</span>
     <button id="btn-fn-ptt" class="bar-btn" style="background:rgba(255,255,255,0.16);">Hold fn to Dictate</button>
   </div>
 
@@ -308,16 +319,30 @@
       <p style="font-size:12.5px;color:var(--text-secondary);">Renames every turn by <strong id="sp-current-name">Speaker 2</strong> in this meeting only (past meetings stay untouched).</p>
       <div style="font-size:12px;font-weight:600;color:var(--text-secondary);">Calendar Attendee Suggestions</div>
       <div id="sp-suggestions" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      <label for="sp-input" class="sr-only">Speaker name</label>
       <input id="sp-input" class="input" placeholder="Or type a name (e.g. Priya Patel)" />
+      <div id="sp-err" class="err-text" role="alert"></div>
       <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;">
         <input type="checkbox" id="sp-remember" /> Remember voice locally for future meetings (opt-in)
       </label>
       <div class="row-between" style="margin-top:4px;">
-        <button id="sp-merge" class="btn-sec">Merge with Alex Rivera</button>
+        <button id="sp-merge" class="btn-sec">Merge with…</button>
         <div style="display:flex;gap:8px;">
           <button id="sp-cancel" class="btn-sec">Cancel</button>
           <button id="sp-save" class="btn">Apply Rename</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal for Destructive Actions -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="cf-title">
+    <div class="modal-card">
+      <h2 id="cf-title" style="font-size:16px;font-weight:600;">Confirm Action</h2>
+      <p id="cf-desc" style="font-size:13px;color:var(--text-secondary);line-height:1.5;"></p>
+      <div class="row-between" style="justify-content:flex-end;margin-top:6px;">
+        <button id="cf-cancel" class="btn-sec">Cancel</button>
+        <button id="cf-ok" class="btn-danger">Confirm Delete</button>
       </div>
     </div>
   </div>
