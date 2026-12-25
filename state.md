@@ -7,18 +7,18 @@
 
 ## Progress
 
-- [x] Step 1: Intake — repo initialized, 4 intake decisions recorded in `decisions.md`
-- [x] Step 2: Research — `research.md` written
-- [x] Step 3: Stories, adversarial review, and scope — 4 adversarial reviews merged into `scope.md` and `docs/ux-paths/catalog.md`
-- [x] Step 4: Brief and riskiest assumptions — `brief.md` written, local Apple Silicon SDK verified
-- [x] Step 5: Interpretation check — 3 independent readers compared; 3 user decisions (D-05, D-06, D-07) and 8 engineering assumptions (A-01..A-08) recorded; `catalog.md` (10 stories), `scope.md`, and `brief.md` updated
-- [ ] Step 6: Design direction and mockups (in progress)
-- [ ] Step 7: Prototype
-- [ ] Step 8: UX review and fixes
-- [ ] Step 9: Write the spec (PRD, architecture, build plan, trace, SPEC)
-- [ ] Step 10: Handoff test
+- [x] Step 1: Intake
+- [x] Step 2: Research
+- [x] Step 3: Stories, adversarial review, and scope
+- [x] Step 4: Brief and riskiest assumptions
+- [x] Step 5: Interpretation check
+- [x] Step 6: Design direction and mockups
+- [x] Step 7: Prototype
+- [x] Step 8: UX review and fixes (`docs/findings.md` resolved, 1440px & 390px verified)
+- [x] Step 9: Full spec written (`prd.md`, `architecture.md`, `build-plan.md`, `trace.csv`, `SPEC.md`) — `check_spec.py` passed (`Spec is consistent.`)
+- [ ] Step 10: Handoff test (in progress — 2 fresh subagents)
 - [ ] Step 11: Deliver
 
 ## Next action
 
-Create 3 distinct visual design directions in `mockups/directions.html` (referencing Wispr Flow's editorial aesthetic vs native macOS studio vs high-craft dark precision), pick the best direction, write `design.md`, and mock up all v1 views.
+Review Step 10 handoff test results, fix any blocking or wrong-product items, re-run `check_spec.py`, finalize `SPEC.md` status, and deliver.
