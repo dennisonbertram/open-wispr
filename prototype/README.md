@@ -5,7 +5,7 @@ Plain HTML/CSS/JS prototype demonstrating all 10 v1 user stories (`STORY-001`–
 ## Run Command
 
 ```bash
-python3 -m http.server 8765 -d /Users/dennison/develop/product-specs/open-wispr/prototype
+python3 -m http.server 8765 -d /Users/dennison/develop/open-wispr/prototype
 ```
 
 Open: **http://127.0.0.1:8765/**

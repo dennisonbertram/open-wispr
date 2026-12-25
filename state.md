@@ -1,7 +1,7 @@
 # Shipper run
 
 - **Product**: Open Wispr
-- **Folder**: `/Users/dennison/develop/product-specs/open-wispr`
+- **Folder**: `/Users/dennison/develop/open-wispr`
 - **Started**: 2026-12-25
 - **Flags**: default (interactive questions, no approval pauses)
 
