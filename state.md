@@ -8,10 +8,10 @@
 ## Progress
 
 - [x] Step 1: Intake — repo initialized, 4 intake decisions recorded in `decisions.md`
-- [x] Step 2: Research — `research.md` written (full Wispr Flow story enumeration, design/UX reference, competitors, macOS Apple Silicon feasibility)
-- [ ] Step 3: Stories, adversarial review, and scope — initial `docs/ux-paths/catalog.md` drafted (14 stories); ready for 4 parallel adversarial reviewers
-- [ ] Step 4: Brief and riskiest assumptions
-- [ ] Step 5: Interpretation check
+- [x] Step 2: Research — `research.md` written
+- [x] Step 3: Stories, adversarial review, and scope — 4 adversarial reviews merged into `scope.md` and trimmed 9-story v1 `docs/ux-paths/catalog.md`
+- [x] Step 4: Brief and riskiest assumptions — `brief.md` written, local Apple Silicon SDK verified
+- [ ] Step 5: Interpretation check (in progress — 3 fresh subagents reading user prompt + decisions + brief)
 - [ ] Step 6: Design direction and mockups
 - [ ] Step 7: Prototype
 - [ ] Step 8: UX review and fixes
@@ -21,4 +21,4 @@
 
 ## Next action
 
-Run 4 parallel adversarial reviewers (Missing users, Lifecycle, Failure & abuse, Skeptic) on `docs/ux-paths/catalog.md`, then merge into `scope.md` and refine the v1 catalog.
+Compare the 3 interpretation check outputs, sort ambiguities into ask vs assume, ask any consequential questions, update `decisions.md` and docs, and move to Step 6.
