@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Open Wispr — All v1 Views Mockup Sheet (Direction A: Editorial Paper)</title>
+<style>
+  :root {
+    --bg-canvas: #FAF9F5; --bg-surface: #FFFFFF; --bg-subtle: #F2F0E8; --border: #E4E1D6;
+    --ink: #1A1A19; --muted: #57564F; --teal: #034F46; --teal-tint: #E6F2F0;
+    --coral: #C84B28; --amber: #9A6300; --amber-tint: #FEF6E4; --pill: #141413;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; background: #EFECE3; color: var(--ink); padding: 32px; }
+  header { margin-bottom: 28px; }
+  header h1 { font-family: ui-serif, Georgia, serif; font-size: 28px; margin-bottom: 4px; }
+  header p { color: var(--muted); font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
+  .sheet { background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: 0 4px 16px rgba(26,26,25,0.06); }
+  .sheet-head { padding: 12px 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .sheet-body { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .serif { font-family: ui-serif, Georgia, serif; font-size: 19px; font-weight: 600; }
+  .card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .btn { background: var(--teal); color: #fff; border: none; border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 500; }
+  .btn-sec { background: var(--bg-subtle); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 500; }
+  .pill-bar { background: var(--pill); color: #FAF9F5; border-radius: 999px; padding: 8px 16px; display: inline-flex; align-items: center; gap: 10px; font-size: 12px; align-self: center; }
+  .sp { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .sp.you { background: var(--teal-tint); color: var(--teal); }
+  .sp.named { background: #EEF1F8; color: #2A3B6B; }
+  .sp.unk { background: var(--amber-tint); color: var(--amber); border: 1px dashed #D4A143; }
+  .mono { font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; color: var(--muted); }
+  .rec { color: var(--coral); font-weight: 600; font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Open Wispr — v1 View Mockups (Editorial Paper)</h1>
+    <p>Visual contract for all 6 v1 views (`VIEW-01` – `VIEW-06`). Interactive prototype lives in <code>prototype/index.html</code>.</p>
+  </header>
+  <div class="grid">
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-01 · Onboarding &amp; Permissions Wizard</span><span>STORY-001</span></div>
+      <div class="sheet-body">
+        <div class="serif">100% local voice, zero cloud lock-in.</div>
+        <div class="card row"><span>Microphone + Input Monitoring + Accessibility</span><span class="sp you">Granted ✓</span></div>
+        <div class="card row"><span>System Audio (CoreAudio Process Tap) · Chime verified</span><span class="sp you">Verified ✓</span></div>
+        <div class="card row"><span>Local Models: Parakeet v3 + PyAnnote + Qwen3-4B (3.9 GB)</span><span class="mono">100%</span></div>
+        <div class="card"><strong>Try holding fn:</strong> "Testing Open Wispr locally on Apple Silicon."</div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-02 · Floating Flow Bar &amp; Detection Banner</span><span>STORY-003, 006, 008</span></div>
+      <div class="sheet-body">
+        <div class="card" style="border-left: 3px solid var(--teal);">
+          <div class="row" style="margin-bottom:6px;"><strong>Google Meet detected · Q1 API Sync</strong><span class="mono">0:08</span></div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Captures You (Mic) + Remote locally. Zero bots join.</div>
+          <div class="row"><button class="btn">Start Transcribing</button><button class="btn-sec">Copy Notice</button><button class="btn-sec">Dismiss</button></div>
+        </div>
+        <div class="pill-bar"><span>▊▆█▄▆</span><span>Listening · fn</span><span style="opacity:.7;font-size:11px;">(Meeting mic paused)</span></div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-03 · Menu Bar Popover</span><span>STORY-002, 003, 006, 015</span></div>
+      <div class="sheet-body">
+        <div class="card">
+          <div class="row" style="margin-bottom:8px;"><span class="rec">● REC · Slack Huddle (12:44)</span><button class="btn-sec">Stop</button></div>
+          <div class="row" style="margin-bottom:8px;"><span>Copy Last Dictation</span><span class="mono">⌃⌘C</span></div>
+          <div class="row" style="margin-bottom:8px;"><span>Mic: MacBook Pro Built-In</span><span class="mono">Priority #1</span></div>
+          <div class="row" style="font-size:12px;color:var(--teal);"><span>● 100% Local · 0 B cloud</span><span>Permissions OK</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-04 · Meetings Workspace &amp; Speaker ID</span><span>STORY-006, 009, 010, 011, 015</span></div>
+      <div class="sheet-body">
+        <div class="row"><div class="serif">Q1 API Architecture Sync</div><button class="btn">Copy Markdown</button></div>
+        <div class="mono">Google Meet · 34 min · Local Qwen3-4B Summary</div>
+        <div class="card">
+          <div style="margin-bottom:8px;"><span class="sp you">You</span> <span class="mono">00:14</span> CoreAudio Process Taps keep us off Screen Recording permission.</div>
+          <div style="margin-bottom:8px;"><span class="sp named">Alex Rivera ✓</span> <span class="mono">00:31</span> Confirmed—no Sequoia monthly re-prompts.</div>
+          <div><span class="sp unk">Speaker 2 ▾</span> <span class="mono">00:48</span> I'll benchmark Parakeet v3 on an 8 GB Air tonight.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-05 · Personal Dictionary</span><span>STORY-012</span></div>
+      <div class="sheet-body">
+        <div class="row"><div class="serif">Dictionary</div><button class="btn">+ Add Term</button></div>
+        <div class="card row"><span><strong>CoreAudio</strong></span><span class="mono">Exact casing</span></div>
+        <div class="card row"><span>whisper flow → <strong>Wispr Flow</strong></span><span class="mono">Rule</span></div>
+        <div class="card row"><span><strong>WeSpeaker</strong></span><span class="mono">Exact casing</span></div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head"><span>VIEW-06 · Settings (Shortcuts, Audio, AI, Privacy)</span><span>STORY-002</span></div>
+      <div class="sheet-body">
+        <div class="card row"><span>Push-to-Talk Keys</span><span class="mono">fn · Right ⌘</span></div>
+        <div class="card row"><span>Clipboard Restore Delay (Electron)</span><span class="mono">400 ms</span></div>
+        <div class="card row"><span>AI Processing (Summary / Dictation)</span><span class="sp you">Local Qwen3-4B</span></div>
+        <div class="card row"><span>Storage (3.9 GB models · 142 MB audio)</span><button class="btn-sec" style="color:var(--coral);">Uninstall / Wipe</button></div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
