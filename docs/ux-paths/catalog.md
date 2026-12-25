@@ -90,7 +90,6 @@ Total Stories: 10
 
 ### Variations
 - Clipboard holds >25 MB payload or Finder file promise: Avoids destructive raw snapshot; falls back to direct `AXUIElement` or prompts user with `Ctrl+Cmd+C` copy pill so Finder/Figma items are never destroyed
-- Whisper Mode toggle: Boosts mic gain sensitivity for quiet open-office dictation
 
 ### Edge Cases
 - Accidental tap (<0.4s): Ignored with brief non-intrusive toast (`"Hold fn while speaking"`)
@@ -134,7 +133,7 @@ Total Stories: 10
 **Alternate paths**: Type directly instead of dictating
 
 ### Steps
-1. While a meeting is actively recording, focus another app (e.g., Slack DM or Cursor) and hold `fn` → Open Wispr routes microphone frames exclusively to the dictation buffer while muting the meeting's `You` channel; CoreAudio Process Tap continues recording `Remote` participants uninterrupted, and media auto-mute is suppressed
+1. While a meeting is actively recording, focus another app (e.g., Slack DM or Cursor) and hold `fn` → Open Wispr routes microphone frames exclusively to the dictation buffer while muting the meeting's `You` channel; CoreAudio Process Tap continues recording `Remote` participants uninterrupted
 2. Speak private note and release `fn` → Cleaned text inserts at the cursor without touching clipboard history; the meeting transcript inserts a subtle `[Dictation pause — 4s]` marker and excludes the private words
 3. Microphone frames automatically resume feeding the meeting's `You` channel → Zero gap in remote participant transcription
 

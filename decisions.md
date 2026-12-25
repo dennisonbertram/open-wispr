@@ -32,4 +32,4 @@ _(Ordered by how much it would cost to be wrong.)_
 
 ## Open Items
 
-- **O-01 (Non-blocking for spec, needed before release):** Apple Developer ID certificate & notarization credentials for signed DMG / Homebrew Cask distribution (`STEP-09`).
+- **O-01 (Non-blocking for spec, needed before release):** Apple Developer ID certificate & notarization credentials for signed DMG / Homebrew Cask distribution (`STEP-08`).

@@ -1,6 +1,6 @@
 # Open Wispr — Master Product Specification
 
-**Status: Ready to build** _(pending Step 10 Handoff Test verification)_
+**Status: Ready to build**
 
 ## 1. What This Is
 
