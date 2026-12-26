@@ -313,6 +313,28 @@ final class DictationPipelineTests: XCTestCase {
         XCTAssertTrue(wrap.isEmpty)
     }
 
+    func testLongFortyFiveSecondUtteranceKeepsItsBeginning() {
+        let buffer = ColdStartDictationBuffer() // default 300 s safety cap
+        buffer.beginCapture()
+        // 2 s of marker audio at the beginning, then 43 s more.
+        let opening: [Float] = [0.75, -0.5, 0.25]
+        buffer.append(opening)
+        let rest = [Float](repeating: 0.1, count: 45 * 16_000 - opening.count)
+        buffer.append(rest)
+        let drained = buffer.endCaptureAndDrain()
+        XCTAssertEqual(drained.count, 45 * 16_000)
+        XCTAssertEqual(Array(drained.prefix(3)), opening, "Beginning of a >30 s utterance must not be overwritten")
+        XCTAssertEqual(drained.last, 0.1)
+    }
+
+    func testOrdinaryContractionIsNotTreatedAsAIRefusal() {
+        let raw = "um I can't make it tomorrow morning"
+        XCTAssertFalse(PromptInjectionGuardrail.evaluate(raw: raw, cleaned: "I can't make it tomorrow morning.").didFallback)
+        XCTAssertFalse(PromptInjectionGuardrail.evaluate(raw: raw, cleaned: "I cannot make the morning meeting.").didFallback)
+        XCTAssertTrue(PromptInjectionGuardrail.evaluate(raw: raw, cleaned: "I'm sorry, I can't help with that.").didFallback)
+        XCTAssertTrue(PromptInjectionGuardrail.evaluate(raw: raw, cleaned: "I cannot help with that request.").didFallback)
+    }
+
     // MARK: - 15-minute idle model auto-unload
 
     func testModelResidencyManagerUnloadsAfterFifteenMinutesIdle() async {

@@ -235,10 +235,15 @@ public final class OptionalBYOClient: @unchecked Sendable {
 /// Routes every `LLMTextGenerating` call (including map-reduce chunks) through a
 /// validated BYO provider and transparently falls back to the local generator.
 public final class SummaryRoutingGenerator: LLMTextGenerating, @unchecked Sendable {
+    private struct Usage {
+        var usedBYO = false
+        var usedLocalFallback = false
+    }
+
     private let client: OptionalBYOClient
     private let config: BYOProviderConfig
     private let local: any LLMTextGenerating
-    private let fallbackFlag = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let usage = OSAllocatedUnfairLock<Usage>(initialState: Usage())
 
     public init(client: OptionalBYOClient, config: BYOProviderConfig, local: any LLMTextGenerating) {
         self.client = client
@@ -247,7 +252,12 @@ public final class SummaryRoutingGenerator: LLMTextGenerating, @unchecked Sendab
     }
 
     public var usedFallback: Bool {
-        fallbackFlag.withLock { $0 }
+        usage.withLock { $0.usedLocalFallback }
+    }
+
+    /// True when at least one chunk was successfully answered by the BYO provider.
+    public var usedBYO: Bool {
+        usage.withLock { $0.usedBYO }
     }
 
     public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
@@ -260,9 +270,23 @@ public final class SummaryRoutingGenerator: LLMTextGenerating, @unchecked Sendab
         ) {
             try await localGenerator.generate(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
         }
-        if outcome.usedFallback {
-            fallbackFlag.withLock { $0 = true }
+        usage.withLock { usage in
+            if outcome.usedFallback {
+                usage.usedLocalFallback = true
+            } else {
+                usage.usedBYO = true
+            }
         }
         return outcome.text
+    }
+}
+
+/// Placeholder local generator used when Qwen3-4B is not installed but a BYO
+/// provider is configured; BYO calls still work and produce a clear error if they fail.
+public struct UnavailableLocalGenerator: LLMTextGenerating {
+    public init() {}
+
+    public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
     }
 }

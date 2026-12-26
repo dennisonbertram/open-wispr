@@ -309,6 +309,37 @@ final class SummarySearchExportTests: XCTestCase {
         }
     }
 
+    func testSanitizerDefeatsSplitTagAndMarkupBypasses() {
+        // Splitting tags so stripping them reassembles <script> must not bypass the sanitizer.
+        for payload in [
+            "<<b>script>alert(1)</<b>script>",
+            "<scr<script>ipt>alert(1)</script>",
+            "<iframe src=x></iframe><script>alert(1)</script>",
+            "<svg/onload=alert(1)>",
+            "<a href=\"javascript:alert(1)\">click</a>",
+            "[x](JaVaScRiPt:alert(1))"
+        ] {
+            let sanitized = MarkdownSanitizer.sanitize(payload).lowercased()
+            XCTAssertFalse(sanitized.contains("<script"), "script survived: \(sanitized)")
+            XCTAssertFalse(sanitized.contains("<iframe"), "iframe survived: \(sanitized)")
+            XCTAssertFalse(sanitized.contains("javascript:"), "javascript URI survived: \(sanitized)")
+            XCTAssertFalse(sanitized.contains("<svg"), "svg tag survived: \(sanitized)")
+            XCTAssertFalse(sanitized.contains("<a href"), "anchor tag survived: \(sanitized)")
+        }
+        XCTAssertEqual(MarkdownSanitizer.sanitize("if a < b then ok"), "if a < b then ok")
+    }
+
+    func testExportFileNamesIncludeShortIDToAvoidSameDayCollisions() {
+        let first = makeMeeting(id: "aaaaaaaa-1111-2222-3333-444444444444", title: "Weekly sync", startedAt: 1_700_000_000_000)
+        let second = makeMeeting(id: "bbbbbbbb-1111-2222-3333-444444444444", title: "Weekly sync", startedAt: 1_700_000_000_000)
+        let firstName = MarkdownExporter.fileName(for: first)
+        let secondName = MarkdownExporter.fileName(for: second)
+        XCTAssertNotEqual(firstName, secondName, "Same day + same title must not overwrite another meeting's export")
+        XCTAssertTrue(firstName.contains("aaaaaa"))
+        XCTAssertTrue(secondName.contains("bbbbbb"))
+        XCTAssertFalse(firstName.contains("/"))
+    }
+
     // MARK: - Atomic export & Obsidian auto-export
 
     func testAtomicMarkdownWriteCreatesReplacesAndLeavesNoTempFiles() throws {

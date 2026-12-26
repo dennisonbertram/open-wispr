@@ -59,6 +59,17 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
         let beforeString = (beforeStatus == .success ? valueBefore as? String : nil) ?? ""
         let beforeLength = beforeString.utf16.count
 
+        // If a selection is being replaced, the value grows by inserted - selected.
+        var selectedLength = 0
+        var rangeRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+           let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID() {
+            var range = CFRange()
+            if AXValueGetValue(rangeRef as! AXValue, .cfRange, &range) {
+                selectedLength = max(0, range.length)
+            }
+        }
+
         let setStatus = AXUIElementSetAttributeValue(
             element,
             kAXSelectedTextAttribute as CFString,
@@ -69,10 +80,12 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
         var valueAfter: CFTypeRef?
         let afterStatus = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueAfter)
         guard afterStatus == .success, let afterString = valueAfter as? String else {
-            return false
+            // The write itself succeeded; do not risk a duplicate paste fallback.
+            return true
         }
         let delta = afterString.utf16.count - beforeLength
-        return delta == text.utf16.count
+        let expectedDelta = text.utf16.count - selectedLength
+        return delta == expectedDelta
     }
 
     public func hasEditableFocusedElement() -> Bool {

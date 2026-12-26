@@ -31,6 +31,8 @@ public enum SummarySource: String, Codable, Sendable {
     case byoAnthropic = "BYO Anthropic"
     case byoOpenAICompatible = "BYO OpenAI-Compatible"
     case byoOllama = "BYO Ollama"
+    /// Some map-reduce chunks used BYO while others fell back to local Qwen3-4B.
+    case mixedBYOAndLocal = "BYO + Local Qwen3-4B"
 }
 
 public struct MeetingSummary: Codable, Equatable, Sendable {

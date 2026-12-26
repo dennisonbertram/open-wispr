@@ -1,4 +1,6 @@
 @preconcurrency import AVFoundation
+import AudioToolbox
+import CoreAudio
 import Foundation
 import os
 
@@ -22,7 +24,7 @@ private final class OneShotInputBuffer: @unchecked Sendable {
 /// 1–3 seconds of speech are buffered while Parakeet wakes on the ANE.
 public final class DictationAudioCapture: @unchecked Sendable {
     public static let sampleRate: Double = 16_000
-    public static let bufferCapacitySeconds: Double = 30
+    public static let bufferCapacitySeconds: Double = 300
 
     private let buffer: ColdStartDictationBuffer
     private let engine = AVAudioEngine()
@@ -49,6 +51,19 @@ public final class DictationAudioCapture: @unchecked Sendable {
         buffer.beginCapture()
 
         let inputNode = engine.inputNode
+        let preferBuiltIn = UserDefaults.standard.bool(forKey: AppPreferenceKeys.preferBuiltInMic)
+        if let deviceID = MeetingMicCapture.preferredInputDeviceID(preferBuiltIn: preferBuiltIn),
+           let audioUnit = inputNode.audioUnit {
+            var device = deviceID
+            _ = AudioUnitSetProperty(
+                audioUnit,
+                kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global,
+                0,
+                &device,
+                UInt32(MemoryLayout<AudioDeviceID>.size)
+            )
+        }
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             buffer.cancel()

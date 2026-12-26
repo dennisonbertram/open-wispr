@@ -8,6 +8,23 @@ import os
 /// Captures the physical microphone at 16 kHz mono Float32 and rebuilds on route
 /// changes (AirPods HFP 48 kHz → 16 kHz switch / unplug), falling back to the
 /// built-in Mac microphone when needed (`REQ-008`).
+/// Coalesces rapid AVAudioEngineConfigurationChange notifications (route switches
+/// fire several) so a rebuild cannot re-trigger itself in a loop.
+public struct RouteChangeCoalescer: Sendable {
+    public let minimumIntervalMs: Int64
+    private var lastHandledMs: Int64 = -1
+
+    public init(minimumIntervalMs: Int64 = 750) {
+        self.minimumIntervalMs = minimumIntervalMs
+    }
+
+    public mutating func shouldHandle(atMs: Int64) -> Bool {
+        if lastHandledMs >= 0, atMs - lastHandledMs < minimumIntervalMs { return false }
+        lastHandledMs = atMs
+        return true
+    }
+}
+
 public final class MeetingMicCapture: @unchecked Sendable {
     public var onSamples: (@Sendable ([Float]) -> Void)?
     public var onRouteChanged: (@Sendable (String) -> Void)?
@@ -15,10 +32,16 @@ public final class MeetingMicCapture: @unchecked Sendable {
 
     private let engine = AVAudioEngine()
     private let targetFormat: AVAudioFormat
+    private struct RouteState: Sendable {
+        var rebuilding = false
+        var coalescer = RouteChangeCoalescer()
+    }
+
     private let running = OSAllocatedUnfairLock<Bool>(initialState: false)
     private let converterLock = OSAllocatedUnfairLock<AVAudioConverter?>(initialState: nil)
+    private let routeState = OSAllocatedUnfairLock<RouteState>(initialState: RouteState())
     private var configurationObserver: NSObjectProtocol?
-    public private(set) var preferBuiltInMic = false
+    public var preferBuiltInMic = false
     private let logger = PrivacyLogger(category: .audio)
 
     public init() {
@@ -36,7 +59,7 @@ public final class MeetingMicCapture: @unchecked Sendable {
     public func start() -> Bool {
         guard !isRunning else { return true }
         let inputNode = engine.inputNode
-        if preferBuiltInMic, let deviceID = Self.builtInInputDeviceID(), let audioUnit = inputNode.audioUnit {
+        if let deviceID = Self.preferredInputDeviceID(preferBuiltIn: preferBuiltInMic), let audioUnit = inputNode.audioUnit {
             var device = deviceID
             let status = AudioUnitSetProperty(
                 audioUnit,
@@ -47,7 +70,7 @@ public final class MeetingMicCapture: @unchecked Sendable {
                 UInt32(MemoryLayout<AudioDeviceID>.size)
             )
             if status != noErr {
-                logger.log(.audioEngine, detail: "builtIn mic select failed status=\(status)")
+                logger.log(.audioEngine, detail: "input device select failed status=\(status)")
             }
         }
 
@@ -91,20 +114,23 @@ public final class MeetingMicCapture: @unchecked Sendable {
         converterLock.withLock { $0 = nil }
     }
 
-    /// Rebuilds after an AirPods HFP sample-rate switch or headset unplug; falls
-    /// back to the built-in Mac microphone with a toast message.
+    /// Rebuilds the mic engine after an AirPods HFP sample-rate switch or headset
+    /// unplug. Deliberately does NOT emit `onRouteChanged` (the engine-level handler
+    /// owns rebuilding both channels and emitting the single toast), preventing a
+    /// configuration-change → rebuild → configuration-change loop.
     public func rebuildAfterRouteChange() {
-        let wasRunning = isRunning
+        guard isRunning else { return }
+        let alreadyRebuilding = routeState.withLock { state -> Bool in
+            if state.rebuilding { return true }
+            state.rebuilding = true
+            return false
+        }
+        guard !alreadyRebuilding else { return }
+        defer { routeState.withLock { $0.rebuilding = false } }
         stop()
-        guard wasRunning else { return }
         preferBuiltInMic = true
-        if start() {
-            onRouteChanged?("Audio route changed — rebuilt capture on the built-in mic")
-        } else if let deviceID = Self.builtInInputDeviceID() {
-            _ = deviceID
+        if !start() {
             onFallbackToBuiltInMic?("Headset disconnected — using built-in Mac mic")
-        } else {
-            onFallbackToBuiltInMic?("Microphone unavailable after route change")
         }
     }
 
@@ -115,7 +141,14 @@ public final class MeetingMicCapture: @unchecked Sendable {
             object: engine,
             queue: .main
         ) { [weak self] _ in
-            self?.rebuildAfterRouteChange()
+            guard let self else { return }
+            let shouldHandle = self.routeState.withLock { state -> Bool in
+                guard !state.rebuilding else { return false }
+                return state.coalescer.shouldHandle(atMs: EpochClock.nowMs())
+            }
+            if shouldHandle {
+                self.onRouteChanged?("Audio route changed — rebuilding capture")
+            }
         }
         configurationObserver = token
     }
@@ -155,6 +188,61 @@ public final class MeetingMicCapture: @unchecked Sendable {
                 onSamples?(Array(UnsafeBufferPointer(start: channel, count: count)))
             }
         }
+    }
+
+    /// Resolves the input device from the Settings mic-priority list or the
+    /// built-in preference; returns nil to use the system default.
+    public static func preferredInputDeviceID(preferBuiltIn: Bool) -> AudioDeviceID? {
+        if preferBuiltIn, let builtIn = builtInInputDeviceID() {
+            return builtIn
+        }
+        let priority = UserDefaults.standard.stringArray(forKey: "com.openwispr.micPriorityOrder") ?? []
+        guard !priority.isEmpty else { return nil }
+        let devices = inputDevices()
+        for name in priority {
+            if let match = devices.first(where: { $0.name == name }) {
+                return match.id
+            }
+        }
+        return nil
+    }
+
+    public static func inputDevices() -> [(id: AudioDeviceID, name: String)] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        let systemObject = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(systemObject, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        let count = Int(size) / MemoryLayout<AudioDeviceID>.size
+        var ids = [AudioDeviceID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(systemObject, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        var result: [(AudioDeviceID, String)] = []
+        for device in ids {
+            var streamAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioDevicePropertyScopeInput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var streamSize: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(device, &streamAddress, 0, nil, &streamSize) == noErr, streamSize > 0 else { continue }
+            var nameAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioObjectPropertyName,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var nameValue: CFString?
+            var nameSize = UInt32(MemoryLayout<CFString?>.size)
+            let status = withUnsafeMutablePointer(to: &nameValue) { pointer -> OSStatus in
+                AudioObjectGetPropertyData(device, &nameAddress, 0, nil, &nameSize, pointer)
+            }
+            if status == noErr, let nameValue {
+                result.append((device, nameValue as String))
+            }
+        }
+        return result
     }
 
     /// Finds the built-in Mac microphone (`kAudioDeviceTransportTypeBuiltIn`).
@@ -251,7 +339,8 @@ public final class ProcessTapCapture: @unchecked Sendable {
         tapDescription.uuid = UUID()
         tapDescription.name = "Open Wispr Meeting Capture"
         tapDescription.isPrivate = true
-        tapDescription.isExclusive = false
+        // Per CATapDescription.h: exclusive == true taps ALL processes except those listed.
+        tapDescription.isExclusive = true
 
         var tapID = AudioObjectID(kAudioObjectUnknown)
         let tapStatus = AudioHardwareCreateProcessTap(tapDescription, &tapID)
@@ -343,21 +432,34 @@ public final class ProcessTapCapture: @unchecked Sendable {
         }
     }
 
-    /// Mixes all float buffers to mono and resamples to 16 kHz.
+    /// Mixes all float buffers to mono (handling interleaved multi-channel buffers
+    /// per frame) and resamples to 16 kHz.
     static func readMonoSamples(from inputData: UnsafePointer<AudioBufferList>, inputSampleRate: Double) -> [Float] {
         let bufferList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
         var mono: [Float] = []
         for buffer in bufferList {
             guard let data = buffer.mData else { continue }
-            let count = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-            guard count > 0 else { continue }
-            let floats = data.bindMemory(to: Float.self, capacity: count)
-            if mono.isEmpty {
-                mono = Array(UnsafeBufferPointer(start: floats, count: count))
-            } else if mono.count == count {
-                for index in 0..<count {
-                    mono[index] = (mono[index] + floats[index]) * 0.5
+            let channels = max(1, Int(buffer.mNumberChannels))
+            let totalFloats = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
+            let frames = totalFloats / channels
+            guard frames > 0 else { continue }
+            let floats = data.bindMemory(to: Float.self, capacity: totalFloats)
+            var bufferMono = [Float](repeating: 0, count: frames)
+            if channels == 1 {
+                for frame in 0..<frames { bufferMono[frame] = floats[frame] }
+            } else {
+                let scale = 1.0 / Float(channels)
+                for frame in 0..<frames {
+                    var sum: Float = 0
+                    let base = frame * channels
+                    for channel in 0..<channels { sum += floats[base + channel] }
+                    bufferMono[frame] = sum * scale
                 }
+            }
+            if mono.isEmpty {
+                mono = bufferMono
+            } else if mono.count == frames {
+                for index in 0..<frames { mono[index] = (mono[index] + bufferMono[index]) * 0.5 }
             }
         }
         return resampleTo16k(mono, inputRate: inputSampleRate)
@@ -437,6 +539,7 @@ public final class DualChannelAudioEngine {
         guard !isRunning else { return }
         isRunning = true
         isMicPausedForPrivateDictation = false
+        mic.preferBuiltInMic = UserDefaults.standard.bool(forKey: AppPreferenceKeys.preferBuiltInMic)
         if !mic.start() {
             onNotice?("Microphone unavailable — check Microphone permission in System Settings")
         }

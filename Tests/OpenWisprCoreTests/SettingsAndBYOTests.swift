@@ -873,6 +873,107 @@ final class SettingsAndBYOTests: XCTestCase {
         XCTAssertEqual(second.removedKeychainItems, 0)
     }
 
+    @MainActor
+    func testWipeStopsCaptureBeforeDeletingAndSurfacesKeychainFailures() throws {
+        // Pre-wipe hook must run while data still exists (capture stopped first).
+        let root = try makeTempDirectory()
+        let db = try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
+        let keychain = InMemoryKeychainStore()
+        let defaults = makeDefaults()
+        let audio = root.appendingPathComponent("audio/m-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 64).write(to: audio.appendingPathComponent("remote-00001.caf"))
+        _ = try db.insertMeeting(Meeting(id: "m-1", title: "Call", platform: .zoom, startedAt: 0, endedAt: 10, status: .completed, audioDir: audio.path))
+        var hookSawDataBeforeDeletion = false
+        var hookCalls = 0
+        let vm = SettingsViewModel(
+            database: db,
+            keychain: keychain,
+            settingsStore: BYOSettingsStore(defaults: defaults),
+            defaults: defaults,
+            dataRoot: root,
+            client: OptionalBYOClient(transport: MockBYOTransport(), keychain: keychain, sleep: { _ in }),
+            launchAtLogin: FakeLaunchAtLogin(isEnabled: false),
+            onHotkeysChanged: { _ in },
+            onPreferencesChanged: {},
+            onWipeWillBegin: {
+                hookCalls += 1
+                hookSawDataBeforeDeletion = FileManager.default.fileExists(atPath: root.path)
+            },
+            onWipeCompleted: { _ in }
+        )
+        let summary = try XCTUnwrap(vm.confirmWipe())
+        XCTAssertEqual(hookCalls, 1)
+        XCTAssertTrue(hookSawDataBeforeDeletion, "stop-capture hook must run before files are deleted")
+        XCTAssertTrue(summary.removedDataDirectory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+
+        // A Keychain failure aborts the wipe before deleting local data and surfaces an error.
+        final class FailingKeychain: KeychainStore, @unchecked Sendable {
+            func save(data: Data, service: String, account: String) throws {}
+            func load(service: String, account: String) -> Data? { nil }
+            func delete(service: String, account: String) throws {}
+            func deleteAll(service: String) throws -> Int { throw KeychainError.osStatus(-1) }
+        }
+        let failingRoot = try makeTempDirectory()
+        let failingDB = try DatabaseManager(url: failingRoot.appendingPathComponent("openwispr.sqlite"))
+        let failingDefaults = makeDefaults()
+        let failingVM = SettingsViewModel(
+            database: failingDB,
+            keychain: FailingKeychain(),
+            settingsStore: BYOSettingsStore(defaults: failingDefaults),
+            defaults: failingDefaults,
+            dataRoot: failingRoot,
+            client: OptionalBYOClient(transport: MockBYOTransport(), keychain: FailingKeychain(), sleep: { _ in }),
+            launchAtLogin: FakeLaunchAtLogin(isEnabled: false),
+            onHotkeysChanged: { _ in },
+            onPreferencesChanged: {},
+            onWipeWillBegin: {},
+            onWipeCompleted: { _ in }
+        )
+        XCTAssertNil(failingVM.confirmWipe())
+        XCTAssertNotNil(failingVM.errorMessage)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: failingRoot.path), "Data must not be deleted when Keychain cleanup fails")
+    }
+
+    func testRetentionNeverPurgesInterruptedMeetings() throws {
+        let root = try makeTempDirectory()
+        let db = try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
+        let now: Int64 = 1_700_000_000_000
+        let day: Int64 = 24 * 60 * 60 * 1000
+        let interruptedDir = root.appendingPathComponent("audio/m-interrupted", isDirectory: true)
+        try FileManager.default.createDirectory(at: interruptedDir, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 16).write(to: interruptedDir.appendingPathComponent("remote-00001.caf"))
+        _ = try db.insertMeeting(Meeting(id: "m-interrupted", title: "Crash call", platform: .zoom, startedAt: now - 20 * day - 60_000, endedAt: nil, status: .interrupted, audioDir: interruptedDir.path))
+        let service = AudioRetentionService(database: db, dataRoot: root)
+        XCTAssertEqual(service.purgeExpiredAudio(now: now, policy: .fourteenDays), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: interruptedDir.path), "Recoverable interrupted audio must not be purged")
+        XCTAssertNil(try db.meeting(id: "m-interrupted")?.audioDeletedAt)
+    }
+
+    func testBYOTransportBlocksRedirectsAndSourceGuards() throws {
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let contracts = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprCore/ML/BYOContracts.swift"), encoding: .utf8)
+        XCTAssertTrue(contracts.contains("willPerformHTTPRedirection"))
+        XCTAssertTrue(contracts.contains("completionHandler(nil)"))
+        let engine = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprCore/Audio/MeetingAudioEngine.swift"), encoding: .utf8)
+        XCTAssertTrue(engine.contains("tapDescription.isExclusive = true"), "Exclude-self tap must be exclusive")
+        XCTAssertFalse(engine.contains("tapDescription.isExclusive = false"))
+        XCTAssertTrue(engine.contains("mNumberChannels"), "Stereo buffers must be downmixed per channel")
+        let appDelegate = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprCore/App/AppDelegate.swift"), encoding: .utf8)
+        XCTAssertTrue(appDelegate.contains("HotkeyCoordinator(model: model, configuration: currentHotkeyConfiguration())"), "Saved hotkey config must be applied at launch")
+        XCTAssertTrue(appDelegate.contains("attemptHotkeyStart()"))
+        XCTAssertTrue(appDelegate.contains("hotkeyCoordinator?.start()"), "Re-verify must restart dictation listener")
+        XCTAssertTrue(appDelegate.contains("refreshMLServicesAfterModelDownload()"))
+        let manifest = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprCore/Onboarding/ModelManifest.swift"), encoding: .utf8)
+        XCTAssertFalse(manifest.contains("?? .module"), "Model manifest must not rely on Bundle.module inside a packaged .app")
+        XCTAssertFalse(manifest.contains("bundle ?? .module"))
+        XCTAssertTrue(manifest.contains("Contents/Resources/OpenWispr_OpenWisprCore.bundle"))
+    }
+
     // MARK: - Audio retention
 
     func testAudioRetentionPolicyPurgesExpiredAudioKeepingTranscripts() throws {

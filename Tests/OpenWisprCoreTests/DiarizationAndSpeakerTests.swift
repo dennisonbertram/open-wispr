@@ -169,7 +169,7 @@ final class DiarizationAndSpeakerTests: XCTestCase {
 
         // Without a voiceprint match the second cluster becomes Speaker 2.
         let unmatched = SpeakerIdentificationService.assignRoomMicTurns(meetingID: "m", turns: turns, diarizedSegments: segments, voiceprints: [])
-        XCTAssertEqual(unmatched[1].speakerName, "Speaker 2")
+        XCTAssertEqual(unmatched[1].speakerName, "Room Speaker 2")
     }
 
     // MARK: - Voiceprint persistence & rename cascade (TEST-009)
@@ -395,6 +395,71 @@ final class DiarizationAndSpeakerTests: XCTestCase {
         XCTAssertFalse(missingResult)
     }
 
+    actor FakeSegmentTranscriber: DictationTranscribing {
+        private(set) var calls = 0
+        func transcribe(samples: [Float]) async throws -> String {
+            calls += 1
+            return "transcribed speech \(samples.count)"
+        }
+    }
+
+    func testPostMeetingTranscribesYouAndRemoteAudioIntoSearchableTurns() async throws {
+        let db = try makeDatabase()
+        _ = try db.insertMeeting(Meeting(id: "m-1", title: "Standup", platform: .googleMeet, startedAt: 0, endedAt: 6000, status: .completed))
+        // Live draft turns committed with empty text (the old behavior).
+        try db.insertTurn(Turn(id: "u-draft", meetingID: "m-1", channel: .you, speakerName: "You", startMs: 0, endMs: 5500, text: ""))
+        try db.insertTurn(Turn(id: "r-draft-1", meetingID: "m-1", channel: .remote, speakerName: "Remote", startMs: 0, endMs: 3000, text: ""))
+        try db.insertTurn(Turn(id: "r-draft-2", meetingID: "m-1", channel: .remote, speakerName: "Remote", startMs: 3000, endMs: 6000, text: ""))
+        try db.insertTurn(Turn(id: "p-1", meetingID: "m-1", channel: .pause, speakerName: "You", startMs: 5500, endMs: 6000, text: "[Dictation pause — 1s]"))
+
+        let transcriber = FakeSegmentTranscriber()
+        let segments = [
+            DiarizedSegment(clusterID: "cid-a", startMs: 0, endMs: 2900, embedding: [1, 0]),
+            DiarizedSegment(clusterID: "cid-b", startMs: 3000, endMs: 5900, embedding: [0, 1])
+        ]
+        let post = PostMeetingDiarizer(
+            database: db,
+            diarizer: FakeDiarizer(segments: segments),
+            transcriber: transcriber
+        )
+        // 6 seconds at 16 kHz.
+        let samples = [Float](repeating: 0.2, count: 96_000)
+        let applied = await post.processMeeting(meetingID: "m-1", remoteSamples: samples, youSamples: samples)
+        XCTAssertTrue(applied)
+
+        let turns = try db.turns(meetingID: "m-1")
+        let youTurn = try XCTUnwrap(turns.first { $0.channelValue == .you })
+        XCTAssertTrue(youTurn.text.contains("transcribed speech"), "You channel must be transcribed, not left blank")
+        let remoteTurns = turns.filter { $0.channelValue == .remote }
+        XCTAssertEqual(remoteTurns.count, 2)
+        XCTAssertTrue(remoteTurns.allSatisfy { !$0.text.isEmpty }, "Remote diarized segments must carry transcript text")
+        XCTAssertTrue(remoteTurns.allSatisfy { $0.speakerName == "Speaker 2" || $0.speakerName == "Speaker 3" })
+        XCTAssertEqual(turns.filter { $0.channelValue == .pause }.count, 1, "Pause markers are preserved")
+        let calls = await transcriber.calls
+        XCTAssertEqual(calls, 3, "One You transcription + one per diarized remote segment")
+
+        // Transcripts and speaker names are searchable via FTS5 (summaries/exports now have text).
+        XCTAssertEqual(try db.searchMeetings(query: "transcribed").map(\.meeting.id), ["m-1"])
+        XCTAssertEqual(try db.searchMeetings(query: "Speaker").map(\.meeting.id), ["m-1"])
+    }
+
+    func testPostMeetingTranscribesWithoutDiarizerAsFallback() async throws {
+        let db = try makeDatabase()
+        _ = try db.insertMeeting(Meeting(id: "m-1", title: "Light install call", platform: .zoom, startedAt: 0, endedAt: 6000, status: .completed))
+        try db.insertTurn(Turn(id: "u1", meetingID: "m-1", channel: .you, speakerName: "You", startMs: 0, endMs: 1000, text: ""))
+        try db.insertTurn(Turn(id: "r1", meetingID: "m-1", channel: .remote, speakerName: "Remote", startMs: 0, endMs: 6000, text: ""))
+        let transcriber = FakeSegmentTranscriber()
+        let post = PostMeetingDiarizer(database: db, diarizer: nil, transcriber: transcriber)
+        let samples = [Float](repeating: 0.1, count: 96_000)
+        let applied = await post.processMeeting(meetingID: "m-1", remoteSamples: samples, youSamples: samples)
+        XCTAssertTrue(applied)
+        let turns = try db.turns(meetingID: "m-1")
+        XCTAssertTrue(turns.first { $0.channelValue == .you }?.text.isEmpty == false)
+        XCTAssertTrue(turns.first { $0.channelValue == .remote }?.text.isEmpty == false)
+        XCTAssertEqual(turns.first { $0.channelValue == .remote }?.speakerName, "Speaker 2")
+        XCTAssertEqual(try db.searchMeetings(query: "transcribed").map(\.meeting.id), ["m-1"])
+    }
+
     func testRoomDiarizationReRunsOnMicAudioAndPreservesRemoteTurns() async throws {
         let db = try makeDatabase()
         _ = try db.insertMeeting(Meeting(id: "m-1", title: "Room call", platform: .manual, startedAt: 0, endedAt: 6000, status: .completed, roomDiarize: true))
@@ -414,7 +479,7 @@ final class DiarizationAndSpeakerTests: XCTestCase {
         let turns = try db.turns(meetingID: "m-1")
         let micTurns = turns.filter { $0.channelValue == .you }
         XCTAssertEqual(micTurns.first { $0.id == "u1" }?.speakerName, "You")
-        XCTAssertEqual(micTurns.first { $0.id == "u2" }?.speakerName, "Speaker 2")
+        XCTAssertEqual(micTurns.first { $0.id == "u2" }?.speakerName, "Room Speaker 2")
         XCTAssertEqual(micTurns.first { $0.id == "u2" }?.clusterID, "mic-B")
         XCTAssertEqual(turns.first { $0.id == "r1" }?.speakerName, "Priya Patel", "Remote turns preserved")
         // Toggling room diarization persists the meeting flag.

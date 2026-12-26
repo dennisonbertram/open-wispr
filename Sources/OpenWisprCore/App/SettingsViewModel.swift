@@ -50,6 +50,7 @@ public final class SettingsViewModel: ObservableObject {
     private let uninstallService: UninstallService
     private let onHotkeysChanged: (HotkeyConfiguration) -> Void
     private let onPreferencesChanged: () -> Void
+    private let onWipeWillBegin: () -> Void
     private let onWipeCompleted: (WipeSummary) -> Void
     private let logger = PrivacyLogger(category: .settings)
 
@@ -63,6 +64,7 @@ public final class SettingsViewModel: ObservableObject {
         launchAtLogin: (any LaunchAtLoginControlling)? = nil,
         onHotkeysChanged: @escaping (HotkeyConfiguration) -> Void = { _ in },
         onPreferencesChanged: @escaping () -> Void = {},
+        onWipeWillBegin: @escaping () -> Void = {},
         onWipeCompleted: @escaping (WipeSummary) -> Void = { _ in }
     ) {
         self.database = database
@@ -75,6 +77,7 @@ public final class SettingsViewModel: ObservableObject {
         self.launchAtLogin = resolvedLaunchAtLogin
         self.onHotkeysChanged = onHotkeysChanged
         self.onPreferencesChanged = onPreferencesChanged
+        self.onWipeWillBegin = onWipeWillBegin
         self.onWipeCompleted = onWipeCompleted
 
         self.activationMode = ActivationMode(rawValue: defaults.string(forKey: AppPreferenceKeys.activationMode) ?? "") ?? .hold
@@ -366,6 +369,8 @@ public final class SettingsViewModel: ObservableObject {
     public func confirmWipe() -> WipeSummary? {
         showWipeConfirmation = false
         do {
+            // Stop capture/engines and close audio BEFORE any files are deleted.
+            onWipeWillBegin()
             let summary = try uninstallService.wipe()
             lastWipeSummary = summary
             errorMessage = nil

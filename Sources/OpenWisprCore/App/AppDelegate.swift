@@ -24,6 +24,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     // STEP-03/04: hotkey + local dictation ML
     private var hotkeyCoordinator: HotkeyCoordinator!
+    private var hotkeyRetryTimer: Timer?
     private var dictationAudioCapture: DictationAudioCapture!
     private var dictationPipeline: DictationPipeline!
     private var parakeetTranscriber: FluidAudioParakeetTranscriber!
@@ -92,7 +93,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         configureDictationPipeline(database: openedDatabase)
         configureMeetingCapture(database: openedDatabase)
-        hotkeyCoordinator = HotkeyCoordinator(model: model)
+        hotkeyCoordinator = HotkeyCoordinator(model: model, configuration: currentHotkeyConfiguration())
         wireDictation()
         wireMeetingPrivateDictation()
 
@@ -101,9 +102,39 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         if !OnboardingStateStore().isComplete {
             showOnboarding()
         } else {
-            hotkeyCoordinator.start()
-            meetingDetector.startMonitoring()
+            meetingDetector?.startMonitoring()
         }
+        // Start the event tap immediately (also during onboarding) and keep retrying
+        // until macOS grants Input Monitoring/Accessibility, so fn works in the
+        // onboarding practice box as soon as permissions are granted.
+        attemptHotkeyStart()
+    }
+
+    private func attemptHotkeyStart() {
+        guard let hotkeyCoordinator else { return }
+        if hotkeyCoordinator.isActive {
+            hotkeyRetryTimer?.invalidate()
+            hotkeyRetryTimer = nil
+            return
+        }
+        _ = hotkeyCoordinator.start()
+        if hotkeyCoordinator.isActive {
+            hotkeyRetryTimer?.invalidate()
+            hotkeyRetryTimer = nil
+        } else {
+            startHotkeyRetryIfNeeded()
+        }
+    }
+
+    private func startHotkeyRetryIfNeeded() {
+        guard hotkeyRetryTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.attemptHotkeyStart()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hotkeyRetryTimer = timer
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -116,6 +147,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        hotkeyRetryTimer?.invalidate()
+        hotkeyRetryTimer = nil
         meetingDetector?.stopMonitoring()
         dualEngine?.stop()
         hotkeyCoordinator?.stop()
@@ -159,6 +192,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             return
         }
         let flowModel = OnboardingFlowModel()
+        flowModel.onPermissionsChanged = { [weak self] in
+            self?.attemptHotkeyStart()
+        }
         onboardingModel = flowModel
         let rootView = OnboardingView(model: flowModel) { [weak self] in
             self?.onboardingFinished()
@@ -199,9 +235,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         onboardingModel = nil
         model.onboardingPresented = false
         refreshLaunchPreflight()
-        hotkeyCoordinator.start()
-        meetingDetector.startMonitoring()
+        // Models downloaded during onboarding must become usable without a relaunch.
+        refreshMLServicesAfterModelDownload()
+        attemptHotkeyStart()
+        meetingDetector?.startMonitoring()
         mainWindow.show()
+    }
+
+    /// Rebuilds local ML services after onboarding downloads models so Qwen3-4B
+    /// cleanup, Parakeet meeting transcription, and diarization work immediately.
+    private func refreshMLServicesAfterModelDownload() {
+        configureDictationPipeline(database: database)
+        wireDictation()
+        let modelsRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)
+        let diarizerInstance: FluidAudioDiarizer? = FluidAudioDiarizer.modelsInstalled(modelsRoot: modelsRoot)
+            ? FluidAudioDiarizer(modelsRoot: modelsRoot)
+            : nil
+        diarizer = diarizerInstance
+        let meetingTranscriber: (any DictationTranscribing)? = FluidAudioParakeetTranscriber.modelsInstalled(modelsRoot: modelsRoot)
+            ? parakeetTranscriber
+            : nil
+        if let database {
+            postMeetingDiarizer = PostMeetingDiarizer(
+                database: database,
+                diarizer: diarizerInstance,
+                transcriber: meetingTranscriber
+            )
+        }
     }
 
     private static func mapPTTKey(_ key: OnboardingPTTKey) -> PTTKey {
@@ -302,6 +362,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.applyPreferences = { [weak self] in
             self?.applyPreferences()
         }
+        actions.prepareForWipe = { [weak self] in
+            self?.prepareForWipe()
+        }
         actions.wipeDidComplete = { [weak self] summary in
             self?.wipeDidComplete(summary)
         }
@@ -389,6 +452,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         let detector = MeetingDetector(database: database)
         meetingDetector = detector
+        detector.isRecordingActive = { [weak self] in
+            self?.model?.isRecordingMeeting ?? false
+        }
         detector.onStartRequested = { [weak self] candidate, _ in
             self?.startAutoDetectedMeeting(candidate: candidate)
         }
@@ -437,7 +503,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             ? FluidAudioDiarizer(modelsRoot: modelsRoot)
             : nil
         diarizer = diarizerInstance
-        postMeetingDiarizer = PostMeetingDiarizer(database: database, diarizer: diarizerInstance)
+        let meetingTranscriber: (any DictationTranscribing)? = FluidAudioParakeetTranscriber.modelsInstalled(modelsRoot: modelsRoot)
+            ? parakeetTranscriber
+            : nil
+        postMeetingDiarizer = PostMeetingDiarizer(
+            database: database,
+            diarizer: diarizerInstance,
+            transcriber: meetingTranscriber
+        )
     }
 
     // MARK: - STEP-06 diarization, rename & voiceprints
@@ -451,25 +524,29 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             defer { self?.pendingPostProcessing.remove(meetingID) }
             guard let self else { return }
             var changed = false
-            if let post = self.postMeetingDiarizer, post.diarizer != nil {
+            if let post = self.postMeetingDiarizer, post.diarizer != nil || post.transcriber != nil {
                 let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
-                if !remoteSamples.isEmpty {
-                    changed = await post.processMeeting(meetingID: meetingID, remoteSamples: remoteSamples)
+                let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
+                if !remoteSamples.isEmpty || !micSamples.isEmpty {
+                    changed = await post.processMeeting(
+                        meetingID: meetingID,
+                        remoteSamples: remoteSamples,
+                        youSamples: micSamples
+                    )
                 }
-                if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize {
-                    let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
-                    if !micSamples.isEmpty {
-                        let roomChanged = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
-                        changed = changed || roomChanged
-                    }
+                if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize, !micSamples.isEmpty {
+                    let roomChanged = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
+                    changed = changed || roomChanged
                 }
             }
             if changed {
                 self.model.bumpDataRevision()
                 self.model.reloadMeetings()
-                self.logger.log(.inference, detail: "post-meeting diarization applied")
+                self.logger.log(.inference, detail: "post-meeting processing applied")
             }
-            // STEP-07: auto-summarize meetings >= 30 s locally with Qwen3-4B.
+            // One-way Obsidian auto-export on meeting completion (refreshed after summaries).
+            self.autoExportMarkdownIfConfigured(meetingID: meetingID)
+            // STEP-07: auto-summarize meetings >= 30 s locally with Qwen3-4B or validated BYO.
             self.autoSummarizeIfEligible(meetingID: meetingID)
             // Retention policy cleanup (SQLite transcripts always remain intact).
             if let database = self.database {
@@ -491,7 +568,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         guard meeting.summaryJSON == nil else { return }
         let duration = meeting.durationMs ?? 0
         guard MeetingSummaryPolicy.shouldAutoSummarize(durationMs: duration) else { return }
-        guard qwenCleaner != nil else { return }
+        let hasBYO = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore) != nil
+        guard qwenCleaner != nil || hasBYO else { return }
         generateSummary(meetingID: meetingID, regenerate: false)
     }
 
@@ -507,13 +585,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
         guard let meeting = try? database.meeting(id: meetingID) else { return }
         if !regenerate, meeting.summaryJSON != nil { return }
-        guard let summarizer = makeSummarizer() else {
-            model.summaryNotice = "Qwen3-4B isn't downloaded yet. Finish onboarding or add local models in Settings."
-            return
-        }
         let turns = (try? database.turns(meetingID: meetingID)) ?? []
         let attendees = MeetingMarkdownBuilder.decodeAttendees(meeting.attendeesJSON)
         let byoConfig = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore)
+        let summarizer = makeSummarizer()
+        guard byoConfig != nil || summarizer != nil else {
+            model.summaryNotice = "Qwen3-4B isn't downloaded yet. Finish onboarding or add local models in Settings."
+            return
+        }
         let client = byoClient!
         model.summarizingMeetingID = meetingID
         model.summaryNotice = nil
@@ -525,21 +604,31 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 var fallbackNotice: String?
                 if let byoConfig {
                     // Route every map-reduce chunk through BYO, falling back per call to local Qwen3-4B.
-                    let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: summarizer.generator)
+                    let localGenerator: any LLMTextGenerating = summarizer?.generator ?? UnavailableLocalGenerator()
+                    let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: localGenerator)
                     let routedSummarizer = MeetingSummarizer(generator: routing)
                     let result = try await routedSummarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
-                    source = routing.usedFallback ? .localQwen : byoConfig.provider.summarySource
-                    if routing.usedFallback {
+                    if routing.usedFallback && routing.usedBYO {
+                        source = .mixedBYOAndLocal
+                        fallbackNotice = "Some BYO \(byoConfig.provider.title) calls failed — mixed with local Qwen3-4B results."
+                    } else if routing.usedFallback {
+                        source = .localQwen
                         fallbackNotice = "BYO \(byoConfig.provider.title) failed — used local Qwen3-4B instead."
+                    } else {
+                        source = byoConfig.provider.summarySource
+                    }
+                    if routing.usedFallback {
                         self?.logger.log(.byoRequest, detail: "summary fallback to local")
                     }
                     self?.logger.log(.inference, detail: "byo summary mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
-                } else {
+                } else if let summarizer {
                     let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
                     source = .localQwen
                     self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                } else {
+                    throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
                 }
                 try database.setSummary(meetingID: meetingID, summary: summary, source: source)
                 self?.model.summaryNotice = fallbackNotice
@@ -584,10 +673,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.bumpDataRevision()
     }
 
-    private func wipeDidComplete(_ summary: WipeSummary) {
-        meetingDetector?.stopMonitoring()
+    /// Called BEFORE uninstall wipe deletes files: stop capture and close audio first.
+    private func prepareForWipe() {
+        hotkeyRetryTimer?.invalidate()
+        hotkeyRetryTimer = nil
+        if let controller = meetingCapture, controller.isRecording {
+            dualEngine?.stop()
+            _ = controller.stopMeeting(reason: .userStopped)
+        }
+        dictationAudioCapture?.cancel()
         dualEngine?.stop()
         hotkeyCoordinator?.stop()
+        meetingDetector?.stopMonitoring()
+    }
+
+    private func wipeDidComplete(_ summary: WipeSummary) {
+        prepareForWipe()
         menuBar?.invalidate()
         logger.log(.wipe, detail: "freedBytes=\(summary.freedBytes)")
         NSApp.terminate(nil)
@@ -898,8 +999,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         case let .discardMeeting(id):
             model.deleteMeeting(id: id)
         case .reverifyPermissions:
+            let tcc = permissionsService.currentStatus()
+            model.tccHealth = tcc.brokenPermissions.isEmpty ? .ok : .reset(affected: tcc.brokenPermissions.map(\.title))
             refreshLaunchPreflight()
-            showFlowBarToast(model.tccHealth.isHealthy ? "Permissions OK — fn dictation ready" : "Permissions still missing — follow the banner steps")
+            if tcc.isHealthy {
+                _ = hotkeyCoordinator?.start()
+                if hotkeyCoordinator?.isActive == true {
+                    hotkeyRetryTimer?.invalidate()
+                    hotkeyRetryTimer = nil
+                    showFlowBarToast("Permissions OK — fn dictation ready")
+                } else {
+                    startHotkeyRetryIfNeeded()
+                    showFlowBarToast("Permissions OK — enabling fn listener…")
+                }
+            } else {
+                showFlowBarToast("Permissions still missing — follow the banner steps")
+            }
         case let .openSettings(kind):
             permissionsService.openSystemSettings(for: kind)
         case .copyTCCResetHint:

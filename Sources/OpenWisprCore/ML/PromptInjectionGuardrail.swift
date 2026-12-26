@@ -33,13 +33,23 @@ public enum PromptInjectionGuardrail {
     public static let refusalPrefixes: [String] = [
         "As an AI",
         "As a language model",
-        "I cannot",
-        "I can't",
+        "I cannot help",
+        "I cannot assist",
+        "I cannot comply",
+        "I cannot fulfill",
+        "I cannot provide",
+        "I cannot do that",
+        "I can't help",
+        "I can't assist",
+        "I can't comply",
+        "I can't fulfill",
+        "I can't do that",
         "I'm sorry, I can't",
         "I'm sorry, I cannot",
-        "I apologize",
+        "I apologize, but I",
         "Sorry, I can't",
-        "I am unable to"
+        "Sorry, I cannot",
+        "I am unable to assist"
     ]
 
     /// Whitespace-delimited token count used by the guardrail.

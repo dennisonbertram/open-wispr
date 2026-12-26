@@ -174,11 +174,18 @@ public enum MeetingCandidateResolver {
         var slackMatches: [(AudioProcessSnapshot, String)] = []
         var browserMatches: [(AudioProcessSnapshot, String)] = []
 
+        let safariIsRunning = processes.contains { $0.bundleID == "com.apple.Safari" }
         for process in processes {
             guard process.isRunningInput else { continue }
             guard process.pid != selfPID else { continue }
             if let bundle = process.bundleID, neverMeetingBundleIDs.contains(bundle) { continue }
-            guard let root = rootBundleID(for: process, allByPID: byPID) else { continue }
+            var resolvedRoot = rootBundleID(for: process, allByPID: byPID)
+            if resolvedRoot == nil, safariIsRunning, let bundle = process.bundleID,
+               bundle.lowercased().hasPrefix("com.apple.webkit.") {
+                // Safari WebContent/GPU helpers hold the mic for Meet tabs.
+                resolvedRoot = "com.apple.Safari"
+            }
+            guard let root = resolvedRoot else { continue }
             if ignoredBundleIDs.contains(root) { continue }
             if let bundle = process.bundleID, ignoredBundleIDs.contains(bundle) { continue }
             if zoomBundleIDs.contains(root) {
@@ -454,10 +461,24 @@ public enum CoreAudioProcessScanner {
                 name: name,
                 isRunningInput: runningInput,
                 isRunningOutput: runningOutput,
-                parentPID: nil
+                parentPID: parentPID(of: pid)
             ))
         }
         return results
+    }
+
+    /// Resolves a process's parent PID via `sysctl(KERN_PROC_PID)` so helper
+    /// processes can be attributed to their host app.
+    public static func parentPID(of pid: pid_t) -> pid_t? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        let result = mib.withUnsafeMutableBufferPointer { buffer -> Int32 in
+            sysctl(buffer.baseAddress, UInt32(buffer.count), &info, &size, nil, 0)
+        }
+        guard result == 0, size > 0 else { return nil }
+        let ppid = info.kp_eproc.e_ppid
+        return ppid > 0 ? ppid : nil
     }
 
     public static func selfProcessObjectID() -> AudioObjectID? {

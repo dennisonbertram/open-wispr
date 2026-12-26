@@ -76,6 +76,11 @@ public struct HotkeyStateMachine: Sendable {
 
 /// Tracks modifier state transitions from `flagsChanged` events (fn, Right ⌘, Right ⌥).
 public struct HotkeyModifierTracker: Sendable {
+    /// Device-specific right-side flags (NX_DEVICERCMDKEYMASK / NX_DEVICERALTKEYMASK)
+    /// so a held left ⌘/⌥ never keeps the right key "stuck" down.
+    private static let rightCommandDeviceFlag = CGEventFlags(rawValue: 0x0000_0010)
+    private static let rightOptionDeviceFlag = CGEventFlags(rawValue: 0x0000_0040)
+
     private var fnWasDown = false
     private var rightCommandWasDown = false
     private var rightOptionWasDown = false
@@ -108,14 +113,14 @@ public struct HotkeyModifierTracker: Sendable {
                 return fnDown ? .keyDown(.fn) : .keyUp(.fn)
             }
             if keyCode == 54 {
-                let down = flags.contains(.maskCommand)
+                let down = flags.contains(Self.rightCommandDeviceFlag)
                 if down != rightCommandWasDown {
                     rightCommandWasDown = down
                     return down ? .keyDown(.rightCommand) : .keyUp(.rightCommand)
                 }
             }
             if keyCode == 61 {
-                let down = flags.contains(.maskAlternate)
+                let down = flags.contains(Self.rightOptionDeviceFlag)
                 if down != rightOptionWasDown {
                     rightOptionWasDown = down
                     return down ? .keyDown(.rightOption) : .keyUp(.rightOption)

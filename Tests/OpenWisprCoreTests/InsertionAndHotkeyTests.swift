@@ -491,8 +491,8 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let fnUp = processor.process(type: .flagsChanged, flags: [], keyCode: 63, isRepeat: false, atMs: 1600)
         XCTAssertEqual(fnUp.actions, [.stopDictation(heldMs: 600)])
 
-        // Right Command via flagsChanged keyCode 54
-        let cmdDown = processor.process(type: .flagsChanged, flags: .maskCommand, keyCode: 54, isRepeat: false, atMs: 2000)
+        // Right Command via flagsChanged keyCode 54 (device-specific right-command bit 0x10).
+        let cmdDown = processor.process(type: .flagsChanged, flags: [.maskCommand, CGEventFlags(rawValue: 0x10)], keyCode: 54, isRepeat: false, atMs: 2000)
         XCTAssertEqual(cmdDown.actions, [.startDictation(trigger: .rightCommand)])
         let cmdUp = processor.process(type: .flagsChanged, flags: [], keyCode: 54, isRepeat: false, atMs: 2500)
         XCTAssertEqual(cmdUp.actions, [.stopDictation(heldMs: 500)])
@@ -522,12 +522,14 @@ final class InsertionAndHotkeyTests: XCTestCase {
 
     func testRightOptionAndFnTrackingAreIndependent() {
         var processor = HotkeyEventProcessor(configuration: HotkeyConfiguration(primaryKey: .rightOption))
-        let down = processor.process(type: .flagsChanged, flags: .maskAlternate, keyCode: 61, isRepeat: false, atMs: 100)
+        let rightOptionDown: CGEventFlags = [.maskAlternate, CGEventFlags(rawValue: 0x40)]
+        let down = processor.process(type: .flagsChanged, flags: rightOptionDown, keyCode: 61, isRepeat: false, atMs: 100)
         XCTAssertEqual(down.actions, [.startDictation(trigger: .rightOption)])
         // Releasing fn flags should not stop Right Option capture.
-        let unrelatedFlags = processor.process(type: .flagsChanged, flags: .maskAlternate, keyCode: 63, isRepeat: false, atMs: 200)
+        let unrelatedFlags = processor.process(type: .flagsChanged, flags: rightOptionDown, keyCode: 63, isRepeat: false, atMs: 200)
         XCTAssertTrue(unrelatedFlags.actions.isEmpty)
-        let up = processor.process(type: .flagsChanged, flags: [], keyCode: 61, isRepeat: false, atMs: 600)
+        // Left Option still held (maskAlternate) but right-option device bit cleared -> release.
+        let up = processor.process(type: .flagsChanged, flags: .maskAlternate, keyCode: 61, isRepeat: false, atMs: 600)
         XCTAssertEqual(up.actions, [.stopDictation(heldMs: 500)])
     }
 
@@ -595,5 +597,43 @@ final class InsertionAndHotkeyTests: XCTestCase {
             secureInputEnabled: true
         )
         XCTAssertTrue(copy.actions.isEmpty)
+    }
+
+    // MARK: - Regression tests (Opus 5.6 review)
+
+    @MainActor
+    func testRightCommandReleaseIsDetectedWhileLeftCommandHeld() {
+        let rightCmdDown: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: 0x10)]
+        var processor = HotkeyEventProcessor(configuration: HotkeyConfiguration(primaryKey: .rightCommand))
+        let down = processor.process(type: .flagsChanged, flags: rightCmdDown, keyCode: 54, isRepeat: false, atMs: 100)
+        XCTAssertEqual(down.actions, [.startDictation(trigger: .rightCommand)])
+        // Left ⌘ is still down (maskCommand set) but the right-command device bit cleared.
+        let up = processor.process(type: .flagsChanged, flags: .maskCommand, keyCode: 54, isRepeat: false, atMs: 700)
+        XCTAssertEqual(up.actions, [.stopDictation(heldMs: 600)], "Held left ⌘ must not leave Right ⌘ stuck down")
+    }
+
+    @MainActor
+    func testCancelledDictationStillRestoresClipboard() async {
+        let mock = MockPasteboard()
+        mock.setString("PROD_KEY_9921")
+        let log = EventLog()
+        let service = CursorInsertionService(
+            pasteboard: mock,
+            axInserter: MockAXInserter(),
+            focusedFieldProbe: MockFocusProbe(),
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" },
+            isSecureInputEnabled: { false },
+            waitForModifierRelease: {},
+            postPasteKeystroke: {},
+            sleep: { ms in await CursorInsertionDefaults.sleep(milliseconds: ms) }
+        )
+        let task = Task { @MainActor in
+            await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 80)
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        task.cancel()
+        _ = await task.value
+        XCTAssertEqual(mock.restoreCalls, 1, "Cancelling a new dictation must not skip the previous clipboard restore")
+        XCTAssertEqual(mock.stringValue, "PROD_KEY_9921")
     }
 }

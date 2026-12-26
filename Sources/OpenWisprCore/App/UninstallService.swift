@@ -56,7 +56,8 @@ public struct AudioRetentionService: Sendable {
         let meetings = (try? database.allMeetings()) ?? []
         var purged = 0
         for meeting in meetings where meeting.audioDeletedAt == nil {
-            guard meeting.statusValue == .completed || meeting.statusValue == .interrupted else { continue }
+            // Interrupted recordings may still need Finalize/Re-run; only purge completed meetings.
+            guard meeting.statusValue == .completed else { continue }
             let endedAt = meeting.endedAt ?? meeting.startedAt
             let expired = policy == .immediate || (now - endedAt) >= interval
             guard expired else { continue }
@@ -179,11 +180,21 @@ public final class UninstallService: @unchecked Sendable {
         let footprint = computeFootprintBytes()
         let fileManager = FileManager.default
 
-        // 1. Close SQLite before deleting its files.
+        // 1. Delete every BYO API key from Keychain FIRST and surface failures.
+        var removedKeychainItems = 0
+        for provider in BYOProvider.allCases {
+            do {
+                removedKeychainItems += try keychain.deleteAll(service: provider.keychainService)
+            } catch {
+                throw UninstallError.failed("Couldn't delete Keychain items for \(provider.title): \(error.localizedDescription)")
+            }
+        }
+
+        // 2. Close SQLite before deleting its files.
         try? database?.close()
         let databaseURL = database?.databaseURL
 
-        // 2. Remove the Application Support data directory (models, audio, sqlite, backups).
+        // 3. Remove the Application Support data directory (models, audio, sqlite, backups).
         var removedDataDirectory = false
         if fileManager.fileExists(atPath: dataRoot.path) {
             do {
@@ -194,7 +205,7 @@ public final class UninstallService: @unchecked Sendable {
             }
         }
 
-        // 3. Remove any database files that lived outside dataRoot.
+        // 4. Remove any database files that lived outside dataRoot.
         var removedDatabase = removedDataDirectory
         if let databaseURL {
             for suffix in ["", "-wal", "-shm"] {
@@ -208,12 +219,6 @@ public final class UninstallService: @unchecked Sendable {
                     }
                 }
             }
-        }
-
-        // 4. Delete every BYO API key from Keychain.
-        var removedKeychainItems = 0
-        for provider in BYOProvider.allCases {
-            removedKeychainItems += (try? keychain.deleteAll(service: provider.keychainService)) ?? 0
         }
 
         // 5. Remove preferences (`com.openwispr.*` + persistent domain when standard defaults).

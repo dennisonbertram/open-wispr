@@ -166,18 +166,38 @@ public protocol BYOTransport: Sendable {
     func send(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse)
 }
 
-/// Ephemeral `URLSession` transport: no cookies, no disk cache, no shared credentials.
-public final class URLSessionBYOTransport: BYOTransport, @unchecked Sendable {
-    private let session: URLSession
+/// Delegates that refuse HTTP redirects so provider credentials and transcript
+/// bodies can never be forwarded to another host (3xx is returned to the caller
+/// and treated as an error/fallback).
+final class BYORedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
 
-    public init() {
+/// Ephemeral `URLSession` transport: no cookies, no disk cache, no shared credentials,
+/// and redirects are blocked.
+public final class URLSessionBYOTransport: NSObject, BYOTransport, @unchecked Sendable {
+    private let session: URLSession
+    private let redirectBlocker: BYORedirectBlocker
+
+    public override init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.waitsForConnectivity = false
-        self.session = URLSession(configuration: configuration)
+        let blocker = BYORedirectBlocker()
+        self.redirectBlocker = blocker
+        self.session = URLSession(configuration: configuration, delegate: blocker, delegateQueue: nil)
+        super.init()
     }
 
     public func send(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {

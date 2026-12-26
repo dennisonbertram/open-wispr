@@ -263,7 +263,7 @@ struct MeetingDetailPane: View {
             if model.summarizingMeetingID == meetingID {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Generating summary with Qwen3-4B…")
+                    Text("Generating summary…")
                         .font(EditorialPaper.body)
                         .foregroundStyle(EditorialPaper.textSecondary)
                 }
@@ -446,7 +446,7 @@ struct MeetingDetailPane: View {
     }
 
     private func isUnidentified(_ name: String) -> Bool {
-        name.range(of: "^Speaker \\d+$", options: .regularExpression) != nil
+        name.range(of: "^(Room )?Speaker \\d+$", options: .regularExpression) != nil
     }
 
     @ViewBuilder

@@ -89,13 +89,37 @@ public struct ModelManifest: Codable, Equatable, Sendable {
 
     public static let bundledResourceName = "model-manifest"
 
-    /// Loads the pinned manifest copied into `OpenWispr_OpenWisprCore.bundle`.
+    /// Loads the pinned manifest from the resource bundle. Uses explicit lookup
+    /// paths instead of `Bundle.module` so a packaged `.app` (resources in
+    /// `Contents/Resources`) and `swift test` both work on any machine.
     public static func loadBundled(bundle: Bundle? = nil) throws -> ModelManifest {
-        let bundle = bundle ?? .module
-        guard let url = bundle.url(forResource: bundledResourceName, withExtension: "json") else {
-            throw ModelManifestError.resourceMissing
+        if let bundle, let url = bundle.url(forResource: bundledResourceName, withExtension: "json") {
+            return try load(from: url)
         }
-        return try load(from: url)
+        let fileName = "\(bundledResourceName).json"
+        let candidates: [URL?] = [
+            Bundle.main.url(forResource: bundledResourceName, withExtension: "json", subdirectory: "OpenWispr_OpenWisprCore.bundle"),
+            Bundle.main.url(forResource: bundledResourceName, withExtension: "json"),
+            Bundle.main.resourceURL?.appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            Bundle.main.bundleURL.appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            URL(fileURLWithPath: CommandLine.arguments.first ?? "")
+                .deletingLastPathComponent()
+                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+            // `swift test` / CLI runs from the package root: dev-only fallback to the
+            // checked-in resource if no bundle was found.
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("Sources/OpenWisprCore/Resources/\(fileName)")
+        ]
+        for candidate in candidates {
+            if let candidate, FileManager.default.fileExists(atPath: candidate.path) {
+                return try load(from: candidate)
+            }
+        }
+        throw ModelManifestError.resourceMissing
     }
 
     public static func load(from url: URL) throws -> ModelManifest {

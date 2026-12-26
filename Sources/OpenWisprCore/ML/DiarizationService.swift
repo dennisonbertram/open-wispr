@@ -281,7 +281,8 @@ public enum SpeakerIdentificationService {
         segments: [DiarizedSegment],
         voiceprints: [Voiceprint],
         threshold: Double,
-        nameOffset: Int
+        nameOffset: Int,
+        namePrefix: String = "Speaker"
     ) -> [SpeakerAssignment] {
         clusters.enumerated().map { index, clusterID in
             let embedding = clusterEmbedding(clusterID: clusterID, segments: segments)
@@ -296,7 +297,7 @@ public enum SpeakerIdentificationService {
             }
             return SpeakerAssignment(
                 clusterID: clusterID,
-                speakerName: "Speaker \(index + nameOffset)",
+                speakerName: "\(namePrefix) \(index + nameOffset)",
                 voiceprintID: nil,
                 matchConfidence: nil,
                 embedding: embedding
@@ -361,7 +362,8 @@ public enum SpeakerIdentificationService {
             segments: diarizedSegments,
             voiceprints: voiceprints,
             threshold: threshold,
-            nameOffset: 2
+            nameOffset: 2,
+            namePrefix: "Room Speaker"
         )
         let byCluster = Dictionary(uniqueKeysWithValues: otherAssignments.map { ($0.clusterID, $0) })
         let sortedSegments = diarizedSegments.sorted { $0.startMs < $1.startMs }
@@ -594,60 +596,184 @@ public struct IdentifySpeakerDraft: Equatable, Sendable {
 public final class PostMeetingDiarizer: @unchecked Sendable {
     public let database: DatabaseManager
     public let diarizer: (any DiarizationProviding)?
+    public let transcriber: (any DictationTranscribing)?
     public let embeddingCache: SpeakerEmbeddingCache
     private let logger = PrivacyLogger(category: .meeting)
 
     public init(
         database: DatabaseManager,
         diarizer: (any DiarizationProviding)?,
+        transcriber: (any DictationTranscribing)? = nil,
         embeddingCache: SpeakerEmbeddingCache = SpeakerEmbeddingCache()
     ) {
         self.database = database
         self.diarizer = diarizer
+        self.transcriber = transcriber
         self.embeddingCache = embeddingCache
     }
 
-    /// Diarizes the saved `Remote` audio, matches voiceprints (>= 0.72), and replaces
-    /// the meeting's turns with identified speaker labels. Returns `true` when applied.
+    /// Transcribes the saved `You` + `Remote` audio and (when available) diarizes
+    /// the remote channel, matches voiceprints (>= 0.72), and atomically replaces the
+    /// meeting's turns with real transcript text + speaker labels.
+    ///
+    /// With `transcriber == nil` this behaves as speaker-only diarization and keeps
+    /// any existing turn text intact. Returns `true` when turns changed.
     @discardableResult
-    public func processMeeting(meetingID: String, remoteSamples: [Float]) async -> Bool {
-        guard let diarizer, !remoteSamples.isEmpty else { return false }
+    public func processMeeting(meetingID: String, remoteSamples: [Float], youSamples: [Float] = []) async -> Bool {
         guard (try? database.meeting(id: meetingID)) != nil else { return false }
-        let segments: [DiarizedSegment]
-        do {
-            segments = try await diarizer.diarize(audioSamples: remoteSamples)
-        } catch {
-            logger.log(.inference, detail: "diarization failed")
-            return false
-        }
-        guard !segments.isEmpty else { return false }
-        let turns = (try? database.turns(meetingID: meetingID)) ?? []
+        let existingTurns = (try? database.turns(meetingID: meetingID)) ?? []
         let voiceprints = (try? database.voiceprints()) ?? []
-        let updated = SpeakerIdentificationService.assignRemoteTurns(
-            meetingID: meetingID,
-            turns: turns,
-            diarizedSegments: segments,
-            voiceprints: voiceprints
-        )
-        let clusters = SpeakerIdentificationService.orderedClusterIDs(in: segments)
-        let assignments = clusters.enumerated().map { index, clusterID -> SpeakerAssignment in
-            let turn = updated.first { $0.channelValue == .remote && $0.clusterID == clusterID }
-            return SpeakerAssignment(
-                clusterID: clusterID,
-                speakerName: turn?.speakerName ?? "Speaker \(index + 2)",
-                voiceprintID: turn?.voiceprintID,
-                matchConfidence: turn?.matchConfidence,
-                embedding: SpeakerIdentificationService.clusterEmbedding(clusterID: clusterID, segments: segments)
-            )
+        var changed = false
+
+        func durationMs(_ samples: [Float]) -> Int64 {
+            Int64((Double(samples.count) / CAFWriter.sampleRate * 1000.0).rounded())
         }
-        embeddingCache.store(meetingID: meetingID, assignments: assignments)
+        func slice(_ samples: [Float], startMs: Int64, endMs: Int64) -> [Float] {
+            let start = max(0, min(samples.count, Int(Double(max(0, startMs)) * CAFWriter.sampleRate / 1000.0)))
+            let end = max(start, min(samples.count, Int(Double(max(startMs + 1, endMs)) * CAFWriter.sampleRate / 1000.0)))
+            return Array(samples[start..<end])
+        }
+
+        let existingYou = existingTurns.filter { $0.channelValue == .you }
+        let existingRemote = existingTurns.filter { $0.channelValue == .remote }
+        let pauseTurns = existingTurns.filter { $0.channelValue == .pause }
+        var newTurns: [Turn] = []
+
+        // 1. Transcribe the You (microphone) channel.
+        if let transcriber, !youSamples.isEmpty {
+            do {
+                let text = try await transcriber.transcribe(samples: youSamples).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty {
+                    let youDuration = max(1, max(durationMs(youSamples), existingYou.map(\.endMs).max() ?? 0))
+                    newTurns.append(Turn(
+                        id: existingYou.first?.id ?? UUID().uuidString,
+                        meetingID: meetingID,
+                        channel: .you,
+                        speakerName: "You",
+                        startMs: 0,
+                        endMs: youDuration,
+                        text: text
+                    ))
+                    changed = true
+                } else {
+                    newTurns.append(contentsOf: existingYou)
+                }
+            } catch {
+                newTurns.append(contentsOf: existingYou)
+            }
+        } else {
+            newTurns.append(contentsOf: existingYou)
+        }
+
+        // 2. Diarize and/or transcribe the Remote (Process Tap) channel.
+        var handledRemote = false
+        if let diarizer, !remoteSamples.isEmpty {
+            if let segments = try? await diarizer.diarize(audioSamples: remoteSamples), !segments.isEmpty {
+                let orderedSegments = segments.sorted { $0.startMs < $1.startMs }
+                if let transcriber {
+                    var remoteTurns: [Turn] = []
+                    var anyText = false
+                    for (index, segment) in orderedSegments.enumerated() {
+                        let sliceSamples = slice(remoteSamples, startMs: segment.startMs, endMs: segment.endMs)
+                        var text = ""
+                        if !sliceSamples.isEmpty {
+                            text = ((try? await transcriber.transcribe(samples: sliceSamples)) ?? "")
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                        if !text.isEmpty { anyText = true }
+                        remoteTurns.append(Turn(
+                            id: "seg-\(index)-\(segment.clusterID)",
+                            meetingID: meetingID,
+                            channel: .remote,
+                            clusterID: segment.clusterID,
+                            speakerName: "Remote",
+                            startMs: segment.startMs,
+                            endMs: max(segment.startMs + 1, segment.endMs),
+                            text: text
+                        ))
+                    }
+                    if anyText {
+                        newTurns.append(contentsOf: SpeakerIdentificationService.assignRemoteTurns(
+                            meetingID: meetingID,
+                            turns: remoteTurns,
+                            diarizedSegments: segments,
+                            voiceprints: voiceprints
+                        ))
+                        changed = true
+                        handledRemote = true
+                    }
+                } else {
+                    let assigned = SpeakerIdentificationService.assignRemoteTurns(
+                        meetingID: meetingID,
+                        turns: existingTurns,
+                        diarizedSegments: segments,
+                        voiceprints: voiceprints
+                    ).filter { $0.channelValue == .remote }
+                    newTurns.append(contentsOf: assigned)
+                    changed = true
+                    handledRemote = true
+                }
+
+                if handledRemote {
+                    let clusters = SpeakerIdentificationService.orderedClusterIDs(in: segments)
+                    let allRemote = newTurns.filter { $0.channelValue == .remote }
+                    let assignments = clusters.enumerated().map { index, clusterID -> SpeakerAssignment in
+                        let turn = allRemote.first { $0.clusterID == clusterID }
+                        return SpeakerAssignment(
+                            clusterID: clusterID,
+                            speakerName: turn?.speakerName ?? "Speaker \(index + 2)",
+                            voiceprintID: turn?.voiceprintID,
+                            matchConfidence: turn?.matchConfidence,
+                            embedding: SpeakerIdentificationService.clusterEmbedding(clusterID: clusterID, segments: segments)
+                        )
+                    }
+                    embeddingCache.store(meetingID: meetingID, assignments: assignments)
+                }
+            }
+        }
+
+        if !handledRemote {
+            // No diarization applied: transcribe the whole remote channel as one turn,
+            // or keep existing remote turns when no transcriber is available/failed.
+            if let transcriber, !remoteSamples.isEmpty {
+                do {
+                    let text = try await transcriber.transcribe(samples: remoteSamples).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty {
+                        newTurns.append(Turn(
+                            id: existingRemote.first?.id ?? UUID().uuidString,
+                            meetingID: meetingID,
+                            channel: .remote,
+                            speakerName: "Speaker 2",
+                            startMs: 0,
+                            endMs: max(1, durationMs(remoteSamples)),
+                            text: text
+                        ))
+                        changed = true
+                    } else {
+                        newTurns.append(contentsOf: existingRemote)
+                    }
+                } catch {
+                    newTurns.append(contentsOf: existingRemote)
+                }
+            } else {
+                newTurns.append(contentsOf: existingRemote)
+            }
+        }
+
+        // 3. Preserve `[Dictation pause — Xs]` markers and persist atomically.
+        newTurns.append(contentsOf: pauseTurns)
+        newTurns.sort { lhs, rhs in
+            if lhs.startMs != rhs.startMs { return lhs.startMs < rhs.startMs }
+            return lhs.id < rhs.id
+        }
+        guard changed || newTurns.count != existingTurns.count else { return false }
         do {
-            try database.replaceTurns(meetingID: meetingID, with: updated)
+            try database.replaceTurns(meetingID: meetingID, with: newTurns)
+            logger.log(.inference, detail: "meeting transcript updated turns=\(newTurns.count)")
+            return true
         } catch {
             return false
         }
-        logger.log(.inference, detail: "diarization applied segments=\(segments.count)")
-        return true
     }
 
     /// Re-runs diarization on the `You` (mic) audio when `"Multiple speakers in room"`

@@ -85,7 +85,11 @@ public final class ColdStartDictationBuffer: @unchecked Sendable {
     public let ringBuffer: AudioRingBuffer
     private let capturing = OSAllocatedUnfairLock<Bool>(initialState: false)
 
-    public init(maxSeconds: Double = 30, sampleRate: Double = 16_000) {
+    /// Safety cap (5 minutes) so long utterances keep their beginning; normal
+    /// push-to-talk utterances are far shorter.
+    public static let defaultMaxSeconds: Double = 300
+
+    public init(maxSeconds: Double = ColdStartDictationBuffer.defaultMaxSeconds, sampleRate: Double = 16_000) {
         self.ringBuffer = AudioRingBuffer(capacity: max(1, Int(maxSeconds * sampleRate)))
     }
 

@@ -24,18 +24,25 @@ public enum MarkdownSanitizer {
         pattern: "(?i)\\b(?:javascript|vbscript|data):",
         options: []
     )
+    private static let leftoverTagStart = try! NSRegularExpression(
+        pattern: "<(?=[A-Za-z/!?])",
+        options: []
+    )
 
     public static func sanitize(_ input: String) -> String {
         guard !input.isEmpty else { return input }
         var text = input
-        // Repeat to collapse nested/concatenated tags such as <scr<script>ipt>.
-        for _ in 0..<3 {
+        // Repeat tag stripping to collapse nested/split tags such as <scr<script>ipt>
+        // or <<b>script> (stripping <b> can reassemble <script>).
+        for _ in 0..<6 {
             let before = text
             text = replace(scriptBlock, in: text, with: "")
             text = replace(iframeBlock, in: text, with: "")
+            text = replace(htmlTag, in: text, with: "")
             if text == before { break }
         }
-        text = replace(htmlTag, in: text, with: "")
+        // Any remaining tag-like `<` (e.g. a lone `<script` fragment) is neutralized.
+        text = replace(leftoverTagStart, in: text, with: "&lt;")
         // Markdown links/images with unsafe schemes become their label text only.
         text = replace(unsafeLink, in: text, with: "$2")
         // Any remaining dangerous URI scheme prefix is neutralized.
@@ -188,7 +195,8 @@ public enum MarkdownExporter {
         title = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         if title.count > 80 { title = String(title.prefix(80)).trimmingCharacters(in: .whitespaces) }
         if title.isEmpty { title = "Meeting" }
-        return "\(datePrefix) \(title).md"
+        let suffix = String(meeting.id.replacingOccurrences(of: "-", with: "").prefix(6))
+        return "\(datePrefix) \(title) (\(suffix)).md"
     }
 
     /// Writes to a temp file in the destination directory, then atomically `rename()`s

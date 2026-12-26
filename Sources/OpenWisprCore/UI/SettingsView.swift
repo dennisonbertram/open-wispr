@@ -18,6 +18,9 @@ public struct SettingsView: View {
             onPreferencesChanged: {
                 actions.applyPreferences()
             },
+            onWipeWillBegin: {
+                actions.prepareForWipe()
+            },
             onWipeCompleted: { summary in
                 actions.wipeDidComplete(summary)
             }

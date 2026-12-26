@@ -74,6 +74,9 @@ public final class OnboardingFlowModel: ObservableObject {
     @Published public var externalKeyboardFallback: OnboardingPTTKey = .rightCommand
     @Published public private(set) var isComplete: Bool
     @Published public var lastError: String?
+    /// Called after TCC state refreshes so the app can start the event tap as soon
+    /// as permissions are granted during onboarding.
+    public var onPermissionsChanged: (@MainActor () -> Void)?
 
     public let manifest: ModelManifest?
     public let dataRoot: URL
@@ -150,6 +153,7 @@ public final class OnboardingFlowModel: ObservableObject {
     public func refreshPermissions() {
         tcc = permissionService.currentStatus()
         launchAtLoginEnabled = launchAtLogin.isEnabled
+        onPermissionsChanged?()
     }
 
     public func requestPermission(_ kind: PermissionKind) async {

@@ -604,6 +604,54 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertNil(detector.pendingCandidate)
     }
 
+    // MARK: - Process tap stereo downmix & route-change loop guard (Opus 5.6 review)
+
+    func testProcessTapReadsInterleavedStereoAtCorrectFrameRate() {
+        // Interleaved stereo at 16 kHz: frames [L,R] = [1,0], [0,0], [1,0], [0,0]
+        let interleaved: [Float] = [1, 0, 0, 0, 1, 0, 0, 0]
+        let bufferList = AudioBufferList.allocate(maximumBuffers: 1)
+        defer { free(bufferList.unsafeMutablePointer) }
+        interleaved.withUnsafeBufferPointer { source in
+            bufferList[0] = AudioBuffer(
+                mNumberChannels: 2,
+                mDataByteSize: UInt32(source.count * MemoryLayout<Float>.size),
+                mData: UnsafeMutableRawPointer(mutating: source.baseAddress)
+            )
+            let samples = ProcessTapCapture.readMonoSamples(from: UnsafePointer(bufferList.unsafeMutablePointer), inputSampleRate: 16_000)
+            XCTAssertEqual(samples.count, 4, "4 stereo frames must produce 4 mono frames, not 8")
+            XCTAssertEqual(samples[0], 0.5, accuracy: 0.001)
+            XCTAssertEqual(samples[1], 0, accuracy: 0.001)
+            XCTAssertEqual(samples[2], 0.5, accuracy: 0.001)
+            XCTAssertEqual(samples[3], 0, accuracy: 0.001)
+        }
+
+        // Non-interleaved stereo: two buffers of one channel each.
+        let left: [Float] = [1, 0]
+        let right: [Float] = [0, 0]
+        let planar = AudioBufferList.allocate(maximumBuffers: 2)
+        defer { free(planar.unsafeMutablePointer) }
+        left.withUnsafeBufferPointer { l in
+            right.withUnsafeBufferPointer { r in
+                planar[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(l.count * 4), mData: UnsafeMutableRawPointer(mutating: l.baseAddress))
+                planar[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(r.count * 4), mData: UnsafeMutableRawPointer(mutating: r.baseAddress))
+                let samples = ProcessTapCapture.readMonoSamples(from: UnsafePointer(planar.unsafeMutablePointer), inputSampleRate: 16_000)
+                XCTAssertEqual(samples.count, 2)
+                XCTAssertEqual(samples[0], 0.5, accuracy: 0.001)
+                XCTAssertEqual(samples[1], 0, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testRouteChangeCoalescerPreventsRebuildLoops() {
+        var coalescer = RouteChangeCoalescer(minimumIntervalMs: 750)
+        XCTAssertTrue(coalescer.shouldHandle(atMs: 1000))
+        XCTAssertFalse(coalescer.shouldHandle(atMs: 1100), "Rapid configuration notifications during rebuild are ignored")
+        XCTAssertFalse(coalescer.shouldHandle(atMs: 1749))
+        XCTAssertTrue(coalescer.shouldHandle(atMs: 1750))
+        XCTAssertFalse(coalescer.shouldHandle(atMs: 2000))
+        XCTAssertTrue(coalescer.shouldHandle(atMs: 2500))
+    }
+
     // MARK: - Resampling helper
 
     func testProcessTapResamplesTo16kHz() {

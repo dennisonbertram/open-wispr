@@ -47,7 +47,11 @@ public enum CursorInsertionDefaults {
     }
 
     public static func sleep(milliseconds ms: Int) async {
-        try? await Task.sleep(nanoseconds: UInt64(max(0, ms)) * 1_000_000)
+        // Detached so cancelling a new dictation task never skips the clipboard restore
+        // of the previous insertion (which would leave transient dictation text behind).
+        await Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: UInt64(max(0, ms)) * 1_000_000)
+        }.value
     }
 }
 
