@@ -711,7 +711,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                         }
                         if !text.isEmpty { anyText = true }
                         remoteTurns.append(Turn(
-                            id: "seg-\(index)-\(segment.clusterID)",
+                            id: "\(meetingID)-seg-\(index)-\(segment.clusterID)",
                             meetingID: meetingID,
                             channel: .remote,
                             clusterID: segment.clusterID,

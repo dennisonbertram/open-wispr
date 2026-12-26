@@ -60,10 +60,40 @@ public protocol ModelFileTransport: Sendable {
     ) async throws
 }
 
+/// Reports download progress as bytes arrive so large model files don't look stuck.
+final class ModelDownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    let onProgress: @Sendable (Int64) -> Void
+    let resumeOffset: Int64
+    private var lastReported: Int64 = 0
+
+    init(resumeOffset: Int64, onProgress: @escaping @Sendable (Int64) -> Void) {
+        self.resumeOffset = resumeOffset
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        // Throttle UI updates to ~4 per second.
+        let reported = resumeOffset + totalBytesWritten
+        guard reported - lastReported >= 512 * 1024 || totalBytesWritten == totalBytesExpectedToWrite else { return }
+        lastReported = reported
+        onProgress(reported)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // The async `download(for:delegate:)` API moves the file; nothing to do here.
+    }
+}
+
 /// Ephemeral `URLSession` transport with HTTP Range resume. Only used when the
 /// user explicitly starts a model download; default mode makes zero requests.
 public final class URLSessionModelTransport: ModelFileTransport, @unchecked Sendable {
-    private let session: URLSession
+    private let configuration: URLSessionConfiguration
 
     public init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -73,7 +103,7 @@ public final class URLSessionModelTransport: ModelFileTransport, @unchecked Send
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 60 * 60 * 2
-        self.session = URLSession(configuration: configuration)
+        self.configuration = configuration
     }
 
     public func download(
@@ -91,7 +121,10 @@ public final class URLSessionModelTransport: ModelFileTransport, @unchecked Send
             request.setValue("bytes=\(resumeOffset)-", forHTTPHeaderField: "Range")
         }
 
-        let (temporaryURL, response) = try await session.download(for: request)
+        let progressDelegate = ModelDownloadProgressDelegate(resumeOffset: resumeOffset, onProgress: onProgress)
+        let session = URLSession(configuration: configuration, delegate: progressDelegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (temporaryURL, response) = try await session.download(for: request, delegate: progressDelegate)
         guard let http = response as? HTTPURLResponse else {
             throw ModelDownloadError.downloadFailed(file: partialURL.lastPathComponent, reason: "non-HTTP response")
         }

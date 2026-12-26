@@ -5,6 +5,7 @@ import SwiftUI
 public struct OnboardingView: View {
     @ObservedObject private var model: OnboardingFlowModel
     private let onFinished: () -> Void
+    @State private var autoDownloadStarted = false
 
     public init(model: OnboardingFlowModel, onFinished: @escaping () -> Void) {
         self.model = model
@@ -28,10 +29,21 @@ public struct OnboardingView: View {
         .frame(minWidth: 680, minHeight: 620)
         .background(EditorialPaper.bgCanvas)
         .preferredColorScheme(.light)
-        .onAppear { model.refreshPermissions() }
+        .onAppear {
+            model.refreshPermissions()
+            startInitialModelDownloadIfNeeded()
+        }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
             model.refreshPermissions()
         }
+    }
+
+    /// Model downloads are part of initial setup and begin immediately when the
+    /// onboarding window opens (the chosen tier can still be cancelled/switched).
+    private func startInitialModelDownloadIfNeeded() {
+        guard !autoDownloadStarted, !model.isDownloadComplete, !model.isDownloading else { return }
+        autoDownloadStarted = true
+        model.startDownload()
     }
 
     private var header: some View {
@@ -65,6 +77,10 @@ public struct OnboardingView: View {
             permissionCard(kind: .accessibility, state: model.tcc.accessibility, isCore: true)
             systemAudioCard
             calendarCard
+            Text("Already enabled in System Settings but still showing Not granted? Quit and reopen Open Wispr so macOS refreshes its permission cache.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -293,6 +309,11 @@ public struct OnboardingView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl).fill(EditorialPaper.accentDangerTint))
             }
+
+            Text("Downloads start automatically when setup opens. You can cancel and switch to Light ASR-Only if you prefer a smaller download.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
 
             downloadControls
 

@@ -443,6 +443,27 @@ final class DiarizationAndSpeakerTests: XCTestCase {
         XCTAssertEqual(try db.searchMeetings(query: "Speaker").map(\.meeting.id), ["m-1"])
     }
 
+    func testDiarizedTranscriptsAreStoredForMultipleMeetings() async throws {
+        let db = try makeDatabase()
+        for id in ["m-first", "m-second"] {
+            _ = try db.insertMeeting(Meeting(id: id, title: "Call \(id)", platform: .zoom, startedAt: 0, endedAt: 6000, status: .completed))
+            try db.insertTurn(Turn(id: "\(id)-r-draft", meetingID: id, channel: .remote, speakerName: "Remote", startMs: 0, endMs: 6000, text: ""))
+        }
+        let segments = [
+            DiarizedSegment(clusterID: "cid-a", startMs: 0, endMs: 2900, embedding: [1, 0]),
+            DiarizedSegment(clusterID: "cid-b", startMs: 3000, endMs: 5900, embedding: [0, 1])
+        ]
+        let post = PostMeetingDiarizer(database: db, diarizer: FakeDiarizer(segments: segments), transcriber: FakeSegmentTranscriber())
+        let samples = [Float](repeating: 0.2, count: 96_000)
+        let first = await post.processMeeting(meetingID: "m-first", remoteSamples: samples, youSamples: [])
+        let second = await post.processMeeting(meetingID: "m-second", remoteSamples: samples, youSamples: [])
+        XCTAssertTrue(first)
+        XCTAssertTrue(second, "Second diarized meeting must also persist (turn ids are globally unique)")
+        XCTAssertTrue(try db.turns(meetingID: "m-first").allSatisfy { $0.channelValue != .remote || !$0.text.isEmpty })
+        XCTAssertTrue(try db.turns(meetingID: "m-second").allSatisfy { $0.channelValue != .remote || !$0.text.isEmpty })
+        XCTAssertEqual(try db.searchMeetings(query: "transcribed").map(\.meeting.id).sorted(), ["m-first", "m-second"])
+    }
+
     func testPostMeetingTranscribesWithoutDiarizerAsFallback() async throws {
         let db = try makeDatabase()
         _ = try db.insertMeeting(Meeting(id: "m-1", title: "Light install call", platform: .zoom, startedAt: 0, endedAt: 6000, status: .completed))
