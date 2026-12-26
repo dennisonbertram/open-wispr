@@ -38,6 +38,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var postMeetingDiarizer: PostMeetingDiarizer?
     private var pendingPostProcessing: Set<String> = []
 
+    // STEP-08: settings, BYO routing, privacy badges & wipe
+    private let keychainStore: any KeychainStore = SystemKeychainStore()
+    private let byoSettingsStore = BYOSettingsStore()
+    private var byoClient: OptionalBYOClient!
+    private var dictationCleaner: BYODictationCleaner!
+
     private let logger = PrivacyLogger(category: .app)
 
     public override init() {
@@ -58,6 +64,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         model = AppModel(database: openedDatabase)
         actions = makeActions()
+        byoClient = OptionalBYOClient(keychain: keychainStore)
+        refreshPrivacyStatus()
+        if let openedDatabase {
+            AudioRetentionService(database: openedDatabase, dataRoot: DatabaseManager.defaultDataDirectory())
+                .purgeExpiredAudio()
+        }
 
         flowBar = FlowBarController(initialState: .idle)
         menuBar = MenuBarController(model: model, actions: actions)
@@ -174,17 +186,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         if let onboarding = onboardingModel {
             let primary = Self.mapPTTKey(onboarding.primaryPTTKey)
             let secondary = Self.mapPTTKey(onboarding.externalKeyboardFallback)
-            hotkeyCoordinator.updateConfiguration(
-                HotkeyConfiguration(
-                    activationMode: .hold,
-                    primaryKey: primary,
-                    secondaryKey: secondary,
-                    pasteRestoreDelayMs: HotkeyConfiguration.defaultRestoreDelayMs
-                )
-            )
+            UserDefaults.standard.set(primary.rawValue, forKey: AppPreferenceKeys.primaryPTTKey)
+            UserDefaults.standard.set(secondary.rawValue, forKey: AppPreferenceKeys.secondaryPTTKey)
+            UserDefaults.standard.set(ActivationMode.hold.rawValue, forKey: AppPreferenceKeys.activationMode)
             if onboarding.rawASRRecommended {
-                UserDefaults.standard.set(true, forKey: "com.openwispr.rawASROnly")
+                UserDefaults.standard.set(true, forKey: AppPreferenceKeys.rawASROnly)
             }
+            applyPreferences()
         }
         onboardingWindow?.close()
         onboardingWindow = nil
@@ -288,6 +296,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.exportMarkdown = { [weak self] meetingID in
             self?.exportMarkdown(meetingID: meetingID)
         }
+        actions.applyHotkeyConfiguration = { [weak self] config in
+            self?.hotkeyCoordinator?.updateConfiguration(config)
+        }
+        actions.applyPreferences = { [weak self] in
+            self?.applyPreferences()
+        }
+        actions.wipeDidComplete = { [weak self] summary in
+            self?.wipeDidComplete(summary)
+        }
         return actions
     }
 
@@ -302,9 +319,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             ? MLXQwenCleaner(modelDirectory: qwenDirectory)
             : nil
         qwenCleaner = cleaner
+        dictationCleaner = BYODictationCleaner(
+            client: byoClient,
+            settings: byoSettingsStore,
+            keychain: keychainStore,
+            localFallback: cleaner
+        )
         dictationPipeline = DictationPipeline(
             transcriber: transcriber,
-            cleaner: cleaner,
+            cleaner: dictationCleaner,
             dictionaryProvider: { (try? database?.activeDictionaryEntries()) ?? [] }
         )
         dictationAudioCapture = DictationAudioCapture()
@@ -448,6 +471,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             // STEP-07: auto-summarize meetings >= 30 s locally with Qwen3-4B.
             self.autoSummarizeIfEligible(meetingID: meetingID)
+            // Retention policy cleanup (SQLite transcripts always remain intact).
+            if let database = self.database {
+                AudioRetentionService(database: database, dataRoot: DatabaseManager.defaultDataDirectory())
+                    .purgeExpiredAudio()
+            }
         }
     }
 
@@ -467,6 +495,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         generateSummary(meetingID: meetingID, regenerate: false)
     }
 
+    nonisolated private static func encodeSummaryJSON(_ summary: MeetingSummary) -> String {
+        (try? JSONEncoder().encode(summary)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
     private func generateSummary(meetingID: String, regenerate: Bool) {
         guard let database else { return }
         guard model.summarizingMeetingID == nil else {
@@ -481,22 +513,89 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
         let turns = (try? database.turns(meetingID: meetingID)) ?? []
         let attendees = MeetingMarkdownBuilder.decodeAttendees(meeting.attendeesJSON)
+        let byoConfig = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore)
+        let client = byoClient!
         model.summarizingMeetingID = meetingID
         model.summaryNotice = nil
         Task { @MainActor [weak self] in
             defer { self?.model.summarizingMeetingID = nil }
             do {
-                let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
-                try database.setSummary(meetingID: meetingID, summary: result.summary, source: .localQwen)
+                let summary: MeetingSummary
+                let source: SummarySource
+                var fallbackNotice: String?
+                if let byoConfig {
+                    let userPrompt = SummaryPromptBuilder.singlePassUserPrompt(meeting: meeting, attendees: attendees, turns: turns)
+                    let outcome = try await client.completeOrFallback(
+                        systemPrompt: SummaryPromptBuilder.reduceSystemPrompt,
+                        userPrompt: userPrompt,
+                        maxTokens: MeetingSummarizer.reduceMaxTokens,
+                        config: byoConfig
+                    ) {
+                        let local = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
+                        return Self.encodeSummaryJSON(local.summary)
+                    }
+                    summary = MeetingSummaryParser.parse(outcome.text)
+                    source = outcome.usedFallback ? .localQwen : byoConfig.provider.summarySource
+                    if outcome.usedFallback {
+                        fallbackNotice = "BYO \(byoConfig.provider.title) failed (\(outcome.fallbackReason ?? "error")) — used local Qwen3-4B instead."
+                        self?.logger.log(.byoRequest, detail: "summary fallback to local")
+                    }
+                } else {
+                    let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
+                    summary = result.summary
+                    source = .localQwen
+                    self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                }
+                try database.setSummary(meetingID: meetingID, summary: summary, source: source)
+                self?.model.summaryNotice = fallbackNotice
                 self?.model.bumpDataRevision()
                 self?.model.reloadMeetings()
-                self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
                 self?.autoExportMarkdownIfConfigured(meetingID: meetingID)
             } catch {
                 self?.model.summaryNotice = "Couldn't generate a summary locally: \(error.localizedDescription)"
                 self?.logger.log(.inference, detail: "summary generation failed")
             }
         }
+    }
+
+    // MARK: - STEP-08 preferences, privacy badges & wipe
+
+    private func refreshPrivacyStatus() {
+        model?.privacyStatus = byoSettingsStore.privacyStatus(keychain: keychainStore)
+    }
+
+    private func currentHotkeyConfiguration() -> HotkeyConfiguration {
+        let defaults = UserDefaults.standard
+        let mode = ActivationMode(rawValue: defaults.string(forKey: AppPreferenceKeys.activationMode) ?? "") ?? .hold
+        let primary = PTTKey(rawValue: defaults.string(forKey: AppPreferenceKeys.primaryPTTKey) ?? "") ?? .fn
+        var secondary = defaults.string(forKey: AppPreferenceKeys.secondaryPTTKey).flatMap { PTTKey(rawValue: $0) }
+        if secondary == primary { secondary = nil }
+        let delay = HotkeyConfiguration.clampRestoreDelay(
+            (defaults.object(forKey: AppPreferenceKeys.pasteRestoreDelayMs) as? Int) ?? HotkeyConfiguration.defaultRestoreDelayMs
+        )
+        return HotkeyConfiguration(
+            activationMode: mode,
+            primaryKey: primary,
+            secondaryKey: secondary,
+            pasteRestoreDelayMs: delay
+        )
+    }
+
+    private func applyPreferences() {
+        refreshPrivacyStatus()
+        hotkeyCoordinator?.updateConfiguration(currentHotkeyConfiguration())
+        meetingDetector?.instantAutoStart = UserDefaults.standard.bool(forKey: AppPreferenceKeys.instantAutoStart)
+        model.reloadVoiceprints()
+        model.bumpDataRevision()
+    }
+
+    private func wipeDidComplete(_ summary: WipeSummary) {
+        meetingDetector?.stopMonitoring()
+        dualEngine?.stop()
+        hotkeyCoordinator?.stop()
+        menuBar?.invalidate()
+        logger.log(.wipe, detail: "freedBytes=\(summary.freedBytes)")
+        NSApp.terminate(nil)
     }
 
     private func autoExportMarkdownIfConfigured(meetingID: String) {

@@ -219,6 +219,9 @@ public struct AppActions {
     public var generateSummary: (String, Bool) -> Void = { _, _ in }
     public var copyMarkdown: (String) -> Void = { _ in }
     public var exportMarkdown: (String) -> Void = { _ in }
+    public var applyHotkeyConfiguration: (HotkeyConfiguration) -> Void = { _ in }
+    public var applyPreferences: () -> Void = {}
+    public var wipeDidComplete: (WipeSummary) -> Void = { _ in }
 
     public init() {}
 }

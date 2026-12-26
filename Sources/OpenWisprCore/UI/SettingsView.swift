@@ -1,42 +1,408 @@
+import AppKit
 import SwiftUI
 
-/// `VIEW-06` — Settings. STEP-01 shell; STEP-08 implements the full settings surface.
+/// `VIEW-06` — Settings (REQ-016, REQ-017).
 public struct SettingsView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
+    @StateObject private var viewModel: SettingsViewModel
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
         self.actions = actions
+        _viewModel = StateObject(wrappedValue: SettingsViewModel(
+            database: model.database,
+            onHotkeysChanged: { config in
+                actions.applyHotkeyConfiguration(config)
+            },
+            onPreferencesChanged: {
+                actions.applyPreferences()
+            },
+            onWipeCompleted: { summary in
+                actions.wipeDidComplete(summary)
+            }
+        ))
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Settings")
-                        .font(EditorialPaper.displayTitle(26))
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    Text("Everything runs locally on this Mac unless you explicitly turn on a BYO cloud provider.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Privacy")
-                        .font(EditorialPaper.sectionHeading)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    PrivacyPillView(status: model.privacyStatus)
-                    Text("Default routing: Local Parakeet-TDT-0.6B-v3 (ANE) + Local Qwen3-4B (GPU). Zero bytes leave this Mac.")
-                        .font(EditorialPaper.body)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .paperCard()
+                header
+                shortcutsCard
+                audioCard
+                aiSectionCard
+                storageCard
             }
             .padding(24)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(EditorialPaper.bgCanvas)
+        .overlay { WipeConfirmationOverlay(viewModel: viewModel) }
+        .onAppear {
+            // Reflect the live app privacy state (e.g. after onboarding or validation).
+            viewModel.privacyStatus = model.privacyStatus
+            viewModel.refresh()
+            model.privacyStatus = viewModel.privacyStatus
+        }
+        .onChange(of: viewModel.privacyStatus) { _, newValue in
+            model.privacyStatus = newValue
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Settings")
+                .font(EditorialPaper.displayTitle(26))
+                .foregroundStyle(EditorialPaper.textPrimary)
+            Text("Everything runs locally on this Mac unless you explicitly validate and enable a BYO provider.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textSecondary)
+            PrivacyPillView(status: viewModel.privacyStatus)
+                .accessibilityLabel("Privacy status: \(viewModel.privacyStatus.pillText)")
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(EditorialPaper.sectionHeading)
+            .foregroundStyle(EditorialPaper.textPrimary)
+    }
+
+    private func row(_ label: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(label)
+                .font(EditorialPaper.label)
+                .foregroundStyle(EditorialPaper.textPrimary)
+                .frame(minWidth: 230, alignment: .leading)
+            control()
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: - Shortcuts & Dictation
+
+    private var shortcutsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Shortcuts & Dictation")
+            row("Activation mode") {
+                Picker("Activation mode", selection: Binding(
+                    get: { viewModel.activationMode },
+                    set: { viewModel.setActivationMode($0) }
+                )) {
+                    ForEach(ActivationMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+                .accessibilityLabel("Activation mode")
+            }
+            row("Push-to-talk key") {
+                Picker("Push-to-talk key", selection: Binding(
+                    get: { viewModel.primaryKey },
+                    set: { viewModel.setPrimaryKey($0) }
+                )) {
+                    ForEach(PTTKey.allCases) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+                .accessibilityLabel("Primary push-to-talk key")
+            }
+            row("Second external key") {
+                Picker("Second external key", selection: Binding(
+                    get: { viewModel.secondaryKey },
+                    set: { viewModel.setSecondaryKey($0) }
+                )) {
+                    Text("None").tag(PTTKey?.none)
+                    ForEach(PTTKey.allCases.filter { $0 != viewModel.primaryKey }) { key in
+                        Text(key.displayName).tag(PTTKey?.some(key))
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+                .accessibilityLabel("Second external push-to-talk key")
+            }
+            if viewModel.isAltGrWarningVisible {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                    Text("Right Option is AltGr on ISO keyboards and may type special characters. Prefer Right ⌘ or F13–F19 if you use AltGr layouts.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.accentAmberTint))
+                .accessibilityLabel("ISO AltGr warning for Right Option")
+            }
+            row("Paste-restore delay") {
+                HStack(spacing: 10) {
+                    Slider(
+                        value: Binding(
+                            get: { Double(viewModel.pasteRestoreDelayMs) },
+                            set: { viewModel.setPasteRestoreDelay(Int($0.rounded())) }
+                        ),
+                        in: 150...800,
+                        step: 50
+                    )
+                    .frame(width: 200)
+                    .tint(EditorialPaper.brandTeal)
+                    .accessibilityLabel("Paste restore delay in milliseconds")
+                    Text("\(viewModel.pasteRestoreDelayMs) ms")
+                        .font(EditorialPaper.timestamp)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                }
+            }
+            Text("After pasting, Open Wispr waits this long before restoring your clipboard — only if nothing else copied in the meantime. Default 400 ms (Electron/browser safe range 150–800 ms).")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            toggleRow("Instant zero-click meeting auto-start", isOn: viewModel.instantAutoStart) { viewModel.setInstantAutoStart($0) }
+            toggleRow("Hide Flow Bar during screen sharing", isOn: viewModel.hideFlowBarDuringScreenShare) { viewModel.setHideFlowBarDuringScreenShare($0) }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard()
+    }
+
+    private func toggleRow(_ label: String, isOn: Bool, onChange: @escaping @MainActor (Bool) -> Void) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { newValue in onChange(newValue) })) {
+            Text(label)
+                .font(EditorialPaper.label)
+                .foregroundStyle(EditorialPaper.textPrimary)
+        }
+        .toggleStyle(.switch)
+        .tint(EditorialPaper.brandTeal)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: - Audio & Microphones
+
+    private var audioCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Audio & Microphones")
+            toggleRow("Prefer built-in Mac mic for push-to-talk", isOn: viewModel.preferBuiltInMicForPTT) { viewModel.setPreferBuiltInMic($0) }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Ordered mic priority")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                if viewModel.micPriorityOrder.isEmpty {
+                    Text("No input devices detected right now. System Default will be used.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                } else {
+                    ForEach(Array(viewModel.micPriorityOrder.enumerated()), id: \.offset) { index, name in
+                        HStack(spacing: 8) {
+                            Text("\(index + 1).")
+                                .font(EditorialPaper.timestamp)
+                                .foregroundStyle(EditorialPaper.textSecondary)
+                            Text(name)
+                                .font(EditorialPaper.body)
+                                .foregroundStyle(EditorialPaper.textPrimary)
+                            Spacer(minLength: 8)
+                            PaperButton("Up", systemImage: "arrow.up", role: .ghost) {
+                                viewModel.moveMicDevice(at: index, offset: -1)
+                            }
+                            .disabled(index == 0)
+                            .opacity(index == 0 ? 0.4 : 1)
+                            .accessibilityLabel("Move \(name) up")
+                            PaperButton("Down", systemImage: "arrow.down", role: .ghost) {
+                                viewModel.moveMicDevice(at: index, offset: 1)
+                            }
+                            .disabled(index == viewModel.micPriorityOrder.count - 1)
+                            .opacity(index == viewModel.micPriorityOrder.count - 1 ? 0.4 : 1)
+                            .accessibilityLabel("Move \(name) down")
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.bgSubtle))
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard()
+    }
+
+    // MARK: - AI Processing & Optional BYO API
+
+    private var aiSectionCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("AI Processing & Optional BYO API")
+            toggleRow("Raw ASR only for dictation", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
+            Text("Skips Qwen3-4B cleanup for the fastest dictation (< 200 ms) and still applies your Personal Dictionary.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            row("Meeting Summary provider") {
+                Picker("Meeting Summary provider", selection: Binding(
+                    get: { viewModel.summaryProviderSelection },
+                    set: { viewModel.setSummaryProviderSelection($0) }
+                )) {
+                    ForEach(BYOProviderSelection.allCases) { selection in
+                        Text(selection.title).tag(selection)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 220)
+                .accessibilityLabel("Meeting Summary provider")
+            }
+            row("Dictation Cleanup provider") {
+                Picker("Dictation Cleanup provider", selection: Binding(
+                    get: { viewModel.dictationProviderSelection },
+                    set: { viewModel.setDictationProviderSelection($0) }
+                )) {
+                    ForEach(BYOProviderSelection.allCases) { selection in
+                        Text(selection.title).tag(selection)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 220)
+                .accessibilityLabel("Dictation Cleanup provider")
+            }
+            BYOSettingsSection(viewModel: viewModel)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard()
+    }
+
+    // MARK: - Privacy, Retention & Storage
+
+    private var storageCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Privacy, Retention & Storage")
+            row("Audio retention") {
+                Picker("Audio retention", selection: Binding(
+                    get: { viewModel.audioRetention },
+                    set: { viewModel.setAudioRetention($0) }
+                )) {
+                    ForEach(AudioRetentionPolicy.allCases) { policy in
+                        Text(policy.title).tag(policy)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 220)
+                .accessibilityLabel("Raw meeting audio retention policy")
+            }
+            Text("SQLite transcripts always stay until you delete them. Raw audio (16 kHz CAF chunks) is removed automatically according to this policy.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Obsidian auto-export folder (optional)")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                HStack(spacing: 8) {
+                    PaperTextField(placeholder: "Choose a folder for one-way .md export", text: Binding(
+                        get: { viewModel.obsidianFolder },
+                        set: { viewModel.setObsidianFolder($0) }
+                    ))
+                    .accessibilityLabel("Obsidian auto-export folder path")
+                    PaperButton("Choose…", systemImage: "folder", role: .secondary) {
+                        chooseObsidianFolder()
+                    }
+                    if !viewModel.obsidianFolder.isEmpty {
+                        PaperButton("Clear", role: .ghost) {
+                            viewModel.clearObsidianFolder()
+                        }
+                    }
+                }
+                Text("Finished meetings write sanitized Markdown here on completion. One-way only — SQLite stays authoritative.")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Saved local voiceprints")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                if viewModel.savedVoiceprints.isEmpty {
+                    Text("No saved voices. Opt in with “Remember voice locally” when naming a speaker.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(viewModel.savedVoiceprints) { voiceprint in
+                            HStack(spacing: 6) {
+                                Text(voiceprint.displayName)
+                                    .font(EditorialPaper.caption)
+                                    .foregroundStyle(EditorialPaper.namedFg)
+                                Text("· \(voiceprint.sampleCount) sample\(voiceprint.sampleCount == 1 ? "" : "s")")
+                                    .font(EditorialPaper.caption)
+                                    .foregroundStyle(EditorialPaper.textMuted)
+                                PaperButton("Forget ×", role: .ghost) {
+                                    viewModel.forgetVoiceprint(id: voiceprint.id)
+                                }
+                                .accessibilityLabel("Forget voiceprint \(voiceprint.displayName)")
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Text("Local storage: \(viewModel.footprintLabel)")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                Spacer()
+                PaperButton("Reveal Storage Folder", systemImage: "folder", role: .secondary) {
+                    NSWorkspace.shared.activateFileViewerSelecting([viewModel.dataRoot])
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.bgSubtle))
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Uninstall / Wipe All Data")
+                        .font(EditorialPaper.label)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Text("Removes downloaded models, SQLite database, meeting audio, BYO keys in Keychain, preferences, and the Login Item.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                PaperButton("Uninstall / Wipe All Data", systemImage: "trash", role: .danger) {
+                    viewModel.requestWipe()
+                }
+                .accessibilityLabel("Uninstall Open Wispr and wipe all data")
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.accentDangerTint))
+
+            if let error = viewModel.errorMessage {
+                Text(error)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.accentDangerText)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard()
+    }
+
+    private func chooseObsidianFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Obsidian Auto-Export Folder"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            viewModel.setObsidianFolder(url.path)
+        }
     }
 }
