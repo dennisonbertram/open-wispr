@@ -53,6 +53,8 @@ public final class AppModel: ObservableObject {
     @Published public var onboardingPresented: Bool = false
     /// Bumped whenever turns, speakers, summaries, or search results change.
     @Published public var dataRevision: Int = 0
+    @Published public var summarizingMeetingID: String?
+    @Published public var summaryNotice: String?
 
     // Search / filter (VIEW-04)
     @Published public var searchQuery: String = ""
@@ -196,6 +198,7 @@ public final class AppModel: ObservableObject {
         if selectedMeetingID == id { selectedMeetingID = nil }
         recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
         reloadMeetings()
+        bumpDataRevision()
     }
 }
 
@@ -213,6 +216,9 @@ public struct AppActions {
     public var setRoomDiarize: (String, Bool) -> Void = { _, _ in }
     public var applySpeakerRename: (String, String, String, Bool) -> Void = { _, _, _, _ in }
     public var applySpeakerMerge: (String, String, String, Bool) -> Void = { _, _, _, _ in }
+    public var generateSummary: (String, Bool) -> Void = { _, _ in }
+    public var copyMarkdown: (String) -> Void = { _ in }
+    public var exportMarkdown: (String) -> Void = { _ in }
 
     public init() {}
 }

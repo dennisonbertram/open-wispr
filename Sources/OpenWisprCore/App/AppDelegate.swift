@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// AppKit lifecycle owner: opens the database, builds the shell (Flow Bar, menu bar,
 /// main window), wires `AppActions`, runs launch preflight, and owns the dictation +
@@ -278,6 +279,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.applySpeakerMerge = { [weak self] meetingID, source, target, rememberVoice in
             self?.applySpeakerChange(meetingID: meetingID, from: source, to: target, merge: true, rememberVoice: rememberVoice)
         }
+        actions.generateSummary = { [weak self] meetingID, regenerate in
+            self?.generateSummary(meetingID: meetingID, regenerate: regenerate)
+        }
+        actions.copyMarkdown = { [weak self] meetingID in
+            self?.copyMarkdown(meetingID: meetingID)
+        }
+        actions.exportMarkdown = { [weak self] meetingID in
+            self?.exportMarkdown(meetingID: meetingID)
+        }
         return actions
     }
 
@@ -410,24 +420,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     // MARK: - STEP-06 diarization, rename & voiceprints
 
     private func schedulePostMeetingDiarization(meetingID: String) {
-        guard let post = postMeetingDiarizer, post.diarizer != nil else { return }
         guard !pendingPostProcessing.contains(meetingID) else { return }
         pendingPostProcessing.insert(meetingID)
         let controller = meetingCapture
         let database = database
         Task { @MainActor [weak self] in
             defer { self?.pendingPostProcessing.remove(meetingID) }
-            guard let self, let post = self.postMeetingDiarizer else { return }
+            guard let self else { return }
             var changed = false
-            let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
-            if !remoteSamples.isEmpty {
-                changed = await post.processMeeting(meetingID: meetingID, remoteSamples: remoteSamples)
-            }
-            if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize {
-                let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
-                if !micSamples.isEmpty {
-                    let roomChanged = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
-                    changed = changed || roomChanged
+            if let post = self.postMeetingDiarizer, post.diarizer != nil {
+                let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
+                if !remoteSamples.isEmpty {
+                    changed = await post.processMeeting(meetingID: meetingID, remoteSamples: remoteSamples)
+                }
+                if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize {
+                    let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
+                    if !micSamples.isEmpty {
+                        let roomChanged = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
+                        changed = changed || roomChanged
+                    }
                 }
             }
             if changed {
@@ -435,6 +446,107 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 self.model.reloadMeetings()
                 self.logger.log(.inference, detail: "post-meeting diarization applied")
             }
+            // STEP-07: auto-summarize meetings >= 30 s locally with Qwen3-4B.
+            self.autoSummarizeIfEligible(meetingID: meetingID)
+        }
+    }
+
+    // MARK: - STEP-07 summaries, Markdown export & search helpers
+
+    private func makeSummarizer() -> MeetingSummarizer? {
+        guard let qwen = qwenCleaner else { return nil }
+        return MeetingSummarizer(generator: qwen)
+    }
+
+    private func autoSummarizeIfEligible(meetingID: String) {
+        guard let database, let meeting = try? database.meeting(id: meetingID) else { return }
+        guard meeting.summaryJSON == nil else { return }
+        let duration = meeting.durationMs ?? 0
+        guard MeetingSummaryPolicy.shouldAutoSummarize(durationMs: duration) else { return }
+        guard qwenCleaner != nil else { return }
+        generateSummary(meetingID: meetingID, regenerate: false)
+    }
+
+    private func generateSummary(meetingID: String, regenerate: Bool) {
+        guard let database else { return }
+        guard model.summarizingMeetingID == nil else {
+            model.summaryNotice = "A summary is already being generated. Wait for it to finish."
+            return
+        }
+        guard let meeting = try? database.meeting(id: meetingID) else { return }
+        if !regenerate, meeting.summaryJSON != nil { return }
+        guard let summarizer = makeSummarizer() else {
+            model.summaryNotice = "Qwen3-4B isn't downloaded yet. Finish onboarding or add local models in Settings."
+            return
+        }
+        let turns = (try? database.turns(meetingID: meetingID)) ?? []
+        let attendees = MeetingMarkdownBuilder.decodeAttendees(meeting.attendeesJSON)
+        model.summarizingMeetingID = meetingID
+        model.summaryNotice = nil
+        Task { @MainActor [weak self] in
+            defer { self?.model.summarizingMeetingID = nil }
+            do {
+                let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
+                try database.setSummary(meetingID: meetingID, summary: result.summary, source: .localQwen)
+                self?.model.bumpDataRevision()
+                self?.model.reloadMeetings()
+                self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                self?.autoExportMarkdownIfConfigured(meetingID: meetingID)
+            } catch {
+                self?.model.summaryNotice = "Couldn't generate a summary locally: \(error.localizedDescription)"
+                self?.logger.log(.inference, detail: "summary generation failed")
+            }
+        }
+    }
+
+    private func autoExportMarkdownIfConfigured(meetingID: String) {
+        guard let database else { return }
+        let folderPath = UserDefaults.standard.string(forKey: AppPreferenceKeys.obsidianFolder)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !folderPath.isEmpty else { return }
+        let folder = URL(fileURLWithPath: folderPath, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            return
+        }
+        do {
+            _ = try MeetingExportService(database: database).autoExport(meetingID: meetingID, folder: folder)
+            logger.log(.meeting, detail: "obsidian auto-export")
+        } catch {
+            logger.log(.meeting, detail: "obsidian auto-export failed")
+        }
+    }
+
+    private func copyMarkdown(meetingID: String) {
+        guard let database,
+              let text = try? MeetingExportService(database: database).copyText(for: meetingID) else {
+            showFlowBarToast("Couldn't build Markdown for this meeting")
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        showFlowBarToast("Copied Markdown")
+        logger.log(.meeting, detail: "markdown copied")
+    }
+
+    private func exportMarkdown(meetingID: String) {
+        guard let database, let meeting = try? database.meeting(id: meetingID) else { return }
+        let panel = NSSavePanel()
+        panel.title = "Export Meeting Markdown"
+        panel.nameFieldStringValue = MarkdownExporter.fileName(for: meeting)
+        panel.allowedContentTypes = [MarkdownExporter.markdownType]
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try MeetingExportService(database: database).exportMarkdown(meetingID: meetingID, to: url)
+            showFlowBarToast("Exported \(url.lastPathComponent)")
+            logger.log(.meeting, detail: "markdown exported")
+        } catch {
+            showFlowBarToast("Export failed")
+            logger.log(.meeting, detail: "markdown export failed")
         }
     }
 

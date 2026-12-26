@@ -25,7 +25,7 @@ public struct MainWindowView: View {
     private var detail: some View {
         switch model.selectedSection {
         case .meetings:
-            MeetingsShellView(model: model, actions: actions)
+            MeetingsWorkspaceView(model: model, actions: actions)
         case .dictionary:
             DictionaryView(model: model, actions: actions)
         case .settings:

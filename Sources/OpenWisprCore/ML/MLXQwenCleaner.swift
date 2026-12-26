@@ -5,7 +5,7 @@ import MLXLMCommon
 /// Local `Qwen3-4B` 4-bit dictation cleanup via `mlx-swift-lm` on the Metal GPU
 /// (`D-09`, `REQ-004`). `/no_think` mode, temperature `0.0`, and
 /// `max_tokens = max(32, rawTokens * 2)`.
-public actor MLXQwenCleaner: DictationCleaning {
+public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     public static let modelFolderName = "qwen3-4b-4bit"
     public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
 
@@ -59,9 +59,6 @@ public actor MLXQwenCleaner: DictationCleaning {
     // MARK: - DictationCleaning
 
     public func clean(rawText: String, dictionary: [DictionaryEntry]) async throws -> String {
-        try Task.checkCancellation()
-        let model = try await loadContainerIfNeeded()
-
         let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
         let maxTokens = max(32, rawTokens * 2)
         let hints = PersonalDictionaryEngine.vocabularyHints(entries: dictionary)
@@ -70,10 +67,16 @@ public actor MLXQwenCleaner: DictationCleaning {
             prompt += "<dictionary>\n\(hints)\n</dictionary>\n"
         }
         prompt += "<dictation>\n\(rawText)\n</dictation>\n/no_think"
+        return try await generate(systemPrompt: Self.systemPrompt, userPrompt: prompt, maxTokens: maxTokens)
+    }
 
+    /// Generic local generation used by meeting summaries (`LLMTextGenerating`).
+    public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        try Task.checkCancellation()
+        let model = try await loadContainerIfNeeded()
         let parameters = GenerateParameters(maxTokens: maxTokens, temperature: 0)
-        let session = ChatSession(model, instructions: Self.systemPrompt, generateParameters: parameters)
-        let response = try await session.respond(to: prompt)
+        let session = ChatSession(model, instructions: systemPrompt, generateParameters: parameters)
+        let response = try await session.respond(to: userPrompt)
         touch()
         return Self.sanitizeResponse(response)
     }
