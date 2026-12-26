@@ -5,3 +5,4 @@ DerivedData/
 dist/
 *.xcodeproj
 .DS_Store
+.build-xcode/

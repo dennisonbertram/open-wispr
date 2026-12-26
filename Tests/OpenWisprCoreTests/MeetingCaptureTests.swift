@@ -493,6 +493,19 @@ final class MeetingCaptureTests: XCTestCase {
         let safari = [AudioProcessSnapshot(pid: 500, audioObjectID: 8, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: true)]
         XCTAssertEqual(MeetingCandidateResolver.resolve(processes: safari, browserTab: .meetURL(url: "https://meet.google.com/xyz", title: "Safari Meet"))?.platform, .googleMeet)
 
+        // Safari WebKit WebContent helpers holding the Meet mic resolve to Safari.
+        let webkitProcesses = [
+            AudioProcessSnapshot(pid: 500, audioObjectID: 8, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 501, audioObjectID: 9, bundleID: "com.apple.WebKit.WebContent", name: "Web Content", isRunningInput: true)
+        ]
+        let webkitCandidate = MeetingCandidateResolver.resolve(
+            processes: webkitProcesses,
+            browserTab: .meetURL(url: "https://meet.google.com/xyz", title: "Safari Meet")
+        )
+        XCTAssertEqual(webkitCandidate?.platform, .googleMeet)
+        XCTAssertEqual(webkitCandidate?.bundleID, "com.apple.Safari")
+        XCTAssertEqual(webkitCandidate?.title, "Safari Meet")
+
         // Unrelated app with mic input (e.g. Voice Memos) is not a meeting.
         let voiceMemos = [AudioProcessSnapshot(pid: 600, audioObjectID: 9, bundleID: "com.apple.VoiceMemos", name: "Voice Memos", isRunningInput: true)]
         XCTAssertNil(MeetingCandidateResolver.resolve(processes: voiceMemos))

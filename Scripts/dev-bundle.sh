@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Builds the SwiftPM executable and wraps it in an ad-hoc signed macOS .app bundle
-# at .build/OpenWispr.app (bundle id com.openwispr.app, macOS 14.2+, arm64).
+# Builds Open Wispr and wraps it in an ad-hoc signed macOS .app bundle at
+# .build/OpenWispr.app (bundle id com.openwispr.app, macOS 14.2+, arm64).
+#
+# Uses `xcodebuild` when available so MLX's Metal shader library
+# (mlx-swift_Cmlx.bundle/default.metallib) is compiled; plain `swift build`
+# cannot build Metal shaders. Falls back to `swift build` if xcodebuild fails.
 #
 # Usage: Scripts/dev-bundle.sh [debug|release]
 set -euo pipefail
@@ -9,23 +13,55 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${1:-debug}"
 cd "$ROOT"
 
-swift build -c "$CONFIG" --product OpenWispr
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+case "$CONFIG" in
+    debug) XCODE_CONFIG="Debug" ;;
+    release) XCODE_CONFIG="Release" ;;
+    *) echo "Unknown configuration: $CONFIG (use debug or release)" >&2; exit 1 ;;
+esac
 
 APP="$ROOT/.build/OpenWispr.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-cp "$BIN_DIR/OpenWispr" "$APP/Contents/MacOS/OpenWispr"
+BUILT_WITH_XCODE=0
+DERIVED_DATA="$ROOT/.build-xcode"
+PRODUCTS="$DERIVED_DATA/Build/Products/$XCODE_CONFIG"
+
+if command -v xcodebuild >/dev/null 2>&1; then
+    echo "==> Building with xcodebuild ($XCODE_CONFIG, arm64)"
+    if xcodebuild -scheme OpenWispr -configuration "$XCODE_CONFIG" \
+        -destination 'platform=macOS,arch=arm64' \
+        -derivedDataPath "$DERIVED_DATA" build > "$ROOT/.build/xcodebuild-$CONFIG.log" 2>&1; then
+        BUILT_WITH_XCODE=1
+    else
+        echo "==> xcodebuild failed; see .build/xcodebuild-$CONFIG.log — falling back to swift build (MLX Metal shaders will be missing)" >&2
+    fi
+fi
+
+if [[ "$BUILT_WITH_XCODE" == "1" ]]; then
+    cp "$PRODUCTS/OpenWispr" "$APP/Contents/MacOS/OpenWispr"
+    shopt -s nullglob
+    for bundle in "$PRODUCTS"/*.bundle; do
+        cp -R "$bundle" "$APP/Contents/Resources/"
+    done
+    shopt -u nullglob
+else
+    swift build -c "$CONFIG" --product OpenWispr
+    BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+    cp "$BIN_DIR/OpenWispr" "$APP/Contents/MacOS/OpenWispr"
+    shopt -s nullglob
+    for bundle in "$BIN_DIR"/*.bundle; do
+        cp -R "$bundle" "$APP/Contents/Resources/"
+    done
+    shopt -u nullglob
+fi
+
 chmod +x "$APP/Contents/MacOS/OpenWispr"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 
-# SwiftPM resource bundles (model-manifest.json lives in OpenWispr_OpenWisprCore.bundle).
-shopt -s nullglob
-for bundle in "$BIN_DIR"/*.bundle; do
-    cp -R "$bundle" "$APP/Contents/Resources/"
-done
-shopt -u nullglob
+if [[ "$BUILT_WITH_XCODE" == "1" && ! -f "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]]; then
+    echo "WARNING: MLX default.metallib missing from the app bundle; Qwen3-4B GPU inference may fail." >&2
+fi
 
 # Ad-hoc sign with hardened runtime + entitlements (local dev; Developer ID in release).
 if ! codesign --force --sign - --options runtime --timestamp=none \
@@ -33,4 +69,4 @@ if ! codesign --force --sign - --options runtime --timestamp=none \
     codesign --force --sign - --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
 fi
 
-echo "Built $APP (configuration: $CONFIG)"
+echo "Built $APP (configuration: $CONFIG, xcodebuild: $BUILT_WITH_XCODE)"
