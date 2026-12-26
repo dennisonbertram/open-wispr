@@ -98,6 +98,9 @@ public final class MeetingCaptureController: @unchecked Sendable {
     private let diskProvider: any DiskSpaceProviding
     private let stateLock = OSAllocatedUnfairLock(initialState: State())
     private let draftTranscriberLock = OSAllocatedUnfairLock<(any DictationTranscribing)?>(initialState: nil)
+    /// Serial queue that moves CAF writes and SQLite draft flushes off the realtime
+    /// CoreAudio/AVAudioEngine callback threads.
+    private let audioQueue = DispatchQueue(label: "com.openwispr.meeting.audio", qos: .userInitiated)
     private let logger = PrivacyLogger(category: .meeting)
 
     public init(
@@ -121,6 +124,22 @@ public final class MeetingCaptureController: @unchecked Sendable {
     /// window is transcribed asynchronously and its draft turns updated in SQLite.
     public func setDraftTranscriber(_ transcriber: (any DictationTranscribing)?) {
         draftTranscriberLock.withLock { $0 = transcriber }
+    }
+
+    /// Non-blocking entry points for realtime audio callbacks.
+    public func enqueueYou(_ samples: [Float]) {
+        guard !samples.isEmpty else { return }
+        audioQueue.async { [weak self] in self?.appendYou(samples) }
+    }
+
+    public func enqueueRemote(_ samples: [Float]) {
+        guard !samples.isEmpty else { return }
+        audioQueue.async { [weak self] in self?.appendRemote(samples) }
+    }
+
+    /// Waits for queued audio callbacks to finish before changing capture state.
+    private func drainAudioQueue() {
+        audioQueue.sync {}
     }
 
     private func publish(_ event: MeetingCaptureEvent) {
@@ -228,6 +247,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
 
     @discardableResult
     public func stopMeeting(reason: MeetingCaptureStopReason = .userStopped, atMs: Int64? = nil) -> Meeting? {
+        drainAudioQueue()
         let now = atMs ?? clock()
         let updated: Meeting? = stateLock.withLock { state in
             guard case .recording = state.state, let meeting = state.meeting else { return nil }
@@ -495,6 +515,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
 
     /// Mutes the meeting `You` channel while dictation audio routes to the private buffer.
     public func beginPrivateDictation(atMs: Int64? = nil) {
+        drainAudioQueue()
         let now = atMs ?? clock()
         stateLock.withLock { state in
             guard case .recording = state.state, !state.micMuted else { return }
@@ -510,6 +531,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     /// Resumes the meeting `You` channel and logs `[Dictation pause — Xs]` when the
     /// private dictation lasted at least 400 ms (private words are never added).
     public func endPrivateDictation(atMs: Int64? = nil) {
+        drainAudioQueue()
         let now = atMs ?? clock()
         stateLock.withLock { state in
             guard case .recording = state.state, state.micMuted else { return }
@@ -543,6 +565,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     /// Marks the meeting `interrupted`, flushes draft turns + fsyncs CAF chunks.
     @discardableResult
     public func handleWillSleep(atMs: Int64? = nil) -> Meeting? {
+        drainAudioQueue()
         let now = atMs ?? clock()
         let updated: Meeting? = stateLock.withLock { state in
             guard case .recording = state.state, let meeting = state.meeting else { return nil }

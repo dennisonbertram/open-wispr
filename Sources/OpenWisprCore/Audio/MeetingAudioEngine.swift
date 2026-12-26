@@ -520,10 +520,10 @@ public final class DualChannelAudioEngine {
     public init(controller: MeetingCaptureController) {
         self.controller = controller
         mic.onSamples = { [weak controller] samples in
-            controller?.appendYou(samples)
+            controller?.enqueueYou(samples)
         }
         tap.onSamples = { [weak controller] samples in
-            controller?.appendRemote(samples)
+            controller?.enqueueRemote(samples)
         }
         tap.onFailure = { [weak self] reason in
             Task { @MainActor [weak self] in
