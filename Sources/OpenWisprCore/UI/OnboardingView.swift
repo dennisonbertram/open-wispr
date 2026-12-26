@@ -1,0 +1,458 @@
+import SwiftUI
+
+/// `VIEW-01` — Guided Onboarding & Permissions Wizard (REQ-001, REQ-002).
+public struct OnboardingView: View {
+    @ObservedObject private var model: OnboardingFlowModel
+    private let onFinished: () -> Void
+
+    public init(model: OnboardingFlowModel, onFinished: @escaping () -> Void) {
+        self.model = model
+        self.onFinished = onFinished
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                permissionsSection
+                keyboardSection
+                modelsSection
+                practiceSection
+                footer
+            }
+            .padding(24)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(minWidth: 680, minHeight: 620)
+        .background(EditorialPaper.bgCanvas)
+        .preferredColorScheme(.light)
+        .onAppear { model.refreshPermissions() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Welcome to Open Wispr")
+                .font(EditorialPaper.displayTitle(28))
+                .foregroundStyle(EditorialPaper.textPrimary)
+            Text("Free, 100% local voice dictation and bot-free meeting transcription on Apple Silicon. Zero bytes leave your Mac by default.")
+                .font(EditorialPaper.body)
+                .foregroundStyle(EditorialPaper.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Permissions
+
+    private var permissionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Permissions")
+                    .font(EditorialPaper.sectionHeading)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                Spacer()
+                Text(model.coreStepLabel)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .accessibilityLabel("Permission progress: \(model.coreStepLabel)")
+            }
+            permissionCard(kind: .microphone, state: model.tcc.microphone, isCore: true)
+            permissionCard(kind: .inputMonitoring, state: model.tcc.inputMonitoring, isCore: true)
+            permissionCard(kind: .accessibility, state: model.tcc.accessibility, isCore: true)
+            systemAudioCard
+            calendarCard
+        }
+    }
+
+    private func permissionCard(kind: PermissionKind, state: PermissionState, isCore: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: state.isGranted ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(state.isGranted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind.title)
+                    .font(EditorialPaper.bodyEmphasis)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                Text(subtitle(for: kind))
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Text(stateLabel(state))
+                .font(EditorialPaper.caption)
+                .foregroundStyle(state.isGranted ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)
+            if state.isGranted {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(EditorialPaper.brandTeal)
+                    .accessibilityHidden(true)
+            } else {
+                if state == .denied {
+                    PaperButton("Open Settings", role: .secondary) {
+                        model.openSystemSettings(for: kind)
+                    }
+                }
+                PaperButton(grantTitle(for: kind), role: .primary) {
+                    Task { await model.requestPermission(kind) }
+                }
+                .accessibilityLabel("Grant \(kind.title)")
+            }
+        }
+        .padding(14)
+        .paperCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(kind.title): \(stateLabel(state))")
+    }
+
+    private var systemAudioCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: systemAudioIcon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(systemAudioColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PermissionKind.systemAudio.title)
+                        .font(EditorialPaper.bodyEmphasis)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Text("Captures meeting audio with CoreAudio process taps — no Screen Recording permission and no bot.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                PaperButton("Verify System Audio", role: .secondary) {
+                    Task { await model.verifySystemAudio() }
+                }
+                .disabled(model.systemAudioVerification == .verifying)
+            }
+            systemAudioStatus
+        }
+        .padding(14)
+        .paperCard()
+    }
+
+    @ViewBuilder
+    private var systemAudioStatus: some View {
+        switch model.systemAudioVerification {
+        case .notRun:
+            Text("Plays a 250 ms local verification chime and checks the tap isn't silently zeroed.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+        case .verifying:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Verifying system audio…")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+            }
+        case let .verified(peak):
+            Text("Verified — captured the verification chime (peak \(String(format: "%.2f", peak))).")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.brandTeal)
+        case .silentZero:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("System audio returned silence. Check that output isn't muted, then grant access in System Settings → Privacy & Security → System Audio Recording.")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.accentDangerText)
+                    .fixedSize(horizontal: false, vertical: true)
+                PaperButton("Open System Audio Settings", role: .secondary) {
+                    model.openSystemSettings(for: .systemAudio)
+                }
+            }
+        case let .failed(reason):
+            Text("System audio verification failed: \(reason)")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.accentDangerText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var calendarCard: some View {
+        permissionCard(kind: .calendar, state: model.tcc.calendar, isCore: false)
+    }
+
+    private var systemAudioIcon: String {
+        if case .verified = model.systemAudioVerification { return "checkmark.circle.fill" }
+        if case .verifying = model.systemAudioVerification { return "waveform.badge.magnifyingglass" }
+        return "speaker.wave.2"
+    }
+
+    private var systemAudioColor: Color {
+        switch model.systemAudioVerification {
+        case .verified: return EditorialPaper.brandTeal
+        case .silentZero, .failed: return EditorialPaper.accentDangerText
+        case .notRun, .verifying: return EditorialPaper.textMuted
+        }
+    }
+
+    private func subtitle(for kind: PermissionKind) -> String {
+        switch kind {
+        case .microphone: return "Records your voice only while holding push-to-talk or during a meeting."
+        case .inputMonitoring: return "Listens for the fn key and your external keyboard shortcut."
+        case .accessibility: return "Inserts text at the active cursor without touching your clipboard."
+        case .systemAudio: return "Captures meeting audio from Zoom, Google Meet, and Slack Huddles."
+        case .calendar: return "Optional — suggests meeting titles and attendee names for speaker identification."
+        }
+    }
+
+    private func stateLabel(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: return "Granted"
+        case .denied: return "Not granted"
+        case .notDetermined: return "Not requested"
+        case .restricted: return "Restricted"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    private func grantTitle(for kind: PermissionKind) -> String {
+        switch kind {
+        case .microphone: return "Grant Microphone"
+        case .inputMonitoring: return "Grant Input Monitoring"
+        case .accessibility: return "Grant Accessibility"
+        case .systemAudio: return "Verify System Audio"
+        case .calendar: return "Grant Calendar"
+        }
+    }
+
+    // MARK: - Keyboard
+
+    private var keyboardSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Keyboard")
+                .font(EditorialPaper.sectionHeading)
+                .foregroundStyle(EditorialPaper.textPrimary)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Globe key (fn): press and hold to talk. Tip: set the Globe key to “Do Nothing” in System Settings → Keyboard so macOS doesn't intercept fn.")
+                    .font(EditorialPaper.body)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Text("External-keyboard fallback")
+                        .font(EditorialPaper.label)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Picker("External-keyboard fallback", selection: $model.externalKeyboardFallback) {
+                        ForEach(OnboardingPTTKey.externalKeyboardOptions) { key in
+                            Text(key.title).tag(key)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 160)
+                    .accessibilityLabel("External keyboard push-to-talk key")
+                }
+                if model.isAltGrWarningVisible {
+                    Text("On ISO keyboards, Right Option is AltGr and may type special characters. Pick Right ⌘ or F13–F19 instead if you use AltGr layouts.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .paperCard()
+        }
+    }
+
+    // MARK: - Models
+
+    private var modelsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Local Models")
+                .font(EditorialPaper.sectionHeading)
+                .foregroundStyle(EditorialPaper.textPrimary)
+
+            if let status = model.diskStatus {
+                Text(status.message)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(status.isSufficient ? EditorialPaper.textSecondary : EditorialPaper.accentDangerText)
+                    .accessibilityLabel(status.message)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(ModelBundleTier.allCases, id: \.self) { tier in
+                    tierCard(tier)
+                }
+            }
+
+            if let diskError = model.diskError {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(diskError)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentDangerText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PaperButton("Choose Light Install (1.3 GB)", role: .secondary) {
+                        model.selectTier(.light)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl).fill(EditorialPaper.accentDangerTint))
+            }
+
+            downloadControls
+
+            if model.rawASRRecommended {
+                Text("Light Install auto-enables “Raw ASR only” for fast dictation. You can download Qwen3-4B and diarization models later in Settings.")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func tierCard(_ tier: ModelBundleTier) -> some View {
+        let isSelected = model.selectedTier == tier
+        return Button {
+            model.selectTier(tier)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(tier.title)
+                        .font(EditorialPaper.bodyEmphasis)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Spacer(minLength: 4)
+                    Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
+                }
+                Text("\(tier.sizeLabel) download")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                Text(tier.summary)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard).fill(EditorialPaper.bgSurface))
+            .overlay(
+                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard)
+                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: isSelected ? 2 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tier.title), \(tier.sizeLabel)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var downloadControls: some View {
+        switch model.downloadPhase {
+        case .idle:
+            PaperButton("Download \(model.selectedTier.title) (\(model.selectedTier.sizeLabel))", systemImage: "arrow.down.circle", role: .primary) {
+                model.startDownload()
+            }
+            .accessibilityLabel("Download \(model.selectedTier.title)")
+        case let .downloading(progress):
+            VStack(alignment: .leading, spacing: 6) {
+                ProgressView(value: progress.fraction)
+                    .tint(EditorialPaper.brandTeal)
+                    .accessibilityLabel("Downloading models")
+                HStack {
+                    Text("Downloading \(progress.filePath.isEmpty ? "models" : progress.filePath)")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Text("\(Int(progress.fraction * 100))%")
+                        .font(EditorialPaper.timestamp)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                }
+                Text("Verifying SHA-256 for every file before it moves into place.")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textMuted)
+                PaperButton("Cancel Download", role: .secondary) {
+                    model.cancelDownload()
+                }
+            }
+            .padding(12)
+            .paperCard()
+        case .complete:
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundStyle(EditorialPaper.brandTeal)
+                Text("Models ready · SHA-256 verified")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(EditorialPaper.brandTeal)
+            }
+            .accessibilityLabel("Models ready, SHA-256 verified")
+        case let .error(message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.accentDangerText)
+                    .fixedSize(horizontal: false, vertical: true)
+                PaperButton("Retry Download", systemImage: "arrow.clockwise", role: .secondary) {
+                    model.startDownload()
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .paperCard()
+        }
+    }
+
+    // MARK: - Practice + footer
+
+    private var practiceSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Practice & Launch")
+                .font(EditorialPaper.sectionHeading)
+                .foregroundStyle(EditorialPaper.textPrimary)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Hold fn and say “ship CoreAudio tomorrow” — or type here to test the box.")
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                PaperTextField(placeholder: "Hold fn and speak…", text: $model.practiceText)
+                    .accessibilityLabel("Dictation practice box")
+                Toggle(isOn: Binding(
+                    get: { model.launchAtLoginEnabled },
+                    set: { model.setLaunchAtLogin($0) }
+                )) {
+                    Text("Launch at Login")
+                        .font(EditorialPaper.label)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                }
+                .toggleStyle(.switch)
+                .tint(EditorialPaper.brandTeal)
+                .accessibilityLabel("Launch at Login")
+                if let lastError = model.lastError {
+                    Text(lastError)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentDangerText)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .paperCard()
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                if !model.canFinish {
+                    Text(model.coreGrantedCount < 3 ? "Grant Microphone, Input Monitoring, and Accessibility to continue." : "Download local models to finish setup.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                } else {
+                    Text("Everything stays on this Mac.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                }
+            }
+            Spacer()
+            PaperButton("Finish Setup", systemImage: "checkmark", role: .primary) {
+                if model.finishSetup() {
+                    onFinished()
+                }
+            }
+            .disabled(!model.canFinish)
+            .opacity(model.canFinish ? 1 : 0.5)
+            .accessibilityLabel("Finish Setup")
+        }
+        .padding(.top, 4)
+    }
+}

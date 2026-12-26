@@ -1,0 +1,528 @@
+import XCTest
+import os
+@testable import OpenWisprCore
+
+// MARK: - Fakes
+
+final class FakePermissions: PermissionsProviding, @unchecked Sendable {
+    var status: TCCPreflightResult
+    var grantOnRequest: Bool
+
+    init(status: TCCPreflightResult, grantOnRequest: Bool = true) {
+        self.status = status
+        self.grantOnRequest = grantOnRequest
+    }
+
+    func currentStatus() -> TCCPreflightResult { status }
+
+    func requestMicrophone() async -> Bool {
+        if grantOnRequest { status.microphone = .granted }
+        return grantOnRequest
+    }
+
+    func requestInputMonitoring() -> Bool {
+        if grantOnRequest { status.inputMonitoring = .granted }
+        return grantOnRequest
+    }
+
+    func requestAccessibility(prompt: Bool) -> Bool {
+        if grantOnRequest { status.accessibility = .granted }
+        return grantOnRequest
+    }
+
+    func requestCalendar() async -> Bool {
+        if grantOnRequest { status.calendar = .granted }
+        return grantOnRequest
+    }
+
+    func openSystemSettings(for kind: PermissionKind) {}
+}
+
+struct FakeDiskSpace: DiskSpaceProviding {
+    let bytes: Int64
+    func availableBytes(at url: URL) -> Int64 { bytes }
+}
+
+final class FakeTransport: ModelFileTransport, @unchecked Sendable {
+    struct State {
+        var requestedURLs: [String] = []
+        var resumeOffsets: [String: Int64] = [:]
+    }
+
+    var payloads: [String: Data]
+    private let state = OSAllocatedUnfairLock<State>(initialState: State())
+
+    var requestedURLs: [String] { state.withLock { $0.requestedURLs } }
+    var resumeOffsets: [String: Int64] { state.withLock { $0.resumeOffsets } }
+
+    init(payloads: [String: Data]) {
+        self.payloads = payloads
+    }
+
+    func download(
+        from url: URL,
+        to partialURL: URL,
+        resumeOffset: Int64,
+        onProgress: @escaping @Sendable (Int64) -> Void
+    ) async throws {
+        let key = url.absoluteString
+        state.withLock { state in
+            state.requestedURLs.append(key)
+            state.resumeOffsets[key] = resumeOffset
+        }
+
+        guard let data = payloads[key] else {
+            throw ModelDownloadError.downloadFailed(file: partialURL.lastPathComponent, reason: "404 in fake transport")
+        }
+        try FileManager.default.createDirectory(at: partialURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        onProgress(resumeOffset)
+
+        let start = min(Int(resumeOffset), data.count)
+        let remaining = data.subdata(in: start..<data.count)
+        if FileManager.default.fileExists(atPath: partialURL.path) {
+            let handle = try FileHandle(forWritingTo: partialURL)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: remaining)
+            try handle.close()
+        } else {
+            try remaining.write(to: partialURL)
+        }
+        onProgress(Int64(data.count))
+    }
+}
+
+final class FakeLaunchAtLogin: LaunchAtLoginControlling, @unchecked Sendable {
+    var isEnabled: Bool
+    var failSet = false
+
+    init(isEnabled: Bool = false) {
+        self.isEnabled = isEnabled
+    }
+
+    func setEnabled(_ enabled: Bool) throws {
+        if failSet { throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "SMAppService failed"]) }
+        isEnabled = enabled
+    }
+}
+
+struct FakeTapVerifier: SystemAudioTapVerifying {
+    let result: TapVerificationResult
+    func verifySystemAudioTap(timeoutMs: Int) async -> TapVerificationResult { result }
+}
+
+// MARK: - Tests
+
+final class OnboardingAndRecoveryTests: XCTestCase {
+    private var tempDirectories: [URL] = []
+    private var defaultsSuites: [String] = []
+
+    override func tearDown() {
+        super.tearDown()
+        for url in tempDirectories { try? FileManager.default.removeItem(at: url) }
+        tempDirectories.removeAll()
+        for suite in defaultsSuites { UserDefaults().removePersistentDomain(forName: suite) }
+        defaultsSuites.removeAll()
+    }
+
+    private func makeTempDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openwispr-onboarding-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        tempDirectories.append(url)
+        return url
+    }
+
+    private func makeStateStore() -> OnboardingStateStore {
+        let suite = "openwispr-onboarding-tests-\(UUID().uuidString)"
+        defaultsSuites.append(suite)
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return OnboardingStateStore(defaults: defaults)
+    }
+
+    private struct Fixture {
+        let manifest: ModelManifest
+        let payloads: [String: Data]
+        let lightModelID: String
+        let fullModelID: String
+    }
+
+    private func makeFixture(corruptFull: Bool = false) -> Fixture {
+        let lightID = "parakeet-mini"
+        let fullID = "qwen-mini"
+        let lightFiles: [(String, Data)] = [
+            ("Encoder.mlmodelc/weights/weight.bin", Data(repeating: 0x11, count: 2048)),
+            ("parakeet_vocab.json", Data("{\"vocab\":true}".utf8))
+        ]
+        let fullFiles: [(String, Data)] = [
+            ("config.json", Data("{\"model\":\"qwen\"}".utf8)),
+            ("model.safetensors", Data(repeating: 0x22, count: 4096))
+        ]
+
+        func makeModel(id: String, bundle: String, files: [(String, Data)], corrupt: Bool) -> (ModelSpec, [String: Data]) {
+            let specs = files.map { path, data -> ModelFileSpec in
+                let digestSource = corrupt ? Data(repeating: 0x99, count: data.count) : data
+                return ModelFileSpec(path: path, size: Int64(data.count), sha256: ModelDownloader.sha256Hex(of: digestSource))
+            }
+            let model = ModelSpec(
+                id: id,
+                displayName: id,
+                bundle: bundle,
+                repo: "openwispr/\(id)",
+                revision: String(repeating: "a", count: 40),
+                destination: "models/\(id)",
+                totalBytes: specs.reduce(0) { $0 + ($1.size ?? 0) },
+                files: specs
+            )
+            var payloads: [String: Data] = [:]
+            for (path, data) in files {
+                payloads[URL(string: "https://example.test/\(id)/\(path)")!.absoluteString] = data
+            }
+            return (model, payloads)
+        }
+
+        let (light, lightPayloads) = makeModel(id: lightID, bundle: "light", files: lightFiles, corrupt: false)
+        let (full, fullPayloads) = makeModel(id: fullID, bundle: "full", files: fullFiles, corrupt: corruptFull)
+        let manifest = ModelManifest(manifestVersion: 1, models: [light, full])
+        return Fixture(
+            manifest: manifest,
+            payloads: lightPayloads.merging(fullPayloads) { a, _ in a },
+            lightModelID: lightID,
+            fullModelID: fullID
+        )
+    }
+
+    private func makeDownloader(fixture: Fixture, dataRoot: URL, diskBytes: Int64 = 20_000_000_000, transport: FakeTransport? = nil) -> (ModelDownloader, FakeTransport) {
+        let fakeTransport = transport ?? FakeTransport(payloads: fixture.payloads)
+        let downloader = ModelDownloader(
+            manifest: fixture.manifest,
+            dataRoot: dataRoot,
+            diskGuard: DiskSpaceGuard(provider: FakeDiskSpace(bytes: diskBytes)),
+            transport: fakeTransport,
+            urlBuilder: { model, file in
+                URL(string: "https://example.test/\(model.id)/\(file.path)")!
+            }
+        )
+        return (downloader, fakeTransport)
+    }
+
+    // MARK: - Disk space guard
+
+    func testDiskSpaceGuardThresholds() {
+        let dest = URL(fileURLWithPath: "/tmp/openwispr-unused")
+        let exactly8 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 8_000_000_000)).evaluate(tier: .full, destination: dest)
+        XCTAssertTrue(exactly8.isSufficient)
+        let below8 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 7_999_999_999)).evaluate(tier: .full, destination: dest)
+        XCTAssertFalse(below8.isSufficient)
+        XCTAssertTrue(below8.message.contains("8 GB") || below8.message.contains("Light Install"))
+        let exactly3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 3_000_000_000)).evaluate(tier: .light, destination: dest)
+        XCTAssertTrue(exactly3.isSufficient)
+        let below3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 2_900_000_000)).evaluate(tier: .light, destination: dest)
+        XCTAssertFalse(below3.isSufficient)
+
+        XCTAssertThrowsError(try DiskSpaceGuard(provider: FakeDiskSpace(bytes: 1_000)).ensureSpace(tier: .full, destination: dest)) { error in
+            guard case let DiskSpaceError.insufficientSpace(tier, _, required) = error else {
+                return XCTFail("Unexpected error \(error)")
+            }
+            XCTAssertEqual(tier, .full)
+            XCTAssertEqual(required, 8_000_000_000)
+        }
+    }
+
+    @MainActor
+    func testFullBundleBlockedBelow8GBLeavesZeroTempFilesAndOffersLight() async throws {
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let (downloader, transport) = makeDownloader(fixture: fixture, dataRoot: dataRoot, diskBytes: 5_000_000_000)
+        let permissions = FakePermissions(status: TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted))
+        let model = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: permissions,
+            diskSpaceProvider: FakeDiskSpace(bytes: 5_000_000_000),
+            downloader: downloader,
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.2)),
+            stateStore: makeStateStore(),
+            dataRoot: dataRoot
+        )
+
+        model.selectTier(.full)
+        XCTAssertEqual(model.diskStatus?.isSufficient, false)
+        await model.performDownload()
+
+        XCTAssertNotNil(model.diskError)
+        XCTAssertTrue(model.diskError?.contains("Not enough free disk space") == true)
+        XCTAssertEqual(model.downloadPhase, .idle)
+        XCTAssertTrue(transport.requestedURLs.isEmpty, "No download may start when disk space is insufficient")
+        let modelsDir = dataRoot.appendingPathComponent("models")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: modelsDir.appendingPathComponent(".tmp").path), "Zero partial temp files allowed")
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dataRoot.path).isEmpty)
+
+        // Light install is allowed at 5 GB and auto-enables Raw ASR only.
+        model.selectTier(.light)
+        XCTAssertTrue(model.rawASRRecommended)
+        XCTAssertEqual(model.diskStatus?.isSufficient, true)
+        XCTAssertNil(model.diskError)
+        await model.performDownload()
+        XCTAssertEqual(model.downloadPhase, .complete)
+        XCTAssertTrue(model.canFinish)
+        XCTAssertFalse(transport.requestedURLs.isEmpty)
+        let installedLight = downloader.isModelInstalled(fixture.manifest.model(id: fixture.lightModelID)!)
+        XCTAssertTrue(installedLight)
+        let installedFull = downloader.isModelInstalled(fixture.manifest.model(id: fixture.fullModelID)!)
+        XCTAssertFalse(installedFull)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloader.tempDirectory.path))
+    }
+
+    // MARK: - Downloader
+
+    func testSHA256MismatchCleansUpPartialsAndFinalFiles() async throws {
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture(corruptFull: true)
+        let (downloader, _) = makeDownloader(fixture: fixture, dataRoot: dataRoot)
+        do {
+            _ = try await downloader.download(tier: .full)
+            XCTFail("Expected checksumMismatch")
+        } catch let error as ModelDownloadError {
+            guard case let .checksumMismatch(file, expected, actual) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertFalse(file.isEmpty)
+            XCTAssertEqual(expected.count, 64)
+            XCTAssertEqual(actual.count, 64)
+            XCTAssertNotEqual(expected, actual)
+        }
+        // `.tmp` (partials) must be purged; the corrupted model must have no installed files.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloader.tempDirectory.path), "Temp partials must be purged after checksum failure")
+        let corruptModel = try XCTUnwrap(fixture.manifest.model(id: fixture.fullModelID))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloader.destinationDirectory(for: corruptModel).appendingPathComponent("model.safetensors").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: downloader.destinationDirectory(for: corruptModel).appendingPathComponent("config.json").path))
+    }
+
+    func testResumableDownloadSkipsInstalledAndResumesFromPartial() async throws {
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let (downloader, transport) = makeDownloader(fixture: fixture, dataRoot: dataRoot)
+        let modelID = fixture.lightModelID
+        let model = try XCTUnwrap(fixture.manifest.model(id: modelID))
+        let firstFile = model.files[0]
+        let secondFile = model.files[1]
+
+        // Pre-install the first file with correct content -> must be skipped.
+        let firstFinal = downloader.destinationURL(for: model, file: firstFile)
+        try FileManager.default.createDirectory(at: firstFinal.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let firstData = try XCTUnwrap(fixture.payloads["https://example.test/\(modelID)/\(firstFile.path)"])
+        try firstData.write(to: firstFinal)
+
+        // Pre-seed a partial second file with its first half -> transport must resume.
+        let secondPayload = try XCTUnwrap(fixture.payloads["https://example.test/\(modelID)/\(secondFile.path)"])
+        let half = secondPayload.count / 2
+        let partial = downloader.partialURL(for: model, file: secondFile)
+        try FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try secondPayload.subdata(in: 0..<half).write(to: partial)
+
+        try await downloader.download(model: model)
+
+        XCTAssertFalse(transport.requestedURLs.contains("https://example.test/\(modelID)/\(firstFile.path)"), "Installed file must be skipped")
+        let secondURL = "https://example.test/\(modelID)/\(secondFile.path)"
+        XCTAssertEqual(transport.resumeOffsets[secondURL], Int64(half), "Partial download must resume from existing bytes")
+        XCTAssertTrue(downloader.isModelInstalled(model))
+        XCTAssertEqual(try Data(contentsOf: downloader.destinationURL(for: model, file: secondFile)), secondPayload)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+
+        // Second run skips everything: no additional transport requests.
+        let requestCount = transport.requestedURLs.count
+        try await downloader.download(model: model)
+        XCTAssertEqual(transport.requestedURLs.count, requestCount)
+    }
+
+    // MARK: - Verification chime / silent zero
+
+    func testVerificationChimeDetectsSilentZeroBuffer() {
+        let chime = VerificationChime.generatePCM()
+        XCTAssertEqual(chime.count, Int(VerificationChime.defaultSampleRate * 0.25), accuracy: 2)
+        let analysis = VerificationChime.analyze(chime)
+        XCTAssertFalse(analysis.isSilent)
+        XCTAssertGreaterThan(analysis.peakMagnitude, 0.15)
+        XCTAssertLessThanOrEqual(analysis.peakMagnitude, 0.3)
+
+        let silence = [Float](repeating: 0, count: 12_000)
+        let silentAnalysis = VerificationChime.analyze(silence)
+        XCTAssertTrue(silentAnalysis.isSilent)
+        XCTAssertEqual(silentAnalysis.peakMagnitude, 0)
+        XCTAssertTrue(VerificationChime.analyze([]).isSilent)
+
+        XCTAssertEqual(TapVerificationResult.evaluate(samples: silence), .silentZero)
+        let result = TapVerificationResult.evaluate(samples: chime)
+        XCTAssertTrue(result.isSuccess)
+        if case let .success(peak) = result {
+            XCTAssertEqual(peak, analysis.peakMagnitude, accuracy: 0.0001)
+        } else {
+            XCTFail("Expected success")
+        }
+    }
+
+    // MARK: - Bundled manifest
+
+    func testBundledManifestPinsRealRevisionsAndChecksums() throws {
+        let manifest = try ModelManifest.loadBundled()
+        XCTAssertEqual(manifest.models.count, 3)
+        XCTAssertEqual(Set(manifest.models.map(\.id)), [
+            "parakeet-tdt-0.6b-v3-coreml",
+            "speaker-diarization-coreml",
+            "qwen3-4b-4bit"
+        ])
+        for model in manifest.models {
+            XCTAssertTrue(model.isPinned, "\(model.id) must pin a 40-char revision and 64-hex SHA-256 per file")
+            XCTAssertEqual(model.revision.count, 40)
+            XCTAssertFalse(model.files.isEmpty)
+            for file in model.files {
+                XCTAssertTrue(file.hasValidSHA256, "Invalid sha256 for \(model.id)/\(file.path)")
+            }
+        }
+        let light = manifest.models(for: .light)
+        XCTAssertEqual(light.map(\.id), ["parakeet-tdt-0.6b-v3-coreml"])
+        let full = manifest.models(for: .full)
+        XCTAssertEqual(full.count, 3)
+        XCTAssertGreaterThan(manifest.totalDownloadBytes(for: .full), manifest.totalDownloadBytes(for: .light))
+
+        // FluidAudio requires these CoreML bundles to exist locally.
+        let parakeet = try XCTUnwrap(manifest.model(id: "parakeet-tdt-0.6b-v3-coreml"))
+        let tops = Set(parakeet.files.map { $0.path.split(separator: "/").first.map(String.init) ?? "" })
+        XCTAssertTrue(tops.isSuperset(of: ["Preprocessor.mlmodelc", "Encoder.mlmodelc", "Decoder.mlmodelc", "JointDecision.mlmodelc"]))
+    }
+
+    // MARK: - Launch preflight banners
+
+    func testHealthyTCCAndNoOrphansProducesNoBanners() {
+        let healthy = TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted, systemAudio: .notDetermined, calendar: .notDetermined)
+        XCTAssertTrue(healthy.isHealthy)
+        XCTAssertTrue(LaunchRecovery.banners(tcc: healthy, orphanedMeetings: []).isEmpty)
+    }
+
+    func testBrokenTCCBannerNamesOnlyAffectedPermissionsWithTCCUtilHint() {
+        let tcc = TCCPreflightResult(microphone: .granted, inputMonitoring: .denied, accessibility: .denied)
+        XCTAssertFalse(tcc.isHealthy)
+        XCTAssertEqual(tcc.brokenPermissions, [.inputMonitoring, .accessibility])
+
+        let banners = LaunchRecovery.banners(tcc: tcc, orphanedMeetings: [])
+        XCTAssertEqual(banners.count, 1)
+        let banner = banners[0]
+        XCTAssertEqual(banner.kind, .tccReset)
+        XCTAssertTrue(banner.message.contains("Input Monitoring"))
+        XCTAssertTrue(banner.message.contains("Accessibility"))
+        XCTAssertFalse(banner.message.contains("Microphone"))
+        XCTAssertEqual(banner.tccutilHint, "tccutil reset ListenEvent com.openwispr.app && tccutil reset Accessibility com.openwispr.app")
+        XCTAssertTrue(banner.actions.contains { $0.action == .reverifyPermissions })
+        XCTAssertTrue(banner.actions.contains { $0.action == .copyTCCResetHint })
+        XCTAssertTrue(banner.actions.contains { $0.action == .openSettings(.inputMonitoring) })
+        XCTAssertFalse(banner.actions.contains { $0.action == .openSettings(.microphone) })
+    }
+
+    func testOrphanedMeetingBannerShowsRecoveredDurationAndActions() {
+        let now: Int64 = 1_700_000_000_000
+        let started = now - 42 * 60 * 1000
+        let meeting = Meeting(id: "m-orphan", title: "Design review", platform: .zoom, startedAt: started, status: .recording)
+        let healthy = TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted)
+        let banners = LaunchRecovery.banners(tcc: healthy, orphanedMeetings: [meeting], now: now)
+        XCTAssertEqual(banners.count, 1)
+        let banner = banners[0]
+        XCTAssertEqual(banner.kind, .orphanedMeeting)
+        XCTAssertEqual(banner.title, "Interrupted meeting recovered (42m)")
+        XCTAssertEqual(banner.actions.map(\.title), ["Finalize & Transcribe", "Discard"])
+        XCTAssertEqual(banner.actions.map(\.action), [.finalizeMeeting("m-orphan"), .discardMeeting("m-orphan")])
+        XCTAssertNil(banner.tccutilHint)
+
+        // Both TCC and orphan banners appear together when both trigger.
+        let broken = TCCPreflightResult(microphone: .denied, inputMonitoring: .granted, accessibility: .granted)
+        let both = LaunchRecovery.banners(tcc: broken, orphanedMeetings: [meeting], now: now)
+        XCTAssertEqual(both.map(\.kind), [.tccReset, .orphanedMeeting])
+        XCTAssertTrue(both[0].message.contains("Microphone"))
+        XCTAssertFalse(both[0].message.contains("Accessibility"))
+        XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
+    }
+
+    // MARK: - Onboarding flow model
+
+    @MainActor
+    func testOnboardingFlowStepsVerificationAndCompletion() async throws {
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let suite = "openwispr-onboarding-tests-\(UUID().uuidString)"
+        defaultsSuites.append(suite)
+        let store = OnboardingStateStore(defaults: UserDefaults(suiteName: suite)!)
+
+        let permissions = FakePermissions(status: TCCPreflightResult(microphone: .notDetermined, inputMonitoring: .denied, accessibility: .denied))
+        let launchAtLogin = FakeLaunchAtLogin()
+        let (downloader, _) = makeDownloader(fixture: fixture, dataRoot: dataRoot, diskBytes: 16_000_000_000)
+        let model = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: permissions,
+            diskSpaceProvider: FakeDiskSpace(bytes: 16_000_000_000),
+            downloader: downloader,
+            launchAtLogin: launchAtLogin,
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.24)),
+            stateStore: store,
+            dataRoot: dataRoot
+        )
+
+        // Initial state: 0 / 3 steps checked, Finish disabled.
+        XCTAssertEqual(model.coreStepLabel, "0 / 3 steps checked")
+        XCTAssertFalse(model.canFinish)
+        XCTAssertFalse(model.finishSetup())
+
+        // Sequential permission grants.
+        await model.requestPermission(.microphone)
+        XCTAssertEqual(model.tcc.microphone, .granted)
+        XCTAssertEqual(model.coreGrantedCount, 1)
+        await model.requestPermission(.inputMonitoring)
+        await model.requestPermission(.accessibility)
+        XCTAssertEqual(model.coreGrantedCount, 3)
+        XCTAssertEqual(model.coreStepLabel, "3 / 3 steps checked")
+
+        // CoreAudio self-tap verification chime succeeds.
+        await model.verifySystemAudio()
+        XCTAssertEqual(model.systemAudioVerification, .verified(peak: 0.24))
+        XCTAssertTrue(model.systemAudioVerified)
+
+        // Launch at login toggle.
+        model.setLaunchAtLogin(true)
+        XCTAssertTrue(model.launchAtLoginEnabled)
+        XCTAssertTrue(launchAtLogin.isEnabled)
+        model.setLaunchAtLogin(false)
+        XCTAssertFalse(model.launchAtLoginEnabled)
+
+        // ALTGR warning surfaces only for Right Option.
+        model.externalKeyboardFallback = .rightOption
+        XCTAssertTrue(model.isAltGrWarningVisible)
+        model.externalKeyboardFallback = .rightCommand
+        XCTAssertFalse(model.isAltGrWarningVisible)
+
+        // Download Full Bundle -> Finish enabled -> persisted completion.
+        XCTAssertFalse(model.canFinish, "Cannot finish before models are downloaded")
+        await model.performDownload()
+        XCTAssertEqual(model.downloadPhase, .complete)
+        XCTAssertTrue(model.canFinish)
+        XCTAssertTrue(model.finishSetup())
+        XCTAssertTrue(model.isComplete)
+        XCTAssertTrue(store.isComplete)
+
+        // A fresh store read reflects completion.
+        XCTAssertTrue(OnboardingStateStore(defaults: UserDefaults(suiteName: suite)!).isComplete)
+
+        // Silent-zero verifier surfaces the recovery warning state.
+        let silentModel = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: permissions,
+            diskSpaceProvider: FakeDiskSpace(bytes: 16_000_000_000),
+            downloader: downloader,
+            launchAtLogin: launchAtLogin,
+            tapVerifier: FakeTapVerifier(result: .silentZero),
+            stateStore: store,
+            dataRoot: dataRoot
+        )
+        await silentModel.verifySystemAudio()
+        XCTAssertEqual(silentModel.systemAudioVerification, .silentZero)
+        XCTAssertFalse(silentModel.systemAudioVerified)
+    }
+}

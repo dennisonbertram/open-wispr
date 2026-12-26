@@ -1,0 +1,311 @@
+import Combine
+import Foundation
+
+/// PTT key choices shown during onboarding. Wired to `PTTKey` in STEP-03.
+public enum OnboardingPTTKey: String, CaseIterable, Identifiable, Sendable {
+    case fn
+    case rightCommand
+    case rightOption
+    case f13, f14, f15, f16, f17, f18, f19
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .fn: return "fn (Globe)"
+        case .rightCommand: return "Right ⌘"
+        case .rightOption: return "Right ⌥"
+        default: return rawValue.uppercased()
+        }
+    }
+
+    /// ISO keyboards map Right Option to AltGr; surface a warning in Settings/onboarding.
+    public var isISOAltGrRisk: Bool { self == .rightOption }
+
+    public static let externalKeyboardOptions: [OnboardingPTTKey] = [
+        .rightCommand, .rightOption, .f13, .f14, .f15, .f16, .f17, .f18, .f19
+    ]
+}
+
+public enum SystemAudioVerificationState: Equatable, Sendable {
+    case notRun
+    case verifying
+    case verified(peak: Float)
+    case silentZero
+    case failed(String)
+}
+
+public enum DownloadPhase: Equatable, Sendable {
+    case idle
+    case downloading(ModelDownloadProgress)
+    case complete
+    case error(String)
+}
+
+/// Persists whether guided onboarding was finished.
+public struct OnboardingStateStore {
+    public static let completedKey = "com.openwispr.onboardingComplete"
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public var isComplete: Bool {
+        get { defaults.bool(forKey: Self.completedKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.completedKey) }
+    }
+}
+
+/// VIEW-01 flow logic: TCC checklist, self-tap verification, disk guard, resumable
+/// model download, launch-at-login, and practice box (REQ-001 / REQ-002 / REQ-018).
+@MainActor
+public final class OnboardingFlowModel: ObservableObject {
+    @Published public private(set) var tcc: TCCPreflightResult
+    @Published public private(set) var selectedTier: ModelBundleTier = .full
+    @Published public private(set) var diskStatus: DiskSpaceStatus?
+    @Published public private(set) var diskError: String?
+    @Published public private(set) var downloadPhase: DownloadPhase = .idle
+    @Published public private(set) var systemAudioVerification: SystemAudioVerificationState = .notRun
+    @Published public private(set) var launchAtLoginEnabled: Bool
+    @Published public private(set) var rawASRRecommended = false
+    @Published public var practiceText: String = ""
+    @Published public var primaryPTTKey: OnboardingPTTKey = .fn
+    @Published public var externalKeyboardFallback: OnboardingPTTKey = .rightCommand
+    @Published public private(set) var isComplete: Bool
+    @Published public var lastError: String?
+
+    public let manifest: ModelManifest?
+    public let dataRoot: URL
+    public let permissionService: any PermissionsProviding
+    public let diskSpaceProvider: any DiskSpaceProviding
+    public let downloader: ModelDownloader?
+    public let launchAtLogin: any LaunchAtLoginControlling
+    public let tapVerifier: any SystemAudioTapVerifying
+    public let stateStore: OnboardingStateStore
+
+    private let logger = PrivacyLogger(category: .onboarding)
+    private var downloadTask: Task<Void, Never>?
+
+    public init(
+        manifest: ModelManifest? = try? ModelManifest.loadBundled(),
+        permissions: any PermissionsProviding = SystemPermissionsService(),
+        diskSpaceProvider: any DiskSpaceProviding = SystemDiskSpaceProvider(),
+        downloader: ModelDownloader? = nil,
+        launchAtLogin: any LaunchAtLoginControlling = SystemLaunchAtLogin(),
+        tapVerifier: any SystemAudioTapVerifying = CoreAudioTapVerifier(),
+        stateStore: OnboardingStateStore = OnboardingStateStore(),
+        dataRoot: URL = DatabaseManager.defaultDataDirectory()
+    ) {
+        self.manifest = manifest
+        self.dataRoot = dataRoot
+        self.permissionService = permissions
+        self.diskSpaceProvider = diskSpaceProvider
+        if let downloader {
+            self.downloader = downloader
+        } else if let manifest {
+            self.downloader = ModelDownloader(
+                manifest: manifest,
+                dataRoot: dataRoot,
+                diskGuard: DiskSpaceGuard(provider: diskSpaceProvider)
+            )
+        } else {
+            self.downloader = nil
+        }
+        self.launchAtLogin = launchAtLogin
+        self.tapVerifier = tapVerifier
+        self.stateStore = stateStore
+        self.tcc = permissions.currentStatus()
+        self.launchAtLoginEnabled = launchAtLogin.isEnabled
+        self.isComplete = stateStore.isComplete
+
+        let guardInstance = DiskSpaceGuard(provider: diskSpaceProvider)
+        self.diskStatus = guardInstance.evaluate(tier: .full, destination: dataRoot)
+        if let downloader, let manifest {
+            let expected = manifest.models(for: .full)
+            if !expected.isEmpty, downloader.installedModels(for: .full).count == expected.count {
+                self.downloadPhase = .complete
+            }
+        }
+    }
+
+    // MARK: - Derived state
+
+    public var coreGrantedCount: Int { tcc.coreGrantedCount }
+    public var coreStepLabel: String { "\(coreGrantedCount) / 3 steps checked" }
+    public var systemAudioVerified: Bool {
+        if case .verified = systemAudioVerification { return true }
+        return false
+    }
+    public var isDownloading: Bool {
+        if case .downloading = downloadPhase { return true }
+        return false
+    }
+    public var isDownloadComplete: Bool { downloadPhase == .complete }
+    public var canFinish: Bool { coreGrantedCount == 3 && downloadPhase == .complete }
+    public var isAltGrWarningVisible: Bool { externalKeyboardFallback.isISOAltGrRisk }
+
+    // MARK: - Permissions
+
+    public func refreshPermissions() {
+        tcc = permissionService.currentStatus()
+        launchAtLoginEnabled = launchAtLogin.isEnabled
+    }
+
+    public func requestPermission(_ kind: PermissionKind) async {
+        switch kind {
+        case .microphone:
+            _ = await permissionService.requestMicrophone()
+        case .inputMonitoring:
+            _ = permissionService.requestInputMonitoring()
+        case .accessibility:
+            _ = permissionService.requestAccessibility(prompt: true)
+        case .calendar:
+            _ = await permissionService.requestCalendar()
+        case .systemAudio:
+            await verifySystemAudio()
+            return
+        }
+        refreshPermissions()
+        logger.log(.onboardingStep, detail: "requested \(kind.rawValue)")
+    }
+
+    public func openSystemSettings(for kind: PermissionKind) {
+        permissionService.openSystemSettings(for: kind)
+    }
+
+    public func verifySystemAudio() async {
+        systemAudioVerification = .verifying
+        let result = await tapVerifier.verifySystemAudioTap(timeoutMs: 1500)
+        switch result {
+        case let .success(peak):
+            systemAudioVerification = .verified(peak: peak)
+        case .silentZero:
+            systemAudioVerification = .silentZero
+        case let .failed(reason):
+            systemAudioVerification = .failed(reason)
+        }
+        logger.log(.onboardingStep, detail: "systemAudio verified=\(result.isSuccess)")
+    }
+
+    // MARK: - Models
+
+    public func refreshDiskStatus() {
+        diskStatus = DiskSpaceGuard(provider: diskSpaceProvider).evaluate(tier: selectedTier, destination: dataRoot)
+    }
+
+    public func selectTier(_ tier: ModelBundleTier) {
+        selectedTier = tier
+        rawASRRecommended = tier == .light
+        diskError = nil
+        refreshDiskStatus()
+        if let status = diskStatus, status.isSufficient, case .error = downloadPhase {
+            downloadPhase = .idle
+        }
+    }
+
+    /// Starts a download in a cancellable background task (used by the view).
+    public func startDownload() {
+        downloadTask?.cancel()
+        downloadTask = Task { [weak self] in
+            await self?.performDownload()
+        }
+    }
+
+    public func cancelDownload() {
+        downloadTask?.cancel()
+        downloadTask = nil
+        downloader?.purgeTempFiles()
+        if isDownloading {
+            downloadPhase = .idle
+        }
+    }
+
+    /// Awaited download entry point (used by tests and `startDownload()`).
+    public func performDownload() async {
+        guard let downloader, let manifest else {
+            let message = ModelManifestError.resourceMissing.errorDescription ?? "Model manifest unavailable."
+            lastError = message
+            downloadPhase = .error(message)
+            return
+        }
+
+        // Disk-space guard runs before any temp directory/file is created.
+        let status = DiskSpaceGuard(provider: diskSpaceProvider).evaluate(tier: selectedTier, destination: dataRoot)
+        diskStatus = status
+        guard status.isSufficient else {
+            let error = DiskSpaceError.insufficientSpace(
+                tier: selectedTier,
+                availableBytes: status.availableBytes,
+                requiredBytes: status.requiredBytes
+            )
+            diskError = error.errorDescription
+            downloadPhase = .idle
+            return
+        }
+        diskError = nil
+
+        let expected = manifest.models(for: selectedTier)
+        let totalBytes = max(1, manifest.totalDownloadBytes(for: selectedTier))
+        downloadPhase = .downloading(ModelDownloadProgress(
+            modelID: expected.first?.id ?? "",
+            filePath: expected.first?.files.first?.path ?? "",
+            bytesDownloaded: 0,
+            totalBytes: totalBytes,
+            fileIndex: 0,
+            fileCount: manifest.totalFileCount(for: selectedTier)
+        ))
+
+        do {
+            try await downloader.download(tier: selectedTier) { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, case .downloading = self.downloadPhase else { return }
+                    self.downloadPhase = .downloading(progress)
+                }
+            }
+            downloadPhase = .complete
+            logger.log(.modelDownload, detail: "tier complete=\(selectedTier.rawValue)")
+        } catch is CancellationError {
+            downloader.purgeTempFiles()
+            downloadPhase = .idle
+        } catch {
+            if let diskError = error as? DiskSpaceError {
+                self.diskError = diskError.errorDescription
+            }
+            downloadPhase = .error(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Launch at login & completion
+
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try launchAtLogin.setEnabled(enabled)
+            launchAtLoginEnabled = enabled
+            lastError = nil
+        } catch {
+            launchAtLoginEnabled = launchAtLogin.isEnabled
+            lastError = error.localizedDescription
+        }
+    }
+
+    public func updatePracticeText(_ text: String) {
+        practiceText = text
+    }
+
+    public func appendPracticeText(_ text: String) {
+        if practiceText.isEmpty {
+            practiceText = text
+        } else {
+            practiceText += " " + text
+        }
+    }
+
+    @discardableResult
+    public func finishSetup() -> Bool {
+        guard canFinish else { return false }
+        stateStore.isComplete = true
+        isComplete = true
+        return true
+    }
+}

@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "OpenWispr",
     platforms: [
-        .macOS(.v14)
+        .macOS("14.2")
     ],
     products: [
         .library(name: "OpenWisprCore", targets: ["OpenWisprCore"]),

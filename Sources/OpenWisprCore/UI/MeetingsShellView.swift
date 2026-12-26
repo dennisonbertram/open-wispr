@@ -14,6 +14,9 @@ public struct MeetingsShellView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
+            RecoveryBannersView(banners: model.recoveryBanners) { action in
+                actions.handleRecoveryAction(action)
+            }
             header
             searchBar
             Divider().overlay(EditorialPaper.borderHairline)

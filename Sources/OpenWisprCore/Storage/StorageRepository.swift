@@ -192,8 +192,7 @@ public extension DatabaseManager {
 
     func updateTurn(_ turn: Turn) throws {
         try dbPool.write { db in
-            var mutable = turn
-            try mutable.update(db)
+            try turn.update(db)
         }
     }
 

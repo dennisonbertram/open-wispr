@@ -66,6 +66,10 @@ public enum AppMenu {
             item.target = target
             viewMenu.addItem(item)
         }
+        viewMenu.addItem(.separator())
+        let onboardingItem = NSMenuItem(title: "Onboarding & Permissions…", action: #selector(AppDelegate.showOnboardingMenu(_:)), keyEquivalent: "")
+        onboardingItem.target = target
+        viewMenu.addItem(onboardingItem)
         viewMenuItem.submenu = viewMenu
 
         // Window menu

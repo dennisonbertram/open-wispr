@@ -47,6 +47,10 @@ public final class AppModel: ObservableObject {
     @Published public var lastDictation: String?
     @Published public var activeMicrophoneName: String = "System Default"
 
+    // Launch recovery banners (REQ-018)
+    @Published public var recoveryBanners: [RecoveryBannerSpec] = []
+    @Published public var onboardingPresented: Bool = false
+
     // Search / filter (VIEW-04)
     @Published public var searchQuery: String = ""
     @Published public var platformFilter: MeetingPlatform?
@@ -183,6 +187,7 @@ public final class AppModel: ObservableObject {
         let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
         try? database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
         if selectedMeetingID == id { selectedMeetingID = nil }
+        recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
         reloadMeetings()
     }
 }
@@ -197,6 +202,7 @@ public struct AppActions {
     public var closePopover: () -> Void = {}
     public var requestSearchFocus: () -> Void = {}
     public var deleteMeeting: (String) -> Void = { _ in }
+    public var handleRecoveryAction: (RecoveryAction) -> Void = { _ in }
 
     public init() {}
 }

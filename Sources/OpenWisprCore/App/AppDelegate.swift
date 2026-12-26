@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 /// AppKit lifecycle owner: opens the database, builds the shell (Flow Bar, menu bar,
-/// main window), and wires `AppActions`.
+/// main window), wires `AppActions`, and runs the launch preflight (TCC + WAL recovery).
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var database: DatabaseManager?
@@ -13,6 +13,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var menuBar: MenuBarController!
     private var mainWindow: MainWindowController!
     private var cancellables = Set<AnyCancellable>()
+
+    // STEP-02: onboarding & launch preflight
+    private let permissionsService: SystemPermissionsService = SystemPermissionsService()
+    private var onboardingModel: OnboardingFlowModel?
+    private var onboardingWindow: NSWindow?
     private let logger = PrivacyLogger(category: .app)
 
     public override init() {
@@ -53,8 +58,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         logger.log(.appLaunched, detail: "schema v\(openedDatabase?.appliedSchemaVersion ?? 0)")
 
-        // STEP-01 shell: open the Editorial Paper window on launch.
+        // Launch preflight (REQ-018) & first-run onboarding (REQ-001).
+        refreshLaunchPreflight()
         mainWindow.show()
+        if !OnboardingStateStore().isComplete {
+            showOnboarding()
+        }
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -67,11 +76,73 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        menuBar?.invalidate()
         try? database?.close()
     }
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         true
+    }
+
+    // MARK: - Launch preflight & onboarding
+
+    private func refreshLaunchPreflight() {
+        let tcc = permissionsService.currentStatus()
+        let orphaned = (try? database?.orphanedMeetings()) ?? []
+        let onboardingComplete = OnboardingStateStore().isComplete
+        model.recoveryBanners = LaunchRecovery.banners(tcc: tcc, orphanedMeetings: orphaned)
+        if onboardingComplete {
+            model.tccHealth = tcc.brokenPermissions.isEmpty
+                ? .ok
+                : .reset(affected: tcc.brokenPermissions.map(\.title))
+        } else {
+            model.tccHealth = .unknown
+            // On a fresh install, first-run onboarding owns TCC guidance; only orphan banners show.
+            model.recoveryBanners.removeAll { $0.kind == .tccReset }
+        }
+        if !model.recoveryBanners.isEmpty {
+            PrivacyLogger(category: .app).log(.recoveryBannerShown, detail: "count=\(model.recoveryBanners.count)")
+        }
+    }
+
+    public func showOnboarding() {
+        if let window = onboardingWindow {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            onboardingModel?.refreshPermissions()
+            return
+        }
+        let flowModel = OnboardingFlowModel()
+        onboardingModel = flowModel
+        let rootView = OnboardingView(model: flowModel) { [weak self] in
+            self?.onboardingFinished()
+        }
+        let controller = NSHostingController(rootView: rootView)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Open Wispr Setup"
+        window.minSize = NSSize(width: 680, height: 620)
+        window.appearance = NSAppearance(named: .aqua)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        window.center()
+        onboardingWindow = window
+        model.onboardingPresented = true
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func onboardingFinished() {
+        onboardingWindow?.close()
+        onboardingWindow = nil
+        onboardingModel = nil
+        model.onboardingPresented = false
+        refreshLaunchPreflight()
+        mainWindow.show()
     }
 
     // MARK: - Menu actions
@@ -89,6 +160,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     @objc public func showDictionaryMenu(_ sender: Any?) {
         model.selectedSection = .dictionary
         mainWindow.show()
+    }
+
+    @objc public func showOnboardingMenu(_ sender: Any?) {
+        showOnboarding()
     }
 
     @objc public func focusSearchMenu(_ sender: Any?) {
@@ -127,7 +202,46 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.requestSearchFocus = { [weak self] in
             self?.model?.requestSearchFocus()
         }
+        actions.handleRecoveryAction = { [weak self] action in
+            self?.handleRecovery(action)
+        }
         return actions
+    }
+
+    private func handleRecovery(_ action: RecoveryAction) {
+        switch action {
+        case let .finalizeMeeting(id):
+            // STEP-05 upgrades this with CAF chunk re-transcription; status/endedAt are
+            // recovered immediately so the meeting is never lost.
+            let now = EpochClock.nowMs()
+            let turns = (try? database?.turns(meetingID: id)) ?? []
+            let lastTurnEnd = turns.map(\.endMs).max() ?? 0
+            let meeting = try? database?.meeting(id: id)
+            let endedAt = max(now, (meeting?.startedAt ?? now) + lastTurnEnd)
+            try? database?.setMeetingStatus(id: id, status: .completed, endedAt: endedAt)
+            model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+            model.reloadMeetings()
+            model.selectedMeetingID = id
+            showFlowBarToast("Meeting recovered — transcript kept locally")
+        case let .discardMeeting(id):
+            model.deleteMeeting(id: id)
+        case .reverifyPermissions:
+            refreshLaunchPreflight()
+            showFlowBarToast(model.tccHealth.isHealthy ? "Permissions OK — fn dictation ready" : "Permissions still missing — follow the banner steps")
+        case let .openSettings(kind):
+            permissionsService.openSystemSettings(for: kind)
+        case .copyTCCResetHint:
+            let hint = model.recoveryBanners.first { $0.kind == .tccReset }?.tccutilHint ?? ""
+            guard !hint.isEmpty else { return }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(hint, forType: .string)
+            showFlowBarToast("Copied tccutil reset command")
+        }
+    }
+
+    private func showFlowBarToast(_ message: String) {
+        model.flowBarState = .toast(message)
     }
 
     private func copyLastDictationToPasteboard() {
@@ -136,5 +250,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         logger.log(.insertionOutcome, detail: "copyLastDictation")
+        showFlowBarToast("Copied last dictation")
     }
 }

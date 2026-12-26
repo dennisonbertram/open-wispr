@@ -8,7 +8,7 @@
       "repo": "FluidInference/parakeet-tdt-0.6b-v3-coreml",
       "revision": "7dd20fe6b1797d35f5e3307e8b1732d9a178edfe",
       "destination": "models/parakeet-tdt-0.6b-v3-coreml",
-      "total_bytes": 1377884528,
+      "total_bytes": 1390540728,
       "files": [
         {
           "path": "Decoder.mlmodelc/analytics/coremldata.bin",
@@ -104,6 +104,31 @@
           "path": "Encoder_v2.mlmodelc/weights/weight.bin",
           "size": 594211328,
           "sha256": "8d2c79e15a4545e08fe3a21fe741e42b8bf24329db81de8fdfacd92388ea5a66"
+        },
+        {
+          "path": "JointDecision.mlmodelc/analytics/coremldata.bin",
+          "size": 243,
+          "sha256": "bc69ef031ed427e888b1f3889d13eb373655edd5ac9927de20b5dae281b636b7"
+        },
+        {
+          "path": "JointDecision.mlmodelc/coremldata.bin",
+          "size": 534,
+          "sha256": "f56ded0404498e666ffcd84dda0c393924fc3581345ad03e41429ff560cb97b6"
+        },
+        {
+          "path": "JointDecision.mlmodelc/metadata.json",
+          "size": 2936,
+          "sha256": "3044edab5e4ee331d37cef7100074653c944a0e58184ab618aab183a0e0707bc"
+        },
+        {
+          "path": "JointDecision.mlmodelc/model.mil",
+          "size": 9723,
+          "sha256": "2cb084d7e0dc86ad3ddaa53a9631cdd5d97f19839218845b0e65ca065a4d1a5e"
+        },
+        {
+          "path": "JointDecision.mlmodelc/weights/weight.bin",
+          "size": 12642764,
+          "sha256": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e"
         },
         {
           "path": "JointDecisionv3.mlmodelc/analytics/coremldata.bin",
