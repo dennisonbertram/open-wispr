@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.1
 import PackageDescription
 
 let package = Package(
@@ -12,14 +12,22 @@ let package = Package(
     ],
     dependencies: [
         // STEP-01: GRDB.swift (SQLite WAL + FTS5)
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0")
-        // STEP-04 adds FluidAudio + mlx-swift-lm here.
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
+        // STEP-04: FluidAudio (Parakeet-TDT-0.6B-v3 + PyAnnote/WeSpeaker CoreML on ANE)
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.9.1"),
+        // STEP-04: mlx-swift-lm + pinned mlx-swift (0.31.4 is the last release supporting Swift 6.2 tools)
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm.git", exact: "2.31.3"),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.31.4")
     ],
     targets: [
         .target(
             name: "OpenWisprCore",
             dependencies: [
-                .product(name: "GRDB", package: "GRDB.swift")
+                .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "FluidAudio", package: "FluidAudio"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLX", package: "mlx-swift")
             ],
             resources: [
                 .copy("Resources/model-manifest.json")

@@ -12,6 +12,9 @@ public final class HotkeyCoordinator {
     private weak var model: AppModel?
     /// Produces the text to insert for a completed push-to-talk utterance.
     public var dictationProvider: @MainActor (Int64) async -> String?
+    /// Cold-start audio capture hooks wired to `DictationAudioCapture` in STEP-04.
+    public var beginAudioCapture: @MainActor () -> Void = {}
+    public var cancelAudioCapture: @MainActor () -> Void = {}
     private var processingTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .hotkey)
 
@@ -73,6 +76,8 @@ public final class HotkeyCoordinator {
         case let .startDictation(trigger):
             processingTask?.cancel()
             logger.log(.hotkeyState, detail: "start \(trigger.rawValue)")
+            // Capture begins immediately, before the ANE model wakes (REQ-004).
+            beginAudioCapture()
             model.flowBarState = .listening(levels: [])
 
         case let .stopDictation(heldMs):
@@ -111,6 +116,7 @@ public final class HotkeyCoordinator {
 
         case let .cancelDictation(reason):
             processingTask?.cancel()
+            cancelAudioCapture()
             logger.log(.hotkeyState, detail: "cancel \(reason.rawValue)")
             model.flowBarState = .idle
 

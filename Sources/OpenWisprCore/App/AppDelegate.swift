@@ -13,6 +13,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var menuBar: MenuBarController!
     private var mainWindow: MainWindowController!
     private var hotkeyCoordinator: HotkeyCoordinator!
+    private var dictationAudioCapture: DictationAudioCapture!
+    private var dictationPipeline: DictationPipeline!
+    private var parakeetTranscriber: FluidAudioParakeetTranscriber!
+    private var qwenCleaner: MLXQwenCleaner?
     private var cancellables = Set<AnyCancellable>()
 
     // STEP-02: onboarding & launch preflight
@@ -59,8 +63,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         logger.log(.appLaunched, detail: "schema v\(openedDatabase?.appliedSchemaVersion ?? 0)")
 
-        // STEP-03: global fn / dual-key hotkey watchdog + clipboard-safe insertion.
+        // STEP-03/04: global fn / dual-key hotkey watchdog + clipboard-safe insertion + local ML pipeline.
+        configureDictationPipeline(database: openedDatabase)
         hotkeyCoordinator = HotkeyCoordinator(model: model)
+        wireDictation()
 
         // Launch preflight (REQ-018) & first-run onboarding (REQ-001).
         refreshLaunchPreflight()
@@ -141,6 +147,61 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.onboardingPresented = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - STEP-04 local dictation pipeline
+
+    private func configureDictationPipeline(database: DatabaseManager?) {
+        let modelsRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)
+        let transcriber = FluidAudioParakeetTranscriber(modelsRoot: modelsRoot)
+        parakeetTranscriber = transcriber
+        let qwenDirectory = MLXQwenCleaner.modelDirectory(modelsRoot: modelsRoot)
+        let cleaner: MLXQwenCleaner? = MLXQwenCleaner.modelsInstalled(modelDirectory: qwenDirectory)
+            ? MLXQwenCleaner(modelDirectory: qwenDirectory)
+            : nil
+        qwenCleaner = cleaner
+        dictationPipeline = DictationPipeline(
+            transcriber: transcriber,
+            cleaner: cleaner,
+            dictionaryProvider: { (try? database?.activeDictionaryEntries()) ?? [] }
+        )
+        dictationAudioCapture = DictationAudioCapture()
+    }
+
+    private func wireDictation() {
+        let capture = dictationAudioCapture!
+        let pipeline = dictationPipeline!
+        let transcriber = parakeetTranscriber!
+        let qwen = qwenCleaner
+        hotkeyCoordinator.beginAudioCapture = { [weak self] in
+            capture.start()
+            self?.logger.log(.audioEngine, detail: "ptt capture started")
+        }
+        hotkeyCoordinator.cancelAudioCapture = {
+            capture.cancel()
+        }
+        hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
+            guard let self else { return nil }
+            let samples = capture.stopAndDrain()
+            self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
+            guard !samples.isEmpty else { return nil }
+            let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
+            let modelReady = await transcriber.isModelLoaded()
+            if !rawOnly, !modelReady {
+                self.model.flowBarState = .warming
+            }
+            do {
+                let result = try await pipeline.process(samples: samples, rawOnly: rawOnly)
+                self.model.flowBarState = .processing
+                self.logger.log(.inference, detail: "dictation llm=\(result.usedLLM) fallback=\(result.guardrailFallback)")
+                // Qwen idles unload themselves after 15 minutes; give the scheduler a nudge.
+                await qwen?.unloadIfIdle()
+                return result.cleanedText
+            } catch {
+                self.logger.log(.inference, detail: "dictation pipeline failed")
+                return nil
+            }
+        }
     }
 
     private func onboardingFinished() {
