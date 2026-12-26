@@ -83,7 +83,7 @@ public struct OnboardingView: View {
             calendarCard
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at ~/Applications/OpenWispr.app. Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process.")
+                    Text("If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)

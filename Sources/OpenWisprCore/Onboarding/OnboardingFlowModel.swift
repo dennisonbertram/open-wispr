@@ -296,7 +296,7 @@ public final class OnboardingFlowModel: ObservableObject {
             lastError = nil
         } catch {
             launchAtLoginEnabled = launchAtLogin.isEnabled
-            lastError = error.localizedDescription
+            lastError = "Launch at Login couldn’t be enabled for this development build. Move Open Wispr to /Applications (or use a signed release), or enable it in System Settings → General → Login Items."
         }
     }
 

@@ -71,7 +71,13 @@ fi
 
 # Install a copy to a visible location so the macOS System Settings "+" picker
 # can select it (the .build folder is hidden from file pickers).
-INSTALL_DIR="${OPEN_WISPR_INSTALL_DIR:-$HOME/Applications}"
+if [[ -n "${OPEN_WISPR_INSTALL_DIR:-}" ]]; then
+    INSTALL_DIR="$OPEN_WISPR_INSTALL_DIR"
+elif [[ -w /Applications ]]; then
+    INSTALL_DIR="/Applications"
+else
+    INSTALL_DIR="$HOME/Applications"
+fi
 INSTALLED_APP="$INSTALL_DIR/OpenWispr.app"
 mkdir -p "$INSTALL_DIR"
 rm -rf "$INSTALLED_APP"

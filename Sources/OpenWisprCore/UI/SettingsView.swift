@@ -113,7 +113,7 @@ public struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
             }
-            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it from your Applications folder — this build is installed at ~/Applications/OpenWispr.app. Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
+            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
