@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -34,6 +35,9 @@ public struct OnboardingView: View {
             startInitialModelDownloadIfNeeded()
         }
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            model.refreshPermissions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
     }
@@ -77,10 +81,25 @@ public struct OnboardingView: View {
             permissionCard(kind: .accessibility, state: model.tcc.accessibility, isCore: true)
             systemAudioCard
             calendarCard
-            Text("Already enabled in System Settings but still showing Not granted? Quit and reopen Open Wispr so macOS refreshes its permission cache.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Toggle the switch on in System Settings, then restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("This development build is ad-hoc signed: after a rebuild, remove the old “OpenWispr” entry with − in System Settings and re-add the app, or run: tccutil reset ListenEvent com.openwispr.app && tccutil reset Accessibility com.openwispr.app")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if model.coreGrantedCount < 3 {
+                    PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                        AppRelauncher.restartIfAppBundle()
+                    }
+                    .accessibilityLabel("Restart Open Wispr to apply permissions")
+                }
+            }
         }
     }
 

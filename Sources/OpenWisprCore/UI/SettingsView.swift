@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// `VIEW-06` — Settings (REQ-016, REQ-017).
@@ -6,6 +7,8 @@ public struct SettingsView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
     @StateObject private var viewModel: SettingsViewModel
+    @State private var permissions = TCCPreflightResult()
+    private let permissionTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -31,6 +34,7 @@ public struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                permissionsCard
                 shortcutsCard
                 audioCard
                 aiSectionCard
@@ -48,6 +52,13 @@ public struct SettingsView: View {
             viewModel.privacyStatus = model.privacyStatus
             viewModel.refresh()
             model.privacyStatus = viewModel.privacyStatus
+            permissions = SystemPermissionsService().currentStatus()
+        }
+        .onReceive(permissionTimer) { _ in
+            permissions = SystemPermissionsService().currentStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissions = SystemPermissionsService().currentStatus()
         }
         .onChange(of: viewModel.privacyStatus) { _, newValue in
             model.privacyStatus = newValue
@@ -74,6 +85,58 @@ public struct SettingsView: View {
             }
             PrivacyPillView(status: viewModel.privacyStatus)
                 .accessibilityLabel("Privacy status: \(viewModel.privacyStatus.pillText)")
+        }
+    }
+
+    private var permissionsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Permissions")
+            ForEach(PermissionKind.allCases) { kind in
+                let state = permissions.state(for: kind)
+                HStack(spacing: 10) {
+                    Image(systemName: state == .granted ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
+                        .accessibilityHidden(true)
+                    Text(kind.title)
+                        .font(EditorialPaper.label)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Spacer(minLength: 8)
+                    Text(permissionLabel(kind: kind, state: state))
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
+                    PaperButton("Open Settings", role: .secondary) {
+                        NSWorkspace.shared.open(kind.settingsDeepLink)
+                    }
+                    .accessibilityLabel("Open \(kind.title) settings")
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
+            }
+            Text("Toggle switches on in System Settings, then restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                AppRelauncher.restartIfAppBundle()
+            }
+            .accessibilityLabel("Restart Open Wispr to apply permissions")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .paperCard()
+    }
+
+    private func permissionLabel(kind: PermissionKind, state: PermissionState) -> String {
+        if kind == .systemAudio {
+            return state == .granted ? "Verified" : "Verify in Setup"
+        }
+        switch state {
+        case .granted: return "Granted"
+        case .denied: return "Not granted"
+        case .notDetermined: return "Not requested"
+        case .restricted: return "Restricted"
+        case .unknown: return "Unknown"
         }
     }
 
