@@ -81,13 +81,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.$flowBarState
             .receive(on: RunLoop.main)
             .sink { [weak self] state in
-                self?.flowBar.render(state)
+                self?.renderFlowBar(state)
+            }
+            .store(in: &cancellables)
+        model.$isRecordingMeeting
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.renderFlowBar(self.model.flowBarState)
             }
             .store(in: &cancellables)
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle
         }
-        flowBar.render(model.flowBarState)
+        renderFlowBar(model.flowBarState)
 
         logger.log(.appLaunched, detail: "schema v\(openedDatabase?.appliedSchemaVersion ?? 0)")
 
@@ -262,6 +269,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 transcriber: meetingTranscriber
             )
         }
+        meetingCapture?.setDraftTranscriber(meetingTranscriber)
     }
 
     private static func mapPTTKey(_ key: OnboardingPTTKey) -> PTTKey {
@@ -511,6 +519,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             diarizer: diarizerInstance,
             transcriber: meetingTranscriber
         )
+        controller.setDraftTranscriber(meetingTranscriber)
     }
 
     // MARK: - STEP-06 diarization, rename & voiceprints
@@ -663,6 +672,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             secondaryKey: secondary,
             pasteRestoreDelayMs: delay
         )
+    }
+
+    private func renderFlowBar(_ state: FlowBarState) {
+        let hideDuringMeeting = UserDefaults.standard.bool(forKey: AppPreferenceKeys.hideFlowBarDuringScreenShare)
+        let effective = FlowBarVisibilityPolicy.effectiveState(
+            state,
+            isMeetingRecording: model?.isRecordingMeeting ?? false,
+            hideDuringScreenShare: hideDuringMeeting
+        )
+        flowBar?.render(effective)
     }
 
     private func applyPreferences() {
@@ -934,6 +953,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             if model.meetingAlert?.contains("System audio is silent") == true {
                 model.meetingAlert = nil
             }
+        case .draftTurnsTranscribed:
+            // Live draft transcript text arrived: refresh the open meeting view.
+            model.bumpDataRevision()
         case .interruptedForSleep:
             model.isRecordingMeeting = false
             model.recordingStartedAt = nil

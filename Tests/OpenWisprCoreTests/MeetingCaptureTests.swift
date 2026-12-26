@@ -344,9 +344,13 @@ final class MeetingCaptureTests: XCTestCase {
         controller.beginPrivateDictation(atMs: 5000)
         XCTAssertTrue(controller.isMicMutedForPrivateDictation)
         XCTAssertTrue(recorder.contains(.privateDictationBegan(atMs: 5000)))
-        controller.appendYou([0.9, 0.9, 0.9], atMs: 6000) // private words -> must be dropped
+        controller.appendYou([0.9, 0.9, 0.9], atMs: 6000) // private words -> replaced by silence
         controller.appendRemote([0.3], atMs: 7000) // remote keeps recording
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2, "Private audio must not enter the meeting You channel")
+        let youAfterMute = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(youAfterMute.count, 5, "Muted frames become silence so the CAF timeline stays aligned")
+        XCTAssertEqual(youAfterMute[0], 0.5, accuracy: 0.001)
+        XCTAssertEqual(youAfterMute[1], 0.5, accuracy: 0.001)
+        XCTAssertTrue(youAfterMute.suffix(3).allSatisfy { abs($0) < 0.001 }, "Private audio must not enter the meeting You channel")
         controller.endPrivateDictation(atMs: 9000)
         XCTAssertFalse(controller.isMicMutedForPrivateDictation)
         XCTAssertTrue(recorder.events.contains { if case .privateDictationEnded(4000, true) = $0 { return true }; return false })
@@ -367,12 +371,16 @@ final class MeetingCaptureTests: XCTestCase {
         controller.endPrivateDictation(atMs: 10_300)
         XCTAssertFalse(controller.isMicMutedForPrivateDictation)
         XCTAssertEqual(try db.turns(meetingID: meeting.id).filter { $0.channelValue == .pause }.count, 1)
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2)
+        let youAfterShortTap = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(youAfterShortTap.count, 6)
+        XCTAssertEqual(youAfterShortTap.last ?? 1, 0, accuracy: 0.001)
         XCTAssertTrue(recorder.events.contains { if case .privateDictationEnded(300, false) = $0 { return true }; return false })
 
         // Mic resumes feeding the You channel afterwards.
         controller.appendYou([0.6], atMs: 11_000)
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 3)
+        let youAfterResume = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(youAfterResume.count, 7)
+        XCTAssertEqual(youAfterResume.last ?? 0, 0.6, accuracy: 0.01)
 
         // 2.4 s pause rounds to 2 s in the marker text.
         controller.beginPrivateDictation(atMs: 12_000)
@@ -663,6 +671,56 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(coalescer.shouldHandle(atMs: 1750))
         XCTAssertFalse(coalescer.shouldHandle(atMs: 2000))
         XCTAssertTrue(coalescer.shouldHandle(atMs: 2500))
+    }
+
+    // MARK: - Live draft transcription
+
+    private struct LiveDraftTranscriber: DictationTranscribing {
+        func transcribe(samples: [Float]) async throws -> String {
+            "live \(samples.count)"
+        }
+    }
+
+    func testLiveDraftTurnsAreTranscribedEveryFiveSeconds() async throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+        controller.setDraftTranscriber(LiveDraftTranscriber())
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Live call", atMs: 0)
+
+        controller.appendYou([0.5, 0.4], atMs: 1000)
+        controller.appendRemote([0.2, 0.2], atMs: 1000)
+        // 6.5 s: flushes the first 5 s window and schedules live transcription.
+        controller.appendRemote([0.1], atMs: 6500)
+
+        // Poll for the async draft transcription to update the draft turns.
+        var turns: [Turn] = []
+        for _ in 0..<200 {
+            turns = try db.turns(meetingID: meeting.id)
+            if turns.count == 2, turns.allSatisfy({ !$0.text.isEmpty }) { break }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(turns.count, 2)
+        let youTurn = try XCTUnwrap(turns.first { $0.channelValue == .you })
+        let remoteTurn = try XCTUnwrap(turns.first { $0.channelValue == .remote })
+        XCTAssertEqual(youTurn.text, "live 2", "You draft turn is transcribed from its 5 s audio window")
+        XCTAssertEqual(remoteTurn.text, "live 3", "Remote draft turn is transcribed from its 5 s audio window")
+
+        // Transcript text is immediately searchable while the meeting is still recording.
+        XCTAssertEqual(try db.searchMeetings(query: "live").map(\.meeting.id), [meeting.id])
+
+        // The transcription event was published so the UI can refresh live.
+        var sawEvent = false
+        for _ in 0..<50 {
+            if recorder.events.contains(where: { if case .draftTurnsTranscribed(meeting.id, 2) = $0 { return true }; return false }) {
+                sawEvent = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(sawEvent)
     }
 
     // MARK: - Resampling helper

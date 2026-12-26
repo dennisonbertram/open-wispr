@@ -31,6 +31,32 @@ public enum FlowBarState: Equatable, Sendable {
     }
 }
 
+/// Hides the idle Flow Bar while a meeting is recording when the user enabled
+/// `"Hide Flow Bar during screen sharing"` (REQ-016). Active dictation states and
+/// toasts stay visible so the user still sees feedback.
+public enum FlowBarVisibilityPolicy {
+    public static func effectiveState(
+        _ state: FlowBarState,
+        isMeetingRecording: Bool,
+        hideDuringScreenShare: Bool
+    ) -> FlowBarState {
+        guard hideDuringScreenShare, isMeetingRecording else { return state }
+        if case .idle = state { return .hidden }
+        return state
+    }
+
+    public static func shouldHide(
+        _ state: FlowBarState,
+        isMeetingRecording: Bool,
+        hideDuringScreenShare: Bool
+    ) -> Bool {
+        if case .hidden = effectiveState(state, isMeetingRecording: isMeetingRecording, hideDuringScreenShare: hideDuringScreenShare) {
+            return true
+        }
+        return false
+    }
+}
+
 /// Deterministic Flow Bar sizing/positioning so layout can be unit-tested
 /// without an `NSWindow`.
 public enum FlowBarMetrics {

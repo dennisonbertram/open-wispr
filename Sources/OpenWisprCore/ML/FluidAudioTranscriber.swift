@@ -11,15 +11,24 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
         init(_ manager: AsrManager) { self.manager = manager }
     }
 
+    public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
+
     private let modelsRoot: URL
+    private let idleTimeoutMs: Int64
     private var managerBox: ManagerBox?
     private var loadInFlight: Task<ManagerBox, Error>?
+    private var lastUsedMs: Int64 = 0
+    private var idleUnloadTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .ml)
 
     public static let modelFolderName = "parakeet-tdt-0.6b-v3-coreml"
 
-    public init(modelsRoot: URL = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)) {
+    public init(
+        modelsRoot: URL = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true),
+        idleTimeoutMs: Int64 = FluidAudioParakeetTranscriber.defaultIdleTimeoutMs
+    ) {
         self.modelsRoot = modelsRoot
+        self.idleTimeoutMs = idleTimeoutMs
     }
 
     public static func modelDirectory(modelsRoot: URL) -> URL {
@@ -50,7 +59,27 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
         guard !samples.isEmpty else { throw DictationEngineError.emptyAudio }
         let box = try await ensureLoaded()
         let result = try await box.manager.transcribe(samples, source: .microphone)
+        touch()
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func touch() {
+        lastUsedMs = EpochClock.nowMs()
+        idleUnloadTask?.cancel()
+        let timeout = idleTimeoutMs
+        idleUnloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, timeout)) * 1_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.unloadIfIdle()
+        }
+    }
+
+    /// Unloads the CoreML models after 15 minutes without use (`< 150 MB` idle RSS).
+    public func unloadIfIdle() {
+        guard managerBox != nil else { return }
+        if EpochClock.nowMs() - lastUsedMs < idleTimeoutMs { return }
+        unload()
+        logger.log(.inference, detail: "parakeet unloaded after idle")
     }
 
     /// Unloads the CoreML models to reclaim ANE/CPU memory.

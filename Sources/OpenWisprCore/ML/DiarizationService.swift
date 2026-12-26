@@ -46,12 +46,21 @@ public actor FluidAudioDiarizer: DiarizationProviding {
     }
 
     public static let modelFolderName = "speaker-diarization-coreml"
+    public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
+
     private let modelsRoot: URL
+    private let idleTimeoutMs: Int64
     private var managerBox: ManagerBox?
+    private var lastUsedMs: Int64 = 0
+    private var idleUnloadTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .ml)
 
-    public init(modelsRoot: URL = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)) {
+    public init(
+        modelsRoot: URL = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true),
+        idleTimeoutMs: Int64 = FluidAudioDiarizer.defaultIdleTimeoutMs
+    ) {
         self.modelsRoot = modelsRoot
+        self.idleTimeoutMs = idleTimeoutMs
     }
 
     public static func modelDirectory(modelsRoot: URL) -> URL {
@@ -75,6 +84,7 @@ public actor FluidAudioDiarizer: DiarizationProviding {
         let box = try await ensureLoaded()
         do {
             let result = try box.manager.performCompleteDiarization(audioSamples, sampleRate: 16_000)
+            touch()
             return result.segments.map { segment in
                 DiarizedSegment(
                     clusterID: segment.speakerId,
@@ -86,6 +96,25 @@ public actor FluidAudioDiarizer: DiarizationProviding {
         } catch {
             throw DiarizationError.failed(String(describing: error))
         }
+    }
+
+    private func touch() {
+        lastUsedMs = EpochClock.nowMs()
+        idleUnloadTask?.cancel()
+        let timeout = idleTimeoutMs
+        idleUnloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, timeout)) * 1_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.unloadIfIdle()
+        }
+    }
+
+    /// Unloads the CoreML diarization models after 15 minutes without use.
+    public func unloadIfIdle() {
+        guard managerBox != nil else { return }
+        if EpochClock.nowMs() - lastUsedMs < idleTimeoutMs { return }
+        unload()
+        logger.log(.inference, detail: "diarizer unloaded after idle")
     }
 
     public func unload() {

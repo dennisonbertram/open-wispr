@@ -74,6 +74,13 @@ public final class MeetingMicCapture: @unchecked Sendable {
             }
         }
 
+        // Enable system voice processing (echo cancellation) where supported; if the
+        // device rejects it, continue with plain capture.
+        do {
+            try inputNode.setVoiceProcessingEnabled(true)
+        } catch {
+            logger.log(.audioEngine, detail: "voice processing unavailable")
+        }
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             return false

@@ -221,6 +221,31 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(components.contains("EditorialPaper.borderControl"))
     }
 
+    func testRemainingImportantFixesAreWired() throws {
+        let root = repoRoot()
+        let audioEngine = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Audio/MeetingAudioEngine.swift"), encoding: .utf8)
+        XCTAssertTrue(audioEngine.contains("setVoiceProcessingEnabled(true)"), "Echo cancellation should be enabled for meeting mic")
+        let dictationCapture = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/ML/DictationAudioCapture.swift"), encoding: .utf8)
+        XCTAssertTrue(dictationCapture.contains("setVoiceProcessingEnabled(true)"))
+        let parakeet = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/ML/FluidAudioTranscriber.swift"), encoding: .utf8)
+        XCTAssertTrue(parakeet.contains("unloadIfIdle()"))
+        XCTAssertTrue(parakeet.contains("defaultIdleTimeoutMs"))
+        let diarizer = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/ML/DiarizationService.swift"), encoding: .utf8)
+        XCTAssertTrue(diarizer.contains("unloadIfIdle()"))
+        let appDelegate = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppDelegate.swift"), encoding: .utf8)
+        XCTAssertTrue(appDelegate.contains("FlowBarVisibilityPolicy.effectiveState"))
+        XCTAssertTrue(appDelegate.contains("setDraftTranscriber"))
+
+        // Policy behavior: idle bar hidden only while recording with the setting enabled.
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: true, hideDuringScreenShare: true), .hidden)
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: true, hideDuringScreenShare: false), .idle)
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: false, hideDuringScreenShare: true), .idle)
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.listening(levels: []), isMeetingRecording: true, hideDuringScreenShare: true), .listening(levels: []))
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.toast("saved"), isMeetingRecording: true, hideDuringScreenShare: true), .toast("saved"))
+        XCTAssertTrue(FlowBarVisibilityPolicy.shouldHide(.idle, isMeetingRecording: true, hideDuringScreenShare: true))
+        XCTAssertFalse(FlowBarVisibilityPolicy.shouldHide(.processing, isMeetingRecording: true, hideDuringScreenShare: true))
+    }
+
     // MARK: - TEST-001/HEM: clipboard & prompt-injection guards in source
 
     func testClipboardAndPromptInjectionGuardsAreWired() throws {

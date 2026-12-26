@@ -32,6 +32,7 @@ public enum MeetingCaptureState: Equatable, Sendable {
 public enum MeetingCaptureEvent: Equatable, Sendable {
     case started(meetingID: String)
     case draftTurnsFlushed(count: Int, atMs: Int64)
+    case draftTurnsTranscribed(meetingID: String, count: Int)
     case lowDiskWarning(availableBytes: Int64)
     case stoppedLowDisk(availableBytes: Int64)
     case silentZeroDetected
@@ -78,6 +79,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
         var lastDraftTurnAtMs: Int64 = 0
         var youFramesSinceFlush: Int64 = 0
         var remoteFramesSinceFlush: Int64 = 0
+        var youWindowSamples: [Float] = []
+        var remoteWindowSamples: [Float] = []
         var micMuted = false
         var privateDictationStartMs: Int64?
         var silentZeroStartMs: Int64?
@@ -94,6 +97,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     private let clock: @Sendable () -> Int64
     private let diskProvider: any DiskSpaceProviding
     private let stateLock = OSAllocatedUnfairLock(initialState: State())
+    private let draftTranscriberLock = OSAllocatedUnfairLock<(any DictationTranscribing)?>(initialState: nil)
     private let logger = PrivacyLogger(category: .meeting)
 
     public init(
@@ -111,6 +115,23 @@ public final class MeetingCaptureController: @unchecked Sendable {
 
     public func setEventHandler(_ handler: (@Sendable (MeetingCaptureEvent) -> Void)?) {
         stateLock.withLock { $0.eventHandler = handler }
+    }
+
+    /// Optional ASR engine for live 5-second draft turns. When set, each flushed
+    /// window is transcribed asynchronously and its draft turns updated in SQLite.
+    public func setDraftTranscriber(_ transcriber: (any DictationTranscribing)?) {
+        draftTranscriberLock.withLock { $0 = transcriber }
+    }
+
+    private func publish(_ event: MeetingCaptureEvent) {
+        let handler = stateLock.withLock { state -> (@Sendable (MeetingCaptureEvent) -> Void)? in
+            guard let handler = state.eventHandler else {
+                state.events.append(event)
+                return nil
+            }
+            return handler
+        }
+        handler?(event)
     }
 
     /// Drains queued events and invokes the handler outside the lock.
@@ -281,9 +302,16 @@ public final class MeetingCaptureController: @unchecked Sendable {
         let now = atMs ?? clock()
         stateLock.withLock { state in
             guard case .recording = state.state, let store = state.store else { return }
-            if !state.micMuted {
+            if state.micMuted {
+                // Keep the CAF timeline aligned with wall-clock turns by writing silence
+                // instead of dropping the frames (no private audio is ever stored).
+                let silence = [Float](repeating: 0, count: samples.count)
+                try? store.append(silence, channel: .you, atMs: now)
+                state.youWindowSamples.append(contentsOf: silence)
+            } else {
                 try? store.append(samples, channel: .you, atMs: now)
                 state.youFramesSinceFlush += Int64(samples.count)
+                state.youWindowSamples.append(contentsOf: samples)
             }
             tickLocked(state: &state, atMs: now)
         }
@@ -299,6 +327,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             guard case .recording = state.state, let store = state.store else { return }
             try? store.append(samples, channel: .remote, atMs: now)
             state.remoteFramesSinceFlush += Int64(samples.count)
+            state.remoteWindowSamples.append(contentsOf: samples)
 
             let bitExactZero = samples.allSatisfy { $0 == 0 }
             if state.targetRunningOutput && bitExactZero {
@@ -388,6 +417,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
         var inserted = 0
         let relativeStart = max(0, windowStart - meeting.startedAt)
         let relativeEnd = max(relativeStart + 1, now - meeting.startedAt)
+        var insertedYouTurn: Turn?
+        var insertedRemoteTurn: Turn?
         if state.youFramesSinceFlush > 0, !state.micMuted {
             let turn = Turn(
                 meetingID: meeting.id,
@@ -397,7 +428,10 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 endMs: relativeEnd,
                 text: ""
             )
-            if (try? database.insertTurn(turn)) != nil { inserted += 1 }
+            if (try? database.insertTurn(turn)) != nil {
+                inserted += 1
+                insertedYouTurn = turn
+            }
         }
         if state.remoteFramesSinceFlush > 0 {
             let turn = Turn(
@@ -408,14 +442,52 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 endMs: relativeEnd,
                 text: ""
             )
-            if (try? database.insertTurn(turn)) != nil { inserted += 1 }
+            if (try? database.insertTurn(turn)) != nil {
+                inserted += 1
+                insertedRemoteTurn = turn
+            }
         }
         state.lastDraftTurnAtMs = now
         state.lastFlushAtMs = now
         state.youFramesSinceFlush = 0
         state.remoteFramesSinceFlush = 0
+        let youWindow = state.youWindowSamples
+        let remoteWindow = state.remoteWindowSamples
+        state.youWindowSamples.removeAll(keepingCapacity: true)
+        state.remoteWindowSamples.removeAll(keepingCapacity: true)
         if inserted > 0 {
             state.events.append(.draftTurnsFlushed(count: inserted, atMs: now))
+        }
+        let transcriber = draftTranscriberLock.withLock { $0 }
+        if let transcriber, insertedYouTurn != nil || insertedRemoteTurn != nil {
+            let meetingID = meeting.id
+            let db = database
+            let youTurn = insertedYouTurn
+            let remoteTurn = insertedRemoteTurn
+            Task.detached(priority: .utility) { [weak self] in
+                var updated = 0
+                if let youTurn, !youWindow.isEmpty,
+                   let text = try? await transcriber.transcribe(samples: youWindow) {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        var updatedTurn = youTurn
+                        updatedTurn.text = trimmed
+                        if (try? db.updateTurn(updatedTurn)) != nil { updated += 1 }
+                    }
+                }
+                if let remoteTurn, !remoteWindow.isEmpty,
+                   let text = try? await transcriber.transcribe(samples: remoteWindow) {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        var updatedTurn = remoteTurn
+                        updatedTurn.text = trimmed
+                        if (try? db.updateTurn(updatedTurn)) != nil { updated += 1 }
+                    }
+                }
+                if updated > 0 {
+                    self?.publish(.draftTurnsTranscribed(meetingID: meetingID, count: updated))
+                }
+            }
         }
     }
 
