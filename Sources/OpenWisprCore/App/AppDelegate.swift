@@ -12,6 +12,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var flowBar: FlowBarController!
     private var menuBar: MenuBarController!
     private var mainWindow: MainWindowController!
+    private var hotkeyCoordinator: HotkeyCoordinator!
     private var cancellables = Set<AnyCancellable>()
 
     // STEP-02: onboarding & launch preflight
@@ -58,11 +59,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         logger.log(.appLaunched, detail: "schema v\(openedDatabase?.appliedSchemaVersion ?? 0)")
 
+        // STEP-03: global fn / dual-key hotkey watchdog + clipboard-safe insertion.
+        hotkeyCoordinator = HotkeyCoordinator(model: model)
+
         // Launch preflight (REQ-018) & first-run onboarding (REQ-001).
         refreshLaunchPreflight()
         mainWindow.show()
         if !OnboardingStateStore().isComplete {
             showOnboarding()
+        } else {
+            hotkeyCoordinator.start()
         }
     }
 
@@ -76,6 +82,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        hotkeyCoordinator?.stop()
         menuBar?.invalidate()
         try? database?.close()
     }
@@ -137,12 +144,44 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func onboardingFinished() {
+        if let onboarding = onboardingModel {
+            // Apply the onboarding keyboard choice to the live hotkey configuration.
+            let primary = Self.mapPTTKey(onboarding.primaryPTTKey)
+            let secondary = Self.mapPTTKey(onboarding.externalKeyboardFallback)
+            hotkeyCoordinator.updateConfiguration(
+                HotkeyConfiguration(
+                    activationMode: .hold,
+                    primaryKey: primary,
+                    secondaryKey: secondary,
+                    pasteRestoreDelayMs: HotkeyConfiguration.defaultRestoreDelayMs
+                )
+            )
+            if onboarding.rawASRRecommended {
+                UserDefaults.standard.set(true, forKey: "com.openwispr.rawASROnly")
+            }
+        }
         onboardingWindow?.close()
         onboardingWindow = nil
         onboardingModel = nil
         model.onboardingPresented = false
         refreshLaunchPreflight()
+        hotkeyCoordinator.start()
         mainWindow.show()
+    }
+
+    private static func mapPTTKey(_ key: OnboardingPTTKey) -> PTTKey {
+        switch key {
+        case .fn: return .fn
+        case .rightCommand: return .rightCommand
+        case .rightOption: return .rightOption
+        case .f13: return .f13
+        case .f14: return .f14
+        case .f15: return .f15
+        case .f16: return .f16
+        case .f17: return .f17
+        case .f18: return .f18
+        case .f19: return .f19
+        }
     }
 
     // MARK: - Menu actions
@@ -194,7 +233,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             self?.menuBar?.closePopover()
         }
         actions.copyLastDictation = { [weak self] in
-            self?.copyLastDictationToPasteboard()
+            self?.hotkeyCoordinator?.copyLastDictation()
         }
         actions.deleteMeeting = { [weak self] id in
             self?.model?.deleteMeeting(id: id)
@@ -242,14 +281,5 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     private func showFlowBarToast(_ message: String) {
         model.flowBarState = .toast(message)
-    }
-
-    private func copyLastDictationToPasteboard() {
-        guard let text = model?.lastDictation else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        logger.log(.insertionOutcome, detail: "copyLastDictation")
-        showFlowBarToast("Copied last dictation")
     }
 }
