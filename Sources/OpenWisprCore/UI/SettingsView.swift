@@ -92,24 +92,23 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Permissions")
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: model.hotkeyListenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
+                Image(systemName: listenerIcon)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(model.hotkeyListenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                    .foregroundStyle(listenerStatusColor)
                     .accessibilityHidden(true)
-                Text(model.hotkeyListenerActive
-                    ? "Shortcut listener: Active — hold your push-to-talk key to dictate."
-                    : "Shortcut listener: Not active — grant Input Monitoring and Accessibility, then click Restart Open Wispr.")
+                Text(listenerStatusText)
                     .font(EditorialPaper.label)
-                    .foregroundStyle(model.hotkeyListenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                    .foregroundStyle(listenerStatusColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             ForEach(PermissionKind.allCases) { kind in
                 let state = permissions.state(for: kind)
+                let isLimited = state == .limited
                 HStack(spacing: 10) {
-                    Image(systemName: state == .granted ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: state == .granted ? "checkmark.circle.fill" : (isLimited ? "exclamationmark.triangle.fill" : "circle"))
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
+                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : (isLimited ? EditorialPaper.accentAmber : EditorialPaper.textMuted))
                         .accessibilityHidden(true)
                     Text(kind.title)
                         .font(EditorialPaper.label)
@@ -117,16 +116,24 @@ public struct SettingsView: View {
                     Spacer(minLength: 8)
                     Text(permissionLabel(kind: kind, state: state))
                         .font(EditorialPaper.caption)
-                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
-                    PaperButton("Open Settings", role: .secondary) {
+                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : (isLimited ? EditorialPaper.accentAmber : EditorialPaper.textSecondary))
+                    PaperButton(isLimited ? "Allow All Apps…" : "Open Settings", role: isLimited ? .primary : .secondary) {
                         NSWorkspace.shared.open(kind.settingsDeepLink)
                     }
-                    .accessibilityLabel("Open \(kind.title) settings")
+                    .accessibilityLabel(isLimited ? "Allow all apps for \(kind.title)" : "Open \(kind.title) settings")
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
+                if isLimited {
+                    Text(ControlPermission.guidance)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 24)
+                        .accessibilityLabel("How to allow all apps: \(ControlPermission.guidance)")
+                }
             }
-            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. Builds are signed with a stable identity so grants persist across rebuilds.")
+            Text(systemSettingsHint)
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -146,12 +153,42 @@ public struct SettingsView: View {
         .paperCard()
     }
 
+    private var accessibilityLimited: Bool { permissions.accessibility == .limited }
+
+    private var listenerStatusText: String {
+        if model.hotkeyListenerActive {
+            if accessibilityLimited {
+                return "Shortcut listener: Armed — but dictation insertion is limited to your chosen apps. Change Open Wispr to “Control your entire Mac and all apps” in System & App Protection Override to paste anywhere."
+            }
+            return "Shortcut listener: Active — hold your push-to-talk key to dictate."
+        }
+        return "Shortcut listener: Not active — grant Input Monitoring and \(ControlPermission.settingsName), then click Restart Open Wispr."
+    }
+
+    private var listenerIcon: String {
+        if model.hotkeyListenerActive && !accessibilityLimited { return "checkmark.circle.fill" }
+        return "exclamationmark.circle"
+    }
+
+    private var listenerStatusColor: Color {
+        if model.hotkeyListenerActive && !accessibilityLimited { return EditorialPaper.brandTeal }
+        return EditorialPaper.accentAmber
+    }
+
+    private var systemSettingsHint: String {
+        if ControlPermission.usesProtectionOverride {
+            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). Open Wispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” by removing it with “−” and re-adding it with “+” (choosing all apps) — or add each app you dictate into. Click Restart Open Wispr: macOS applies Input Monitoring and System & App Protection Override changes only to a newly launched process."
+        }
+        return "If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. Builds are signed with a stable identity so grants persist across rebuilds."
+    }
+
     private func permissionLabel(kind: PermissionKind, state: PermissionState) -> String {
         if kind == .systemAudio {
             return state == .granted ? "Verified" : "Verify in Setup"
         }
         switch state {
         case .granted: return "Granted"
+        case .limited: return "Limited"
         case .denied: return "Not granted"
         case .notDetermined: return "Not requested"
         case .restricted: return "Restricted"

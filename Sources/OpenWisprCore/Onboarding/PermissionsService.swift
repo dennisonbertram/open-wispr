@@ -19,7 +19,7 @@ public enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .microphone: return "Microphone"
         case .inputMonitoring: return "Input Monitoring"
-        case .accessibility: return "Accessibility"
+        case .accessibility: return ControlPermission.settingsName
         case .systemAudio: return "System Audio Recording"
         case .calendar: return "Calendar"
         }
@@ -62,6 +62,10 @@ public enum PermissionState: String, Equatable, Sendable {
     case denied
     case restricted
     case granted
+    /// Accessibility is on, but macOS 27.3+ only allows the app to control the
+    /// apps in its allowlist (Choose Apps under System & App Protection
+    /// Override). Global synthetic key/paste events are blocked.
+    case limited
 
     public var isGranted: Bool { self == .granted }
 }
@@ -161,7 +165,12 @@ public struct SystemPermissionsService: PermissionsProviding {
         }
 
         let inputMonitoring: PermissionState = CGPreflightListenEventAccess() ? .granted : .denied
-        let accessibility: PermissionState = AXIsProcessTrusted() ? .granted : .denied
+        let accessibility: PermissionState
+        switch ControlPermission.status {
+        case .granted: accessibility = .granted
+        case .chosenAppsOnly: accessibility = .limited
+        case .notGranted: accessibility = .denied
+        }
 
         let calendar: PermissionState
         switch EKEventStore.authorizationStatus(for: .event) {
@@ -197,8 +206,22 @@ public struct SystemPermissionsService: PermissionsProviding {
     }
 
     public func requestAccessibility(prompt: Bool) -> Bool {
+        // macOS 27.3+: Accessibility lives under System & App Protection Override.
+        // The legacy AX prompt doesn't surface the right pane reliably and can
+        // produce a false “trusted” result under Choose Apps, so never prompt
+        // blindly — either report full (all-apps) access or open the pane.
+        if ControlPermission.usesProtectionOverride {
+            switch ControlPermission.status {
+            case .granted:
+                return true
+            case .chosenAppsOnly, .notGranted:
+                openSystemSettings(for: .accessibility)
+                return false
+            }
+        }
         let options = ["AXTrustedCheckOptionPrompt": prompt] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        let trusted = AXIsProcessTrustedWithOptions(options)
+        return trusted && ControlPermission.status == .granted
     }
 
     public func requestCalendar() async -> Bool {

@@ -106,7 +106,8 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         container = nil
     }
 
-    /// Strips `/no_think` and any accidental Qwen3 `<think>` blocks.
+    /// Strips `/no_think`, accidental Qwen3 `<think>` blocks, and any echoed
+    /// prompt-wrapper tags (`<dictionary>` / `<dictation>`).
     public static func sanitizeResponse(_ response: String) -> String {
         var text = response
         while let start = text.range(of: "<think>"),
@@ -117,7 +118,31 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
             text = String(text[end.upperBound...])
         }
         text = text.replacingOccurrences(of: "/no_think", with: "")
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return stripPromptWrapperTags(text)
+    }
+
+    /// Prompt-wrapper tags that must never reach the insertion point. Qwen
+    /// sometimes parrots the `<dictionary>` / `<dictation>` delimiters back as
+    /// its answer; any such block (or stray tag token) is ejected here.
+    private static let promptWrapperPatterns: [String] = [
+        // Complete wrapper block, including its echoed contents.
+        "(?is)<\\s*(?:dictionary|dictation)\\b[^>]*>.*?</\\s*(?:dictionary|dictation)\\s*>",
+        // Unclosed opening wrapper tag: drop it and everything after it.
+        "(?is)<\\s*(?:dictionary|dictation)\\b[^>]*>.*$",
+        // Stray opening/closing wrapper tag tokens.
+        "(?is)<\\s*/?\\s*(?:dictionary|dictation)\\b[^>]*>"
+    ]
+
+    /// Removes prompt-wrapper XML tag blocks and stray tag tokens from cleaned
+    /// output, returning the remaining text trimmed of surrounding whitespace.
+    public static func stripPromptWrapperTags(_ text: String) -> String {
+        var result = text
+        for pattern in promptWrapperPatterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Loading & residency

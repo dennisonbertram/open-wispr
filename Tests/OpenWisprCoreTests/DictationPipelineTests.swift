@@ -201,6 +201,61 @@ final class DictationPipelineTests: XCTestCase {
         XCTAssertEqual(PromptInjectionGuardrail.maxTokenRatio, 1.5)
     }
 
+    func testEmptyRawTranscriptBypassesCleaner() async throws {
+        let entries = [wisprFlow, coreAudio]
+        for emptyRaw in ["", "   \n\t  "] {
+            let cleaner = FakeCleaner(response: "<dictionary>\n\n</dictionary>")
+            let pipeline = DictationPipeline(
+                transcriber: FixedTranscriber(text: emptyRaw),
+                cleaner: cleaner,
+                dictionaryProvider: { entries }
+            )
+
+            let result = try await pipeline.process(samples: [0], rawOnly: false)
+
+            XCTAssertEqual(result.rawText, emptyRaw)
+            XCTAssertEqual(result.cleanedText, "")
+            XCTAssertFalse(result.usedLLM)
+            XCTAssertFalse(result.guardrailFallback)
+            XCTAssertNil(result.guardrailReason)
+            XCTAssertFalse(result.dictionaryApplied)
+            let calls = await cleaner.callCount
+            XCTAssertEqual(calls, 0, "Empty transcript must never invoke Qwen")
+        }
+    }
+
+    func testTagOnlyCleanerOutputFallsBackToDictionaryCorrectedRaw() async throws {
+        let entries = [coreAudio]
+        let cleaner = FakeCleaner(response: "<dictionary>\n</dictionary>")
+        let pipeline = DictationPipeline(
+            transcriber: FixedTranscriber(text: "ship core audio tomorrow"),
+            cleaner: cleaner,
+            dictionaryProvider: { entries }
+        )
+
+        let result = try await pipeline.process(samples: [0], rawOnly: false)
+
+        XCTAssertEqual(result.cleanedText, "ship CoreAudio tomorrow")
+        XCTAssertFalse(result.usedLLM)
+        XCTAssertTrue(result.guardrailFallback)
+        XCTAssertEqual(result.guardrailReason, .emptyOutput)
+        XCTAssertTrue(result.dictionaryApplied)
+        let calls = await cleaner.callCount
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testSanitizeResponseStripsPromptWrapperBlocksAndStrayTags() {
+        XCTAssertEqual(
+            MLXQwenCleaner.sanitizeResponse("<dictionary>\ncore audio -> CoreAudio\n</dictionary>\nShip it."),
+            "Ship it."
+        )
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictionary>\n\n</dictionary>"), "")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictation>\nShip it.\n</dictation>"), "")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship it. <dictionary>hint</dictionary>"), "Ship it.")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship </dictation> it."), "Ship  it.")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictionary>unclosed hint"), "")
+    }
+
     func testEmptyLLMOutputAndCleanerErrorFallBackToRaw() async throws {
         let raw = "ship core audio tomorrow"
         let emptyCleaner = FakeCleaner(response: "   ")

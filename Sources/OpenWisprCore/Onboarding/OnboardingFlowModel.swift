@@ -146,6 +146,9 @@ public final class OnboardingFlowModel: ObservableObject {
 
     public var coreGrantedCount: Int { tcc.coreGrantedCount }
     public var coreStepLabel: String { "\(coreGrantedCount) / 3 steps checked" }
+    /// Accessibility is on, but macOS 27.3+ only allows controlling the apps in
+    /// the allowlist (Choose Apps). Never counts as a granted core permission.
+    public var accessibilityLimited: Bool { tcc.accessibility == .limited }
     public var systemAudioVerified: Bool {
         if case .verified = systemAudioVerification { return true }
         return false

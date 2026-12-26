@@ -83,11 +83,11 @@ public struct OnboardingView: View {
             calendarCard
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process.")
+                    Text(systemSettingsHint)
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list.")
+                    Text(systemSettingsAddHint)
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -109,45 +109,97 @@ public struct OnboardingView: View {
         }
     }
 
+    private var systemSettingsHint: String {
+        if ControlPermission.usesProtectionOverride {
+            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). Open Wispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” — macOS applies Input Monitoring and System & App Protection Override changes only to a newly launched process."
+        }
+        return "If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process."
+    }
+
+    private var systemSettingsAddHint: String {
+        if ControlPermission.usesProtectionOverride {
+            return "To change the setting, remove Open Wispr from the System & App Protection Override list with the “−” button, then re-add it with “+” and choose “Control your entire Mac and all apps” (or add each app you dictate into). If Open Wispr isn't listed, click Show App in Finder and drag the app into the list."
+        }
+        return "If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list."
+    }
+
     private func permissionCard(kind: PermissionKind, state: PermissionState, isCore: Bool) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: state.isGranted ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(state.isGranted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(kind.title)
-                    .font(EditorialPaper.bodyEmphasis)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text(subtitle(for: kind))
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            Text(stateLabel(state))
-                .font(EditorialPaper.caption)
-                .foregroundStyle(state.isGranted ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)
-            if state.isGranted {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(EditorialPaper.brandTeal)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: stateIcon(state))
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(stateIconColor(state))
                     .accessibilityHidden(true)
-            } else {
-                if state == .denied {
-                    PaperButton("Open Settings", role: .secondary) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kind.title)
+                        .font(EditorialPaper.bodyEmphasis)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Text(subtitle(for: kind))
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                Text(stateLabel(state))
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(stateLabelColor(state))
+                if state.isGranted {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(EditorialPaper.brandTeal)
+                        .accessibilityHidden(true)
+                } else if state == .limited {
+                    PaperButton("Allow All Apps…", role: .primary) {
                         model.openSystemSettings(for: kind)
                     }
+                    .accessibilityLabel("Allow all apps for \(kind.title)")
+                } else {
+                    if state == .denied {
+                        PaperButton("Open Settings", role: .secondary) {
+                            model.openSystemSettings(for: kind)
+                        }
+                    }
+                    PaperButton(grantTitle(for: kind), role: .primary) {
+                        Task { await model.requestPermission(kind) }
+                    }
+                    .accessibilityLabel("Grant \(kind.title)")
                 }
-                PaperButton(grantTitle(for: kind), role: .primary) {
-                    Task { await model.requestPermission(kind) }
-                }
-                .accessibilityLabel("Grant \(kind.title)")
+            }
+            if state == .limited {
+                Text(ControlPermission.guidance)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.accentAmber)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("How to allow all apps: \(ControlPermission.guidance)")
             }
         }
         .padding(14)
         .paperCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(kind.title): \(stateLabel(state))")
+    }
+
+    private func stateIcon(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: return "checkmark.circle.fill"
+        case .limited: return "exclamationmark.triangle.fill"
+        default: return "circle"
+        }
+    }
+
+    private func stateIconColor(_ state: PermissionState) -> Color {
+        switch state {
+        case .granted: return EditorialPaper.brandTeal
+        case .limited: return EditorialPaper.accentAmber
+        default: return EditorialPaper.textMuted
+        }
+    }
+
+    private func stateLabelColor(_ state: PermissionState) -> Color {
+        switch state {
+        case .granted: return EditorialPaper.brandTeal
+        case .limited: return EditorialPaper.accentAmber
+        default: return EditorialPaper.accentDangerText
+        }
     }
 
     private var systemAudioCard: some View {
@@ -235,7 +287,7 @@ public struct OnboardingView: View {
         switch kind {
         case .microphone: return "Records your voice only while holding push-to-talk or during a meeting."
         case .inputMonitoring: return "Listens for the fn key and your external keyboard shortcut."
-        case .accessibility: return "Inserts text at the active cursor without touching your clipboard."
+        case .accessibility: return "\(ControlPermission.settingsName) enables pasting your dictation into other apps at the cursor."
         case .systemAudio: return "Captures meeting audio from Zoom, Google Meet, and Slack Huddles."
         case .calendar: return "Optional — suggests meeting titles and attendee names for speaker identification."
         }
@@ -244,6 +296,7 @@ public struct OnboardingView: View {
     private func stateLabel(_ state: PermissionState) -> String {
         switch state {
         case .granted: return "Granted"
+        case .limited: return "Limited"
         case .denied: return "Not granted"
         case .notDetermined: return "Not requested"
         case .restricted: return "Restricted"
@@ -255,10 +308,25 @@ public struct OnboardingView: View {
         switch kind {
         case .microphone: return "Grant Microphone"
         case .inputMonitoring: return "Grant Input Monitoring"
-        case .accessibility: return "Grant Accessibility"
+        case .accessibility: return "Grant \(ControlPermission.settingsName)"
         case .systemAudio: return "Verify System Audio"
         case .calendar: return "Grant Calendar"
         }
+    }
+
+    private var listenerStatusText: String {
+        if model.listenerActive {
+            if model.accessibilityLimited {
+                return "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate, but insertion only works in your chosen apps. Change Open Wispr to “Control your entire Mac and all apps” in System & App Protection Override to paste anywhere."
+            }
+            return "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate."
+        }
+        return "Shortcut listener not armed yet — grant Input Monitoring and \(ControlPermission.settingsName) above, then click Restart Open Wispr."
+    }
+
+    private var listenerStatusColor: Color {
+        if model.listenerActive && !model.accessibilityLimited { return EditorialPaper.brandTeal }
+        return EditorialPaper.accentAmber
     }
 
     // MARK: - Keyboard
@@ -322,17 +390,15 @@ public struct OnboardingView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: model.listenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(model.listenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                        .foregroundStyle(listenerStatusColor)
                         .accessibilityHidden(true)
-                    Text(model.listenerActive
-                        ? "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate."
-                        : "Shortcut listener not armed yet — grant Input Monitoring and Accessibility above, then click Restart Open Wispr.")
+                    Text(listenerStatusText)
                         .font(EditorialPaper.caption)
-                        .foregroundStyle(model.listenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                        .foregroundStyle(listenerStatusColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(model.listenerActive ? "Shortcut listener active" : "Shortcut listener not active yet")
+                .accessibilityLabel(listenerStatusText)
                 if model.isAltGrWarningVisible {
                     Text("On ISO keyboards, Right Option is AltGr and may type special characters. Pick Right ⌘ or F13–F19 instead if you use AltGr layouts.")
                         .font(EditorialPaper.caption)
@@ -536,13 +602,24 @@ public struct OnboardingView: View {
         }
     }
 
+    private var footerBlockedText: String {
+        if model.accessibilityLimited {
+            return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so Open Wispr can’t paste into other apps. \(ControlPermission.guidance)"
+        }
+        if model.coreGrantedCount < 3 {
+            return "Grant Microphone, Input Monitoring, and \(ControlPermission.settingsName) to continue."
+        }
+        return "Download local models to finish setup."
+    }
+
     private var footer: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 if !model.canFinish {
-                    Text(model.coreGrantedCount < 3 ? "Grant Microphone, Input Monitoring, and Accessibility to continue." : "Download local models to finish setup.")
+                    Text(footerBlockedText)
                         .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .foregroundStyle(model.accessibilityLimited ? EditorialPaper.accentAmber : EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Everything stays on this Mac.")
                         .font(EditorialPaper.caption)

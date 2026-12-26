@@ -33,7 +33,15 @@ public enum CursorInsertionDefaults {
     }
 
     /// Posts a clean `Cmd+V` via `CGEvent`.
+    @MainActor
     public static func postCommandV() {
+        // Dictating into Open Wispr itself (e.g. onboarding practice field or
+        // Settings): paste in-process so we never depend on synthetic event
+        // posting and never steal focus.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            NSApp.sendAction(Selector(("paste:")), to: nil, from: nil)
+            return
+        }
         let source = CGEventSource(stateID: .combinedSessionState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
@@ -41,6 +49,16 @@ public enum CursorInsertionDefaults {
         }
         down.flags = .maskCommand
         up.flags = .maskCommand
+        // On macOS 27.3+ an app granted only "Choose Apps" cannot post global
+        // events, but it may post directly to an allowed target process.
+        if ControlPermission.requiresScopedPosting,
+           let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+           targetPID != ProcessInfo.processInfo.processIdentifier {
+            down.postToPid(targetPID)
+            usleep(2_000)
+            up.postToPid(targetPID)
+            return
+        }
         down.post(tap: .cghidEventTap)
         usleep(2_000)
         up.post(tap: .cghidEventTap)
@@ -121,7 +139,8 @@ public final class CursorInsertionService {
         }
 
         // 2. Native AppKit allowlist: direct AX write, zero clipboard touch.
-        if AXDirectInserter.isAllowlisted(bundleID: bundleIDProvider()),
+        let frontmostBundle = bundleIDProvider()
+        if AXDirectInserter.isAllowlisted(bundleID: frontmostBundle),
            axInserter.tryDirectInsert(text: text) {
             return .directAX
         }

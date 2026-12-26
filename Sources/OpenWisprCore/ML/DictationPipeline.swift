@@ -85,6 +85,18 @@ public final class DictationPipeline: Sendable {
     /// applies deterministic Personal Dictionary rules.
     public func process(samples: [Float], rawOnly: Bool) async throws -> DictationResult {
         let raw = try await transcriber.transcribe(samples: samples)
+        // An empty/whitespace-only transcript means there is nothing to clean;
+        // never invoke Qwen (it can echo empty prompt wrappers back as text).
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return DictationResult(
+                rawText: raw,
+                cleanedText: "",
+                usedLLM: false,
+                guardrailFallback: false,
+                guardrailReason: nil,
+                dictionaryApplied: false
+            )
+        }
         let entries = await dictionaryProvider()
         let activeEntries = Array(entries.prefix(PersonalDictionaryEngine.maxActiveEntries))
         let rawCorrected = PersonalDictionaryEngine.apply(to: raw, entries: activeEntries)
@@ -102,7 +114,10 @@ public final class DictationPipeline: Sendable {
 
         let cleanedRaw: String
         do {
-            cleanedRaw = try await cleaner.clean(rawText: raw, dictionary: activeEntries)
+            let cleaned = try await cleaner.clean(rawText: raw, dictionary: activeEntries)
+            // Eject echoed `<dictionary>` / `<dictation>` wrapper blocks so tag
+            // garbage can never be inserted; empty results hit `.emptyOutput`.
+            cleanedRaw = MLXQwenCleaner.stripPromptWrapperTags(cleaned)
         } catch {
             logger.log(.inference, detail: "cleaner failed -> raw fallback")
             return DictationResult(

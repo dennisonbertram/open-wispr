@@ -153,7 +153,10 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .defaultTap,
+            // Listen-only taps receive keyboard events with Input Monitoring alone and
+            // are never able to swallow or modify user input. Active taps require an
+            // extra trust path and were not delivered when launched by LaunchServices.
+            options: .listenOnly,
             eventsOfInterest: mask,
             callback: Self.tapCallback,
             userInfo: userInfo

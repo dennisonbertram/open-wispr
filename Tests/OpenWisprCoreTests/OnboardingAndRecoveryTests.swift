@@ -413,7 +413,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         let banner = banners[0]
         XCTAssertEqual(banner.kind, .tccReset)
         XCTAssertTrue(banner.message.contains("Input Monitoring"))
-        XCTAssertTrue(banner.message.contains("Accessibility"))
+        XCTAssertTrue(banner.message.contains(ControlPermission.settingsName))
         XCTAssertFalse(banner.message.contains("Microphone"))
         XCTAssertEqual(banner.tccutilHint, "tccutil reset ListenEvent com.openwispr.app && tccutil reset Accessibility com.openwispr.app")
         XCTAssertTrue(banner.actions.contains { $0.action == .reverifyPermissions })
@@ -441,7 +441,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         let both = LaunchRecovery.banners(tcc: broken, orphanedMeetings: [meeting], now: now)
         XCTAssertEqual(both.map(\.kind), [.tccReset, .orphanedMeeting])
         XCTAssertTrue(both[0].message.contains("Microphone"))
-        XCTAssertFalse(both[0].message.contains("Accessibility"))
+        XCTAssertFalse(both[0].message.contains(ControlPermission.settingsName))
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
     }
 
@@ -521,6 +521,89 @@ final class OnboardingAndRecoveryTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
+    }
+
+    // MARK: - macOS 27.3+ System & App Protection Override
+
+    func testControlPermissionResolveMappingCoversAllCases() {
+        // Pre-27.3: AX trust alone is full access; the wildcard check is irrelevant.
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: false, axTrusted: false, trustedForAllApps: false), .notGranted)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: false, axTrusted: false, trustedForAllApps: true), .notGranted)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: false, axTrusted: true, trustedForAllApps: false), .granted)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: false, axTrusted: true, trustedForAllApps: true), .granted)
+
+        // macOS 27.3+: AX trusted but wildcard target not trusted => Choose Apps only.
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: true, axTrusted: false, trustedForAllApps: false), .notGranted)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: true, axTrusted: false, trustedForAllApps: true), .notGranted)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: true, axTrusted: true, trustedForAllApps: false), .chosenAppsOnly)
+        XCTAssertEqual(ControlPermission.resolve(usesOverride: true, axTrusted: true, trustedForAllApps: true), .granted)
+    }
+
+    func testControlPermissionSettingsNameForOverrideAndLegacy() {
+        XCTAssertEqual(ControlPermission.settingsName(usesOverride: true), "System & App Protection Override")
+        XCTAssertEqual(ControlPermission.settingsName(usesOverride: false), "Accessibility")
+        XCTAssertEqual(ControlPermission.settingsName, ControlPermission.settingsName(usesOverride: ControlPermission.usesProtectionOverride))
+        XCTAssertEqual(PermissionKind.accessibility.title, ControlPermission.settingsName)
+        XCTAssertTrue(ControlPermission.guidance.contains("System & App Protection Override"))
+        XCTAssertTrue(ControlPermission.guidance.contains("Choose Apps"))
+        XCTAssertTrue(ControlPermission.guidance.contains("Control your entire Mac and all apps"))
+    }
+
+    func testLimitedAccessibilityIsNotCountedAsGranted() {
+        XCTAssertFalse(PermissionState.limited.isGranted)
+        XCTAssertTrue(PermissionState.granted.isGranted)
+
+        let limited = TCCPreflightResult(
+            microphone: .granted,
+            inputMonitoring: .granted,
+            accessibility: .limited,
+            systemAudio: .notDetermined,
+            calendar: .notDetermined
+        )
+        XCTAssertEqual(limited.coreGrantedCount, 2, "Limited accessibility must not count toward the 3 core permissions")
+        XCTAssertFalse(limited.isHealthy)
+        XCTAssertEqual(limited.brokenPermissions, [.accessibility])
+        XCTAssertEqual(limited.state(for: .accessibility), .limited)
+    }
+
+    @MainActor
+    func testLimitedAccessibilityBlocksOnboardingCompletionAndOpensSettings() async throws {
+        let permissions = FakePermissions(
+            status: TCCPreflightResult(
+                microphone: .granted,
+                inputMonitoring: .granted,
+                accessibility: .limited,
+                systemAudio: .notDetermined,
+                calendar: .notDetermined
+            ),
+            grantOnRequest: false
+        )
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let (downloader, _) = makeDownloader(fixture: fixture, dataRoot: dataRoot, diskBytes: 16_000_000_000)
+        let model = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: permissions,
+            diskSpaceProvider: FakeDiskSpace(bytes: 16_000_000_000),
+            downloader: downloader,
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.24)),
+            stateStore: makeStateStore(),
+            dataRoot: dataRoot
+        )
+        await model.performDownload()
+        XCTAssertTrue(model.isDownloadComplete)
+        XCTAssertTrue(model.accessibilityLimited)
+        XCTAssertEqual(model.coreGrantedCount, 2)
+        XCTAssertEqual(model.coreStepLabel, "2 / 3 steps checked")
+        XCTAssertFalse(model.canFinish, "Limited accessibility must keep Finish disabled")
+        XCTAssertFalse(model.finishSetup())
+
+        // Requesting accessibility while limited must open System Settings and not report granted.
+        await model.requestPermission(.accessibility)
+        XCTAssertTrue(permissions.openedSettings.contains(.accessibility))
+        XCTAssertEqual(model.tcc.accessibility, .limited)
+        XCTAssertFalse(model.canFinish)
     }
 
     // MARK: - Onboarding flow model

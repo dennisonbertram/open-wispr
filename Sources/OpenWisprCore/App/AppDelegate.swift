@@ -453,10 +453,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             capture.cancel()
         }
         hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
-            guard let self else { return nil }
+            guard let self else {
+                return nil
+            }
             let samples = capture.stopAndDrain()
             self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
-            guard !samples.isEmpty else { return nil }
+            guard !samples.isEmpty else {
+                return nil
+            }
             let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
             let modelReady = await transcriber.isModelLoaded()
             if !rawOnly, !modelReady {
@@ -466,8 +470,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 let result = try await pipeline.process(samples: samples, rawOnly: rawOnly)
                 self.model.flowBarState = .processing
                 self.logger.log(.inference, detail: "dictation llm=\(result.usedLLM) fallback=\(result.guardrailFallback)")
+                let finalText = result.cleanedText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !finalText.isEmpty else {
+                    self.logger.log(.inference, detail: "dictation skipped: empty transcript")
+                    return nil
+                }
                 await qwen?.unloadIfIdle()
-                return result.cleanedText
+                return finalText
             } catch {
                 self.logger.log(.inference, detail: "dictation pipeline failed")
                 return nil

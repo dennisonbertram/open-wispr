@@ -47,7 +47,9 @@ public final class DictationAudioCapture: @unchecked Sendable {
 
     /// Starts buffering microphone samples into the ring buffer.
     public func start() {
-        guard !isRunning else { return }
+        guard !isRunning else {
+            return
+        }
         buffer.beginCapture()
 
         let inputNode = engine.inputNode
@@ -102,12 +104,14 @@ public final class DictationAudioCapture: @unchecked Sendable {
     /// Stops capture and returns all buffered 16 kHz mono Float32 samples.
     public func stopAndDrain() -> [Float] {
         stopEngine()
-        return buffer.endCaptureAndDrain()
+        let samples = buffer.endCaptureAndDrain()
+        return samples
     }
 
     /// Cancels capture and discards buffered audio (short tap / screen lock).
     public func cancel() {
         stopEngine()
+        let discarded = buffer.ringBuffer.count
         buffer.cancel()
     }
 
