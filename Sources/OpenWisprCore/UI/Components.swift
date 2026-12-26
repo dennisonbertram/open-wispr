@@ -342,6 +342,64 @@ public struct TCCHealthBadge: View {
     }
 }
 
+// MARK: - Guidance callout
+
+/// Tinted Editorial Paper callout that renders structured, numbered guidance
+/// steps (used for the macOS 27.3+ “Choose Apps” limited-permission state).
+public struct GuidanceStepsCallout: View {
+    private let heading: String
+    private let steps: [ControlPermissionStep]
+    private let accessibilityText: String
+
+    public init(
+        heading: String = ControlPermission.guidanceHeading,
+        steps: [ControlPermissionStep] = ControlPermission.guidanceSteps,
+        accessibilityLabel: String? = nil
+    ) {
+        self.heading = heading
+        self.steps = steps
+        self.accessibilityText = accessibilityLabel
+            ?? "\(heading): \(steps.map(\.text).joined(separator: " "))"
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading)
+                .font(EditorialPaper.label)
+                .foregroundStyle(EditorialPaper.accentAmber)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(steps) { step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(step.id)")
+                            .font(EditorialPaper.timestamp)
+                            .foregroundStyle(EditorialPaper.accentAmber)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(EditorialPaper.accentAmber.opacity(0.14)))
+                            .accessibilityHidden(true)
+                        Text(step.text)
+                            .font(EditorialPaper.caption)
+                            .foregroundStyle(EditorialPaper.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+        .padding(EditorialPaper.space12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
+                .fill(EditorialPaper.accentAmberTint)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
+                .strokeBorder(EditorialPaper.accentAmber.opacity(0.25), lineWidth: 1)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+}
+
 // MARK: - Empty state
 
 public struct EmptyStateView: View {

@@ -81,20 +81,17 @@ public struct OnboardingView: View {
             permissionCard(kind: .accessibility, state: model.tcc.accessibility, isCore: true)
             systemAudioCard
             calendarCard
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(systemSettingsHint)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(systemSettingsAddHint)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(systemSettingsHint)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(systemSettingsAddHint)
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 if model.coreGrantedCount < 3 {
-                    VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 8) {
                         PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
                             AppRelauncher.revealAppInFinder()
                         }
@@ -123,59 +120,97 @@ public struct OnboardingView: View {
         return "If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list."
     }
 
+    @ViewBuilder
     private func permissionCard(kind: PermissionKind, state: PermissionState, isCore: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: stateIcon(state))
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(stateIconColor(state))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.title)
-                        .font(EditorialPaper.bodyEmphasis)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    Text(subtitle(for: kind))
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 12)
-                Text(stateLabel(state))
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(stateLabelColor(state))
-                if state.isGranted {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(EditorialPaper.brandTeal)
-                        .accessibilityHidden(true)
-                } else if state == .limited {
-                    PaperButton("Allow All Apps…", role: .primary) {
-                        model.openSystemSettings(for: kind)
-                    }
-                    .accessibilityLabel("Allow all apps for \(kind.title)")
-                } else {
-                    if state == .denied {
-                        PaperButton("Open Settings", role: .secondary) {
-                            model.openSystemSettings(for: kind)
-                        }
-                    }
-                    PaperButton(grantTitle(for: kind), role: .primary) {
-                        Task { await model.requestPermission(kind) }
-                    }
-                    .accessibilityLabel("Grant \(kind.title)")
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
             if state == .limited {
-                Text(ControlPermission.guidance)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.accentAmber)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("How to allow all apps: \(ControlPermission.guidance)")
+                limitedPermissionBody(kind: kind)
+            } else {
+                standardPermissionHeader(kind: kind, state: state)
             }
         }
         .padding(14)
         .paperCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(kind.title): \(stateLabel(state))")
+    }
+
+    private func standardPermissionHeader(kind: PermissionKind, state: PermissionState) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: stateIcon(state))
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(stateIconColor(state))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind.title)
+                    .font(EditorialPaper.bodyEmphasis)
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                Text(subtitle(for: kind))
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Text(stateLabel(state))
+                .font(EditorialPaper.caption)
+                .foregroundStyle(stateLabelColor(state))
+            if state.isGranted {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(EditorialPaper.brandTeal)
+                    .accessibilityHidden(true)
+            } else {
+                if state == .denied {
+                    PaperButton("Open Settings", role: .secondary) {
+                        model.openSystemSettings(for: kind)
+                    }
+                }
+                PaperButton(grantTitle(for: kind), role: .primary) {
+                    Task { await model.requestPermission(kind) }
+                }
+                .accessibilityLabel("Grant \(kind.title)")
+            }
+        }
+    }
+
+    /// Full-width vertical layout for the macOS 27.3+ “Choose Apps” state so the
+    /// title, summary, structured steps, and action each get their own room.
+    private func limitedPermissionBody(kind: PermissionKind) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: stateIcon(.limited))
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(stateIconColor(.limited))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(kind.title)
+                            .font(EditorialPaper.bodyEmphasis)
+                            .foregroundStyle(EditorialPaper.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(stateLabel(.limited))
+                            .font(EditorialPaper.caption)
+                            .foregroundStyle(EditorialPaper.accentAmber)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(EditorialPaper.accentAmberTint))
+                    }
+                    Text(ControlPermission.limitedSummary)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
+            HStack(spacing: 8) {
+                PaperButton("Allow All Apps…", systemImage: "gearshape", role: .primary) {
+                    model.openSystemSettings(for: kind)
+                }
+                .accessibilityLabel("Allow all apps for \(kind.title)")
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func stateIcon(_ state: PermissionState) -> String {
@@ -604,7 +639,7 @@ public struct OnboardingView: View {
 
     private var footerBlockedText: String {
         if model.accessibilityLimited {
-            return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so Open Wispr can’t paste into other apps. \(ControlPermission.guidance)"
+            return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so Open Wispr can’t paste into other apps. Follow “\(ControlPermission.guidanceHeading)” above to allow all apps."
         }
         if model.coreGrantedCount < 3 {
             return "Grant Microphone, Input Monitoring, and \(ControlPermission.settingsName) to continue."

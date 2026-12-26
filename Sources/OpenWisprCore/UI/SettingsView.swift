@@ -104,33 +104,28 @@ public struct SettingsView: View {
             .accessibilityElement(children: .combine)
             ForEach(PermissionKind.allCases) { kind in
                 let state = permissions.state(for: kind)
-                let isLimited = state == .limited
-                HStack(spacing: 10) {
-                    Image(systemName: state == .granted ? "checkmark.circle.fill" : (isLimited ? "exclamationmark.triangle.fill" : "circle"))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : (isLimited ? EditorialPaper.accentAmber : EditorialPaper.textMuted))
-                        .accessibilityHidden(true)
-                    Text(kind.title)
-                        .font(EditorialPaper.label)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    Spacer(minLength: 8)
-                    Text(permissionLabel(kind: kind, state: state))
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : (isLimited ? EditorialPaper.accentAmber : EditorialPaper.textSecondary))
-                    PaperButton(isLimited ? "Allow All Apps…" : "Open Settings", role: isLimited ? .primary : .secondary) {
-                        NSWorkspace.shared.open(kind.settingsDeepLink)
+                if state == .limited {
+                    limitedPermissionRow(kind: kind, state: state)
+                } else {
+                    HStack(spacing: 10) {
+                        Image(systemName: state == .granted ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
+                            .accessibilityHidden(true)
+                        Text(kind.title)
+                            .font(EditorialPaper.label)
+                            .foregroundStyle(EditorialPaper.textPrimary)
+                        Spacer(minLength: 8)
+                        Text(permissionLabel(kind: kind, state: state))
+                            .font(EditorialPaper.caption)
+                            .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
+                        PaperButton("Open Settings", role: .secondary) {
+                            NSWorkspace.shared.open(kind.settingsDeepLink)
+                        }
+                        .accessibilityLabel("Open \(kind.title) settings")
                     }
-                    .accessibilityLabel(isLimited ? "Allow all apps for \(kind.title)" : "Open \(kind.title) settings")
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
-                if isLimited {
-                    Text(ControlPermission.guidance)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.accentAmber)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 24)
-                        .accessibilityLabel("How to allow all apps: \(ControlPermission.guidance)")
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
                 }
             }
             Text(systemSettingsHint)
@@ -154,6 +149,49 @@ public struct SettingsView: View {
     }
 
     private var accessibilityLimited: Bool { permissions.accessibility == .limited }
+
+    /// Full-width vertical layout for the macOS 27.3+ “Choose Apps” state so the
+    /// title, summary, structured steps, and action are never squeezed into one row.
+    private func limitedPermissionRow(kind: PermissionKind, state: PermissionState) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(EditorialPaper.accentAmber)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(kind.title)
+                            .font(EditorialPaper.label)
+                            .foregroundStyle(EditorialPaper.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(permissionLabel(kind: kind, state: state))
+                            .font(EditorialPaper.caption)
+                            .foregroundStyle(EditorialPaper.accentAmber)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(EditorialPaper.accentAmberTint))
+                    }
+                    Text(ControlPermission.limitedSummary)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
+            HStack(spacing: 8) {
+                PaperButton("Allow All Apps…", systemImage: "gearshape", role: .primary) {
+                    NSWorkspace.shared.open(kind.settingsDeepLink)
+                }
+                .accessibilityLabel("Allow all apps for \(kind.title)")
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
+    }
 
     private var listenerStatusText: String {
         if model.hotkeyListenerActive {

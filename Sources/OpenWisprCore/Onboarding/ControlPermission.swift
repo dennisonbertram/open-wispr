@@ -65,12 +65,44 @@ public enum ControlPermission {
         status == .chosenAppsOnly
     }
 
+    /// One-line summary shown above the structured guidance for the Choose Apps state.
+    public static let limitedSummary: String =
+        "Required for pasting dictation into other apps at the cursor."
+
+    /// Heading above the numbered guidance steps.
+    public static let guidanceHeading: String = "How to change it"
+
+    /// Structured, ordered steps shown in the tinted guidance callout.
+    public static let guidanceSteps: [ControlPermissionStep] = [
+        ControlPermissionStep(
+            id: 1,
+            text: "Open System Settings → Privacy & Security → System & App Protection Override."
+        ),
+        ControlPermissionStep(
+            id: 2,
+            text: "Change Open Wispr from “Choose Apps” to “Control your entire Mac and all apps” (remove Open Wispr from the list, then re-add it and choose all apps). Or add each app you dictate into under Choose Apps."
+        ),
+        ControlPermissionStep(
+            id: 3,
+            text: "Restart Open Wispr, then recheck this page."
+        )
+    ]
+
     /// Concise, actionable instructions for the Choose Apps state. Shown inline
-    /// in onboarding and settings (not hidden behind a tooltip).
+    /// in onboarding and settings (not hidden behind a tooltip). Derived from
+    /// `guidanceSteps` so the prose and the rendered steps never drift apart.
     public static let guidance: String =
-        "Open System Settings → Privacy & Security → System & App Protection Override. "
-        + "Change Open Wispr from “Choose Apps” to “Control your entire Mac and all apps” "
-        + "(remove Open Wispr from the list, then re-add it and choose all apps), "
-        + "or add each app you dictate into. Restart Open Wispr, then recheck this page."
+        guidanceSteps.map(\.text).joined(separator: " ")
+}
+
+/// One numbered step of the Choose Apps / limited-permission guidance.
+public struct ControlPermissionStep: Equatable, Sendable, Identifiable {
+    public let id: Int
+    public let text: String
+
+    public init(id: Int, text: String) {
+        self.id = id
+        self.text = text
+    }
 }
 

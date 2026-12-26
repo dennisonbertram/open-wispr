@@ -8,6 +8,7 @@ public final class MeetingDetector: ObservableObject {
     /// One-click consent notice copied by **Copy Notice**.
     public static let copyNoticeText = "I am taking local private meeting notes with Open Wispr (no bot, stays on my Mac)."
     public static let countdownDurationMs: Int64 = 10_000
+    public typealias BrowserTabProvider = @MainActor ([(bundleID: String, name: String)]) -> BrowserTabCheckResult
 
     @Published public private(set) var pendingCandidate: MeetingCandidate?
     @Published public private(set) var countdownRemainingMs: Int64 = 0
@@ -26,6 +27,7 @@ public final class MeetingDetector: ObservableObject {
     private let database: DatabaseManager?
     private let scanner: @MainActor () -> [AudioProcessSnapshot]
     private let browserChecker: BrowserTabChecker
+    private let browserTabProvider: BrowserTabProvider?
     private let calendarProvider: CalendarEventProvider
     private var ignoredBundleIDs: Set<String> = []
     private var timer: Timer?
@@ -36,11 +38,13 @@ public final class MeetingDetector: ObservableObject {
         database: DatabaseManager? = nil,
         scanner: @escaping @MainActor () -> [AudioProcessSnapshot] = { CoreAudioProcessScanner.snapshot() },
         browserChecker: BrowserTabChecker = BrowserTabChecker(),
-        calendarProvider: CalendarEventProvider = CalendarEventProvider()
+        calendarProvider: CalendarEventProvider = CalendarEventProvider(),
+        browserTabProvider: BrowserTabProvider? = nil
     ) {
         self.database = database
         self.scanner = scanner
         self.browserChecker = browserChecker
+        self.browserTabProvider = browserTabProvider
         self.calendarProvider = calendarProvider
         self.instantAutoStart = UserDefaults.standard.bool(forKey: "com.openwispr.instantAutoStart")
         reloadIgnoredApps()
@@ -78,22 +82,30 @@ public final class MeetingDetector: ObservableObject {
     /// optional Calendar event, then feeds the pure detection engine.
     public func pollTick(atMs: Int64 = EpochClock.nowMs()) {
         let processes = scanner()
-        let browserInputs = processes.filter { process in
-            guard process.isRunningInput, let bundle = process.bundleID else { return false }
-            return MeetingCandidateResolver.isBrowserBundle(bundle)
+        let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
+        let safariIsRunning = processes.contains {
+            $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
+        }
+        var browserInputs: [(process: AudioProcessSnapshot, root: String)] = []
+        for process in processes {
+            guard process.isRunningInput, let bundle = process.bundleID, !bundle.isEmpty else { continue }
+            if let root = MeetingCandidateResolver.browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning) {
+                browserInputs.append((process, root))
+            }
         }
         let browserTab: BrowserTabCheckResult
         if browserInputs.isEmpty {
             browserTab = .nonMeeting(url: "", title: nil)
         } else {
             var uniqueBrowsers: [(bundleID: String, name: String)] = []
-            for process in browserInputs {
-                guard let root = process.bundleID.flatMap({ MeetingCandidateResolver.matchingRoot(forBundleID: $0) }) else { continue }
+            for input in browserInputs {
+                let root = input.root
                 if !uniqueBrowsers.contains(where: { $0.bundleID == root }) {
-                    uniqueBrowsers.append((bundleID: root, name: process.name ?? Self.browserAppName(for: root)))
+                    let hostName = processes.first(where: { $0.bundleID == root && $0.name != nil })?.name
+                    uniqueBrowsers.append((bundleID: root, name: hostName ?? input.process.name ?? Self.browserAppName(for: root)))
                 }
             }
-            browserTab = browserChecker.check(browsers: uniqueBrowsers)
+            browserTab = browserTabProvider?(uniqueBrowsers) ?? browserChecker.check(browsers: uniqueBrowsers)
         }
         let calendar = calendarProvider.currentEvent()
         let decisions = engine.ingest(

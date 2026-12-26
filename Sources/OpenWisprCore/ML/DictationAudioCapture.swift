@@ -66,11 +66,9 @@ public final class DictationAudioCapture: @unchecked Sendable {
                 UInt32(MemoryLayout<AudioDeviceID>.size)
             )
         }
-        do {
-            try inputNode.setVoiceProcessingEnabled(true)
-        } catch {
-            // Voice processing is best-effort (echo cancellation when available).
-        }
+        // Voice processing (VPIO) can return silent 9-channel buffers on
+        // macOS 27.x, which makes every dictation transcribe as empty.
+        // Capture the raw microphone input instead.
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             buffer.cancel()

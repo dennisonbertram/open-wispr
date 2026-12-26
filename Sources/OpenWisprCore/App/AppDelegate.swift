@@ -101,6 +101,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         configureDictationPipeline(database: openedDatabase)
         configureMeetingCapture(database: openedDatabase)
+        resumePendingMeetingFinalizations()
         hotkeyCoordinator = HotkeyCoordinator(model: model, configuration: currentHotkeyConfiguration())
         wireDictation()
         wireMeetingPrivateDictation()
@@ -569,6 +570,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     // MARK: - STEP-06 diarization, rename & voiceprints
 
+    private func resumePendingMeetingFinalizations() {
+        guard let controller = meetingCapture else { return }
+        let resumed = (try? controller.resumePendingFinalizations { [weak self] meetingID in
+            self?.schedulePostMeetingDiarization(meetingID: meetingID)
+        }) ?? []
+        if !resumed.isEmpty {
+            logger.log(.meeting, detail: "resumed pending finalization count=\(resumed.count)")
+        }
+    }
+
     private func schedulePostMeetingDiarization(meetingID: String) {
         guard !pendingPostProcessing.contains(meetingID) else { return }
         pendingPostProcessing.insert(meetingID)
@@ -593,6 +604,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     changed = changed || roomChanged
                 }
             }
+            _ = try? controller?.completeFinalization(meetingID: meetingID)
             if changed {
                 self.model.bumpDataRevision()
                 self.model.reloadMeetings()

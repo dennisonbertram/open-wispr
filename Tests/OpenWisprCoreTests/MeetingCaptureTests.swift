@@ -625,6 +625,52 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertNil(detector.pendingCandidate)
     }
 
+    @MainActor
+    func testPollTickMapsSafariWebKitHelperToSafariMeetURL() {
+        let safariProcesses = [
+            AudioProcessSnapshot(pid: 700, audioObjectID: 10, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 701, audioObjectID: 11, bundleID: "com.apple.WebKit.WebContent", name: "Web Content", isRunningInput: true)
+        ]
+        var requestedBrowsers: [(bundleID: String, name: String)] = []
+        let detector = MeetingDetector(
+            database: nil,
+            scanner: { safariProcesses },
+            browserTabProvider: { browsers in
+                requestedBrowsers = browsers
+                return .meetURL(url: "https://meet.google.com/abc-defg-hij", title: "Safari Meet")
+            }
+        )
+
+        detector.pollTick(atMs: 0)
+        XCTAssertEqual(requestedBrowsers.map(\.bundleID), ["com.apple.Safari"])
+        XCTAssertEqual(requestedBrowsers.first?.name, "Safari")
+        XCTAssertNil(detector.pendingCandidate)
+
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .googleMeet)
+        XCTAssertEqual(detector.pendingCandidate?.bundleID, "com.apple.Safari")
+        XCTAssertEqual(detector.pendingCandidate?.title, "Safari Meet")
+        XCTAssertEqual(detector.pendingCandidate?.processIDs, [701])
+
+        // Non-browser WebKit clients without Safari running must not be mapped to Safari.
+        let webkitOnly = [
+            AudioProcessSnapshot(pid: 800, audioObjectID: 12, bundleID: "com.apple.WebKit.WebContent", name: "Web Content", isRunningInput: true)
+        ]
+        var nonBrowserQueries = 0
+        let nonBrowserDetector = MeetingDetector(
+            database: nil,
+            scanner: { webkitOnly },
+            browserTabProvider: { _ in
+                nonBrowserQueries += 1
+                return .meetURL(url: "https://meet.google.com/false-positive", title: "False positive")
+            }
+        )
+        nonBrowserDetector.pollTick(atMs: 0)
+        nonBrowserDetector.pollTick(atMs: 2000)
+        XCTAssertEqual(nonBrowserQueries, 0)
+        XCTAssertNil(nonBrowserDetector.pendingCandidate)
+    }
+
     // MARK: - Process tap stereo downmix & route-change loop guard (Opus 5.6 review)
 
     func testProcessTapReadsInterleavedStereoAtCorrectFrameRate() {

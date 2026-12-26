@@ -56,7 +56,8 @@ public struct AudioRetentionService: Sendable {
         let meetings = (try? database.allMeetings()) ?? []
         var purged = 0
         for meeting in meetings where meeting.audioDeletedAt == nil {
-            // Interrupted recordings may still need Finalize/Re-run; only purge completed meetings.
+            // Interrupted recordings may still need Finalize/Re-run, and `finalizing`
+            // meetings await post-meeting transcription; only purge completed meetings.
             guard meeting.statusValue == .completed else { continue }
             let endedAt = meeting.endedAt ?? meeting.startedAt
             let expired = policy == .immediate || (now - endedAt) >= interval

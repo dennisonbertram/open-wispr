@@ -226,7 +226,7 @@ final class SourceHygieneTests: XCTestCase {
         let audioEngine = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Audio/MeetingAudioEngine.swift"), encoding: .utf8)
         XCTAssertTrue(audioEngine.contains("setVoiceProcessingEnabled(true)"), "Echo cancellation should be enabled for meeting mic")
         let dictationCapture = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/ML/DictationAudioCapture.swift"), encoding: .utf8)
-        XCTAssertTrue(dictationCapture.contains("setVoiceProcessingEnabled(true)"))
+        XCTAssertFalse(dictationCapture.contains("setVoiceProcessingEnabled(true)"), "Dictation must capture raw mic input: VPIO returns silent buffers on macOS 27.x")
         let parakeet = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/ML/FluidAudioTranscriber.swift"), encoding: .utf8)
         XCTAssertTrue(parakeet.contains("unloadIfIdle()"))
         XCTAssertTrue(parakeet.contains("defaultIdleTimeoutMs"))

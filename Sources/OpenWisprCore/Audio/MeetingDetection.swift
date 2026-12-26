@@ -121,6 +121,27 @@ public enum MeetingCandidateResolver {
         return browserBundleIDs.contains(root)
     }
 
+    /// Maps a mic-holding process to its host browser. Safari's `com.apple.WebKit.*`
+    /// helpers have no browser root of their own, so they map to Safari only when
+    /// their ancestry resolves to Safari or Safari itself is running.
+    public static func browserRoot(
+        for process: AudioProcessSnapshot,
+        allByPID: [pid_t: AudioProcessSnapshot],
+        safariIsRunning: Bool
+    ) -> String? {
+        if let root = rootBundleID(for: process, allByPID: allByPID), browserBundleIDs.contains(root) {
+            return root
+        }
+        if safariIsRunning, let bundle = process.bundleID, isSafariWebKitBundle(bundle) {
+            return "com.apple.Safari"
+        }
+        return nil
+    }
+
+    public static func isSafariWebKitBundle(_ bundleID: String) -> Bool {
+        bundleID.lowercased().hasPrefix("com.apple.webkit.")
+    }
+
     /// Resolves helper/child PIDs up to parent bundle IDs (Zoom `CptHost`, Slack Helper, browser helpers).
     public static func rootBundleID(for process: AudioProcessSnapshot, allByPID: [pid_t: AudioProcessSnapshot]) -> String? {
         var current: AudioProcessSnapshot? = process
@@ -174,17 +195,15 @@ public enum MeetingCandidateResolver {
         var slackMatches: [(AudioProcessSnapshot, String)] = []
         var browserMatches: [(AudioProcessSnapshot, String)] = []
 
-        let safariIsRunning = processes.contains { $0.bundleID == "com.apple.Safari" }
+        let safariIsRunning = processes.contains {
+            $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
+        }
         for process in processes {
             guard process.isRunningInput else { continue }
             guard process.pid != selfPID else { continue }
             if let bundle = process.bundleID, neverMeetingBundleIDs.contains(bundle) { continue }
-            var resolvedRoot = rootBundleID(for: process, allByPID: byPID)
-            if resolvedRoot == nil, safariIsRunning, let bundle = process.bundleID,
-               bundle.lowercased().hasPrefix("com.apple.webkit.") {
-                // Safari WebContent/GPU helpers hold the mic for Meet tabs.
-                resolvedRoot = "com.apple.Safari"
-            }
+            let resolvedRoot = rootBundleID(for: process, allByPID: byPID)
+                ?? browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning)
             guard let root = resolvedRoot else { continue }
             if ignoredBundleIDs.contains(root) { continue }
             if let bundle = process.bundleID, ignoredBundleIDs.contains(bundle) { continue }
@@ -374,12 +393,20 @@ public struct MeetingDetectionEngine: Sendable {
         }
 
         if let active = autoStartedCandidate {
+            let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
+            let safariIsRunning = processes.contains {
+                $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
+            }
             let stillActive = processes.contains { process in
                 guard process.isRunningInput else { return false }
                 if process.bundleID == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
                 if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
                 if active.platform == .slackHuddle, let name = process.name?.lowercased(), name.contains("slack") { return true }
+                if active.platform == .googleMeet,
+                   MeetingCandidateResolver.browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning) == active.bundleID {
+                    return true
+                }
                 if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
                 return false
             }

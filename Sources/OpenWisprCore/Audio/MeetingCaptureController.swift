@@ -98,6 +98,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     private let diskProvider: any DiskSpaceProviding
     private let stateLock = OSAllocatedUnfairLock(initialState: State())
     private let draftTranscriberLock = OSAllocatedUnfairLock<(any DictationTranscribing)?>(initialState: nil)
+    private let finalizationRequiredLock = OSAllocatedUnfairLock(initialState: false)
     /// Serial queue that moves CAF writes and SQLite draft flushes off the realtime
     /// CoreAudio/AVAudioEngine callback threads.
     private let audioQueue = DispatchQueue(label: "com.openwispr.meeting.audio", qos: .userInitiated)
@@ -124,6 +125,17 @@ public final class MeetingCaptureController: @unchecked Sendable {
     /// window is transcribed asynchronously and its draft turns updated in SQLite.
     public func setDraftTranscriber(_ transcriber: (any DictationTranscribing)?) {
         draftTranscriberLock.withLock { $0 = transcriber }
+    }
+
+    /// Marks that post-meeting transcription/diarization must finish before raw
+    /// audio may be purged. A configured draft transcriber already implies this.
+    public func setPostMeetingFinalizationRequired(_ required: Bool) {
+        finalizationRequiredLock.withLock { $0 = required }
+    }
+
+    private var requiresPostMeetingFinalization: Bool {
+        if finalizationRequiredLock.withLock({ $0 }) { return true }
+        return draftTranscriberLock.withLock { $0 != nil }
     }
 
     /// Non-blocking entry points for realtime audio callbacks.
@@ -254,7 +266,10 @@ public final class MeetingCaptureController: @unchecked Sendable {
             flushDraftTurnsLocked(state: &state, atMs: now, force: true)
             try? state.store?.closeAll()
             let isSleep = reason == .sleepInterrupted
-            let status: MeetingStatus = isSleep ? .interrupted : .completed
+            let pendingFinalization = !isSleep && requiresPostMeetingFinalization
+            let status: MeetingStatus = isSleep
+                ? .interrupted
+                : (pendingFinalization ? .finalizing : .completed)
             let endedAt: Int64? = isSleep ? nil : now
             try? database.setMeetingStatus(id: meeting.id, status: status, endedAt: endedAt)
             let result = (try? database.meeting(id: meeting.id)) ?? meeting
@@ -649,7 +664,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 longestMs = max(longestMs, existingEnd - meeting.startedAt)
             }
             let endedAt = max(meeting.startedAt + longestMs, meeting.startedAt)
-            try database.setMeetingStatus(id: meetingID, status: .completed, endedAt: endedAt)
+            let status: MeetingStatus = requiresPostMeetingFinalization ? .finalizing : .completed
+            try database.setMeetingStatus(id: meetingID, status: status, endedAt: endedAt)
             let result = (try? database.meeting(id: meetingID)) ?? meeting
             if case let .interrupted(currentID) = state.state, currentID == meetingID {
                 state.state = .stopped(meetingID: meetingID, reason: .sleepInterrupted)
@@ -657,6 +673,34 @@ public final class MeetingCaptureController: @unchecked Sendable {
             logger.log(.meeting, detail: "recovered orphaned meeting")
             return result
         }
+    }
+
+    /// IDs of meetings whose post-meeting transcription has not completed yet.
+    public func pendingFinalizationMeetingIDs() throws -> [String] {
+        try database.meetings(withStatus: .finalizing).map(\.id)
+    }
+
+    /// Resumes post-meeting finalization for meetings left in `finalizing` at launch.
+    /// The supplied closure is the finalization job; status becomes `completed`
+    /// only after that job calls `completeFinalization`.
+    @discardableResult
+    public func resumePendingFinalizations(_ finalize: (String) -> Void) throws -> [String] {
+        let meetingIDs = try pendingFinalizationMeetingIDs()
+        for meetingID in meetingIDs {
+            finalize(meetingID)
+        }
+        return meetingIDs
+    }
+
+    /// Marks post-meeting finalization complete so retention may purge raw audio.
+    @discardableResult
+    public func completeFinalization(meetingID: String, atMs: Int64? = nil) throws -> Meeting? {
+        guard let meeting = try database.meeting(id: meetingID), meeting.statusValue == .finalizing else {
+            return try database.meeting(id: meetingID)
+        }
+        let endedAt = meeting.endedAt ?? atMs ?? clock()
+        try database.setMeetingStatus(id: meetingID, status: .completed, endedAt: endedAt)
+        return try database.meeting(id: meetingID)
     }
 
     /// Concatenates all chunked CAF audio for a channel (used by finalize + transcription).

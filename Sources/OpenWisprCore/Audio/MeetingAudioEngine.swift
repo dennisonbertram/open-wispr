@@ -309,6 +309,83 @@ private final class MicOneShotBuffer: @unchecked Sendable {
     }
 }
 
+// MARK: - Streaming resampler
+
+/// Resamples a stream of mono Float32 samples to 16 kHz while carrying the
+/// fractional source position (and the previous chunk's last sample for
+/// cross-callback interpolation) into the next callback. Rounding the output
+/// count down independently for each callback would discard the sub-sample
+/// remainder every callback and accumulate drift over a long meeting.
+struct StreamingResampler: Sendable {
+    /// Input frames per output frame (`inputRate / 16000`).
+    private let ratio: Double
+    private let passthrough: Bool
+    /// Source position, in input frames relative to the start of the next chunk,
+    /// of the next output frame. May be slightly negative when a fractional
+    /// position falls between the previous chunk's last sample and the next
+    /// chunk's first sample (hence `carrySample`).
+    private var nextPosition: Double = 0
+    /// Last input sample of the previous non-empty chunk.
+    private var carrySample: Float?
+
+    init(inputRate: Double) {
+        let rate = inputRate > 0 ? inputRate : 16_000
+        self.ratio = rate / 16_000.0
+        self.passthrough = abs(rate - 16_000) < 0.5
+    }
+
+    mutating func reset() {
+        nextPosition = 0
+        carrySample = nil
+    }
+
+    /// Consumes one callback's worth of input and returns the output frames whose
+    /// source positions fall inside this chunk. A leftover fractional position is
+    /// deferred to the next call rather than rounded away.
+    mutating func process(_ samples: [Float]) -> [Float] {
+        guard !samples.isEmpty else { return [] }
+        if passthrough { return samples }
+
+        let frameCount = samples.count
+        // `local` is the previous chunk's last sample (when available) followed by
+        // this chunk, so an output position just before this chunk can interpolate
+        // across the callback boundary. `offset` is the chunk-relative position of
+        // `local[0]`.
+        var local: [Float]
+        let offset: Double
+        if let carrySample {
+            local = [Float](repeating: 0, count: frameCount + 1)
+            local[0] = carrySample
+            local.replaceSubrange(1..., with: samples)
+            offset = -1
+        } else {
+            local = samples
+            offset = 0
+        }
+        let lastLocalPosition = Double(local.count - 1)
+
+        var output: [Float] = []
+        output.reserveCapacity(Int(Double(frameCount) / ratio) + 2)
+        var position = nextPosition
+        while true {
+            let localPosition = position - offset
+            if localPosition > lastLocalPosition { break }
+            let floorIndex = Int(floor(localPosition))
+            let lowerIndex = max(0, min(local.count - 1, floorIndex))
+            let upperIndex = min(local.count - 1, lowerIndex + 1)
+            let fraction = Float(localPosition - Double(floorIndex))
+            let lower = local[lowerIndex]
+            let upper = local[upperIndex]
+            output.append(lower + (upper - lower) * fraction)
+            position += ratio
+        }
+
+        nextPosition = position - Double(frameCount)
+        carrySample = samples[frameCount - 1]
+        return output
+    }
+}
+
 // MARK: - System audio Process Tap capture (Remote channel)
 
 /// Captures all system audio **except Open Wispr's own process** using
@@ -327,6 +404,20 @@ public final class ProcessTapCapture: @unchecked Sendable {
 
     private let stateLock = OSAllocatedUnfairLock(initialState: TapState())
     private let logger = PrivacyLogger(category: .audio)
+
+    /// Mutable resampler owned by one IOProc callback chain. The callback queue is
+    /// serial, so access is confined to that queue while the tap is running.
+    private final class ResamplerBox: @unchecked Sendable {
+        private var resampler: StreamingResampler
+
+        init(inputSampleRate: Double) {
+            self.resampler = StreamingResampler(inputRate: inputSampleRate)
+        }
+
+        func process(_ samples: [Float]) -> [Float] {
+            resampler.process(samples)
+        }
+    }
 
     public init() {}
 
@@ -377,11 +468,13 @@ public final class ProcessTapCapture: @unchecked Sendable {
         }
 
         let inputSampleRate = Self.nominalSampleRate(of: aggregateID) ?? 48_000
+        let resampler = ResamplerBox(inputSampleRate: inputSampleRate)
         let queue = DispatchQueue(label: "com.openwispr.meeting.tap", qos: .userInteractive)
         var ioProcID: AudioDeviceIOProcID?
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProcID, aggregateID, queue) { [weak self] _, inInputData, _, _, _ in
             guard let self else { return }
-            let samples = Self.readMonoSamples(from: inInputData, inputSampleRate: inputSampleRate)
+            let mono = Self.downmixToMono(from: inInputData)
+            let samples = resampler.process(mono)
             if !samples.isEmpty {
                 self.onSamples?(samples)
             }
@@ -440,8 +533,14 @@ public final class ProcessTapCapture: @unchecked Sendable {
     }
 
     /// Mixes all float buffers to mono (handling interleaved multi-channel buffers
-    /// per frame) and resamples to 16 kHz.
+    /// per frame) and resamples to 16 kHz as a one-shot chunk.
     static func readMonoSamples(from inputData: UnsafePointer<AudioBufferList>, inputSampleRate: Double) -> [Float] {
+        resampleTo16k(downmixToMono(from: inputData), inputRate: inputSampleRate)
+    }
+
+    /// Mixes all float buffers to mono, handling interleaved multi-channel buffers
+    /// per frame.
+    static func downmixToMono(from inputData: UnsafePointer<AudioBufferList>) -> [Float] {
         let bufferList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
         var mono: [Float] = []
         for buffer in bufferList {
@@ -469,25 +568,16 @@ public final class ProcessTapCapture: @unchecked Sendable {
                 for index in 0..<frames { mono[index] = (mono[index] + bufferMono[index]) * 0.5 }
             }
         }
-        return resampleTo16k(mono, inputRate: inputSampleRate)
+        return mono
     }
 
+    /// One-shot resampling for a single buffer (tests and callers that hold the
+    /// whole signal at once). Live capture uses `StreamingResampler` so fractional
+    /// source positions survive callback boundaries.
     static func resampleTo16k(_ samples: [Float], inputRate: Double) -> [Float] {
         guard !samples.isEmpty, inputRate > 0 else { return [] }
-        if abs(inputRate - 16_000) < 0.5 {
-            return samples
-        }
-        let ratio = inputRate / 16_000.0
-        let outputCount = max(1, Int(Double(samples.count) / ratio))
-        var output = [Float](repeating: 0, count: outputCount)
-        for index in 0..<outputCount {
-            let sourcePosition = Double(index) * ratio
-            let lower = min(samples.count - 1, Int(sourcePosition))
-            let upper = min(samples.count - 1, lower + 1)
-            let fraction = Float(sourcePosition - Double(lower))
-            output[index] = samples[lower] + (samples[upper] - samples[lower]) * fraction
-        }
-        return output
+        var resampler = StreamingResampler(inputRate: inputRate)
+        return resampler.process(samples)
     }
 
     static func nominalSampleRate(of deviceID: AudioObjectID) -> Double? {

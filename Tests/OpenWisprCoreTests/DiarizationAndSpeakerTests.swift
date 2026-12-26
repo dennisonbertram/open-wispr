@@ -443,6 +443,54 @@ final class DiarizationAndSpeakerTests: XCTestCase {
         XCTAssertEqual(try db.searchMeetings(query: "Speaker").map(\.meeting.id), ["m-1"])
     }
 
+    actor FakeMarkerTranscriber: DictationTranscribing {
+        private(set) var calls = 0
+        func transcribe(samples: [Float]) async throws -> String {
+            calls += 1
+            return "marker \(Int(samples.first ?? 0))"
+        }
+    }
+
+    func testPostMeetingInterleavesYouAndDiarizedRemoteTurnsChronologically() async throws {
+        let db = try makeDatabase()
+        _ = try db.insertMeeting(Meeting(id: "m-mix", title: "Mixed call", platform: .zoom, startedAt: 0, endedAt: 8000, status: .completed))
+        // Live draft turns: You speaks in two windows separated by remote speakers.
+        try db.insertTurn(Turn(id: "you-early", meetingID: "m-mix", channel: .you, speakerName: "You", startMs: 0, endMs: 1500, text: ""))
+        try db.insertTurn(Turn(id: "you-late", meetingID: "m-mix", channel: .you, speakerName: "You", startMs: 5000, endMs: 6500, text: ""))
+        try db.insertTurn(Turn(id: "remote-draft", meetingID: "m-mix", channel: .remote, speakerName: "Remote", startMs: 0, endMs: 8000, text: ""))
+        try db.saveVoiceprint(voiceprint("vp-priya", "Priya Patel", [1, 0]))
+
+        let segments = [
+            DiarizedSegment(clusterID: "cid-a", startMs: 1500, endMs: 3400, embedding: [1, 0]),
+            DiarizedSegment(clusterID: "cid-b", startMs: 3500, endMs: 4900, embedding: [0, 1])
+        ]
+        // 8 seconds at 16 kHz; each window carries a distinct first-sample marker.
+        var samples = [Float](repeating: 0, count: 8_000 * 16)
+        let windows: [(startMs: Int, endMs: Int, value: Float)] = [
+            (0, 1500, 1),
+            (1500, 3400, 2),
+            (3400, 5000, 3),
+            (5000, 6500, 4)
+        ]
+        for (startMs, endMs, value) in windows {
+            for index in (startMs * 16)..<(endMs * 16) { samples[index] = value }
+        }
+
+        let transcriber = FakeMarkerTranscriber()
+        let post = PostMeetingDiarizer(database: db, diarizer: FakeDiarizer(segments: segments), transcriber: transcriber)
+        let applied = await post.processMeeting(meetingID: "m-mix", remoteSamples: samples, youSamples: samples)
+        XCTAssertTrue(applied)
+
+        let turns = try db.turns(meetingID: "m-mix")
+        XCTAssertEqual(turns.map(\.startMs), [0, 1500, 3500, 5000], "Turns must be chronological across You and remote speakers")
+        XCTAssertEqual(turns.map(\.speakerName), ["You", "Priya Patel", "Speaker 3", "You"])
+        XCTAssertEqual(turns.map(\.channelValue), [.you, .remote, .remote, .you])
+        XCTAssertEqual(turns.map(\.text), ["marker 1", "marker 2", "marker 3", "marker 4"])
+        XCTAssertEqual(turns.map(\.id), ["you-early", "m-mix-seg-0-cid-a", "m-mix-seg-1-cid-b", "you-late"])
+        let calls = await transcriber.calls
+        XCTAssertEqual(calls, 4, "One transcription per You window and diarized remote segment")
+    }
+
     func testDiarizedTranscriptsAreStoredForMultipleMeetings() async throws {
         let db = try makeDatabase()
         for id in ["m-first", "m-second"] {

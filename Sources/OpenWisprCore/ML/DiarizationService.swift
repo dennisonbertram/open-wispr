@@ -668,27 +668,40 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
         let pauseTurns = existingTurns.filter { $0.channelValue == .pause }
         var newTurns: [Turn] = []
 
-        // 1. Transcribe the You (microphone) channel.
+        // 1. Transcribe the You (microphone) channel per existing timestamp window so
+        // You speech stays interleaved with remote diarized turns chronologically.
         if let transcriber, !youSamples.isEmpty {
-            do {
-                let text = try await transcriber.transcribe(samples: youSamples).trimmingCharacters(in: .whitespacesAndNewlines)
+            if existingYou.isEmpty {
+                let text = ((try? await transcriber.transcribe(samples: youSamples)) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty {
-                    let youDuration = max(1, max(durationMs(youSamples), existingYou.map(\.endMs).max() ?? 0))
                     newTurns.append(Turn(
-                        id: existingYou.first?.id ?? UUID().uuidString,
+                        id: "\(meetingID)-you-0",
                         meetingID: meetingID,
                         channel: .you,
                         speakerName: "You",
                         startMs: 0,
-                        endMs: youDuration,
+                        endMs: max(1, durationMs(youSamples)),
                         text: text
                     ))
                     changed = true
-                } else {
-                    newTurns.append(contentsOf: existingYou)
                 }
-            } catch {
-                newTurns.append(contentsOf: existingYou)
+            } else {
+                var anyText = false
+                for existing in existingYou {
+                    let sliceSamples = slice(youSamples, startMs: existing.startMs, endMs: existing.endMs)
+                    var updated = existing
+                    if !sliceSamples.isEmpty,
+                       let rawText = try? await transcriber.transcribe(samples: sliceSamples) {
+                        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !text.isEmpty {
+                            updated.text = text
+                            anyText = true
+                        }
+                    }
+                    newTurns.append(updated)
+                }
+                if anyText { changed = true }
             }
         } else {
             newTurns.append(contentsOf: existingYou)
@@ -762,14 +775,15 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
         }
 
         if !handledRemote {
-            // No diarization applied: transcribe the whole remote channel as one turn,
-            // or keep existing remote turns when no transcriber is available/failed.
+            // No diarization applied: transcribe each existing remote window so its
+            // timestamps and speaker labels survive, or the whole channel as one turn.
             if let transcriber, !remoteSamples.isEmpty {
-                do {
-                    let text = try await transcriber.transcribe(samples: remoteSamples).trimmingCharacters(in: .whitespacesAndNewlines)
+                if existingRemote.isEmpty {
+                    let text = ((try? await transcriber.transcribe(samples: remoteSamples)) ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     if !text.isEmpty {
                         newTurns.append(Turn(
-                            id: existingRemote.first?.id ?? UUID().uuidString,
+                            id: "\(meetingID)-remote-0",
                             meetingID: meetingID,
                             channel: .remote,
                             speakerName: "Speaker 2",
@@ -778,11 +792,27 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                             text: text
                         ))
                         changed = true
-                    } else {
-                        newTurns.append(contentsOf: existingRemote)
                     }
-                } catch {
-                    newTurns.append(contentsOf: existingRemote)
+                } else {
+                    var anyText = false
+                    for existing in existingRemote {
+                        let sliceSamples = slice(remoteSamples, startMs: existing.startMs, endMs: existing.endMs)
+                        var updated = existing
+                        if !sliceSamples.isEmpty,
+                           let rawText = try? await transcriber.transcribe(samples: sliceSamples) {
+                            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !text.isEmpty {
+                                updated.text = text
+                                anyText = true
+                            }
+                        }
+                        if updated.speakerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || updated.speakerName == "Remote" {
+                            updated.speakerName = "Speaker 2"
+                        }
+                        newTurns.append(updated)
+                    }
+                    if anyText { changed = true }
                 }
             } else {
                 newTurns.append(contentsOf: existingRemote)
