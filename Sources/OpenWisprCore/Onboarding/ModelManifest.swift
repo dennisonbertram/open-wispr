@@ -89,37 +89,67 @@ public struct ModelManifest: Codable, Equatable, Sendable {
 
     public static let bundledResourceName = "model-manifest"
 
-    /// Loads the pinned manifest from the resource bundle. Uses explicit lookup
-    /// paths instead of `Bundle.module` so a packaged `.app` (resources in
-    /// `Contents/Resources`) and `swift test` both work on any machine.
+    /// Loads the pinned manifest from the resource bundle. Handles both SwiftPM's
+    /// flat `*.bundle/model-manifest.json` layout and xcodebuild's macOS
+    /// `*.bundle/Contents/Resources/model-manifest.json` layout, and does not rely
+    /// on `Bundle.module` (which can't find bundles inside a packaged `.app`).
     public static func loadBundled(bundle: Bundle? = nil) throws -> ModelManifest {
         if let bundle, let url = bundle.url(forResource: bundledResourceName, withExtension: "json") {
             return try load(from: url)
         }
         let fileName = "\(bundledResourceName).json"
-        let candidates: [URL?] = [
-            Bundle.main.url(forResource: bundledResourceName, withExtension: "json", subdirectory: "OpenWispr_OpenWisprCore.bundle"),
-            Bundle.main.url(forResource: bundledResourceName, withExtension: "json"),
-            Bundle.main.resourceURL?.appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
-            Bundle.main.bundleURL.appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
-            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OpenWispr_OpenWisprCore.bundle/\(fileName)"),
-            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+        let bundleCandidates: [URL?] = [
+            Bundle.main.resourceURL?.appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
+            Bundle.main.bundleURL.appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OpenWispr_OpenWisprCore.bundle"),
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
             URL(fileURLWithPath: CommandLine.arguments.first ?? "")
                 .deletingLastPathComponent()
-                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
+                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
+            // Xcode build products directory (when running tests/binaries from build dir).
+            URL(fileURLWithPath: CommandLine.arguments.first ?? "")
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("Resources/OpenWispr_OpenWisprCore.bundle"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle/\(fileName)"),
-            // `swift test` / CLI runs from the package root: dev-only fallback to the
-            // checked-in resource if no bundle was found.
+                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle")
+        ]
+        if let url = locateManifest(in: bundleCandidates.compactMap { $0 }) {
+            return try load(from: url)
+        }
+        // Direct file candidates (dev/test fallbacks).
+        let directCandidates: [URL?] = [
+            Bundle.main.url(forResource: bundledResourceName, withExtension: "json"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("Sources/OpenWisprCore/Resources/\(fileName)")
         ]
-        for candidate in candidates {
+        for candidate in directCandidates {
             if let candidate, FileManager.default.fileExists(atPath: candidate.path) {
                 return try load(from: candidate)
             }
         }
         throw ModelManifestError.resourceMissing
+    }
+
+    /// Finds the manifest inside a resource bundle in either flat or macOS
+    /// `Contents/Resources` bundle layout.
+    static func locateManifest(in bundleCandidates: [URL]) -> URL? {
+        let fileName = "\(bundledResourceName).json"
+        for bundleURL in bundleCandidates {
+            if let resourceBundle = Bundle(url: bundleURL),
+               let url = resourceBundle.url(forResource: bundledResourceName, withExtension: "json"),
+               FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+            for relative in ["Contents/Resources/\(fileName)", fileName] {
+                let url = bundleURL.appendingPathComponent(relative)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            }
+        }
+        return nil
     }
 
     public static func load(from url: URL) throws -> ModelManifest {

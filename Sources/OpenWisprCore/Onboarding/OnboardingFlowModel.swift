@@ -159,13 +159,18 @@ public final class OnboardingFlowModel: ObservableObject {
     public func requestPermission(_ kind: PermissionKind) async {
         switch kind {
         case .microphone:
-            _ = await permissionService.requestMicrophone()
+            let granted = await permissionService.requestMicrophone()
+            if !granted { permissionService.openSystemSettings(for: .microphone) }
         case .inputMonitoring:
-            _ = permissionService.requestInputMonitoring()
+            let granted = permissionService.requestInputMonitoring()
+            // On recent macOS the request call may not surface the pane; always open it.
+            if !granted { permissionService.openSystemSettings(for: .inputMonitoring) }
         case .accessibility:
-            _ = permissionService.requestAccessibility(prompt: true)
+            let granted = permissionService.requestAccessibility(prompt: true)
+            if !granted { permissionService.openSystemSettings(for: .accessibility) }
         case .calendar:
-            _ = await permissionService.requestCalendar()
+            let granted = await permissionService.requestCalendar()
+            if !granted { permissionService.openSystemSettings(for: .calendar) }
         case .systemAudio:
             await verifySystemAudio()
             return

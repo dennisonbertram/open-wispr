@@ -7,6 +7,7 @@ import os
 final class FakePermissions: PermissionsProviding, @unchecked Sendable {
     var status: TCCPreflightResult
     var grantOnRequest: Bool
+    private(set) var openedSettings: [PermissionKind] = []
 
     init(status: TCCPreflightResult, grantOnRequest: Bool = true) {
         self.status = status
@@ -35,7 +36,9 @@ final class FakePermissions: PermissionsProviding, @unchecked Sendable {
         return grantOnRequest
     }
 
-    func openSystemSettings(for kind: PermissionKind) {}
+    func openSystemSettings(for kind: PermissionKind) {
+        openedSettings.append(kind)
+    }
 }
 
 struct FakeDiskSpace: DiskSpaceProviding {
@@ -440,6 +443,60 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertTrue(both[0].message.contains("Microphone"))
         XCTAssertFalse(both[0].message.contains("Accessibility"))
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
+    }
+
+    @MainActor
+    func testGrantButtonsOpenSystemSettingsWhenPermissionNotGranted() async throws {
+        let permissions = FakePermissions(
+            status: TCCPreflightResult(microphone: .notDetermined, inputMonitoring: .denied, accessibility: .denied),
+            grantOnRequest: false
+        )
+        let model = OnboardingFlowModel(
+            manifest: makeFixture().manifest,
+            permissions: permissions,
+            diskSpaceProvider: FakeDiskSpace(bytes: 20_000_000_000),
+            downloader: nil,
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.2)),
+            stateStore: makeStateStore(),
+            dataRoot: try makeTempDirectory()
+        )
+
+        await model.requestPermission(.inputMonitoring)
+        await model.requestPermission(.accessibility)
+        await model.requestPermission(.microphone)
+
+        XCTAssertEqual(permissions.openedSettings, [.inputMonitoring, .accessibility, .microphone],
+                       "Grant buttons must open the exact System Settings panes when access is not yet granted")
+    }
+
+    func testManifestLoaderHandlesXcodeBundleLayout() throws {
+        // xcodebuild resource bundles use macOS layout: *.bundle/Contents/Resources/*.
+        let root = try makeTempDirectory()
+        let bundleURL = root.appendingPathComponent("OpenWispr_OpenWisprCore.bundle", isDirectory: true)
+        let resources = bundleURL.appendingPathComponent("Contents/Resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        let source = repoRootForTests()
+            .appendingPathComponent("Sources/OpenWisprCore/Resources/model-manifest.json")
+        try FileManager.default.copyItem(at: source, to: resources.appendingPathComponent("model-manifest.json"))
+        let located = ModelManifest.locateManifest(in: [bundleURL])
+        XCTAssertEqual(located?.lastPathComponent, "model-manifest.json")
+        let manifest = try ModelManifest.load(from: try XCTUnwrap(located))
+        XCTAssertEqual(manifest.models.count, 3)
+
+        // Flat SwiftPM layout also works.
+        let flatRoot = try makeTempDirectory()
+        let flatBundle = flatRoot.appendingPathComponent("OpenWispr_OpenWisprCore.bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: flatBundle, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: source, to: flatBundle.appendingPathComponent("model-manifest.json"))
+        XCTAssertNotNil(ModelManifest.locateManifest(in: [flatBundle]))
+    }
+
+    private func repoRootForTests() -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
     }
 
     // MARK: - Onboarding flow model

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// `VIEW-01` — Guided Onboarding & Permissions Wizard (REQ-001, REQ-002).
@@ -28,6 +29,9 @@ public struct OnboardingView: View {
         .background(EditorialPaper.bgCanvas)
         .preferredColorScheme(.light)
         .onAppear { model.refreshPermissions() }
+        .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in
+            model.refreshPermissions()
+        }
     }
 
     private var header: some View {
