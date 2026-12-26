@@ -55,13 +55,23 @@ public struct SettingsView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Settings")
-                .font(EditorialPaper.displayTitle(26))
-                .foregroundStyle(EditorialPaper.textPrimary)
-            Text("Everything runs locally on this Mac unless you explicitly validate and enable a BYO provider.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textSecondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Settings")
+                        .font(EditorialPaper.displayTitle(26))
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                    Text("Everything runs locally on this Mac unless you explicitly validate and enable a BYO provider.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                PaperButton("Setup & Permissions…", systemImage: "checklist", role: .secondary) {
+                    actions.openOnboarding()
+                }
+                .accessibilityLabel("Open setup and permissions")
+            }
             PrivacyPillView(status: viewModel.privacyStatus)
                 .accessibilityLabel("Privacy status: \(viewModel.privacyStatus.pillText)")
         }

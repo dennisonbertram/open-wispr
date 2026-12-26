@@ -146,7 +146,9 @@ public final class OnboardingFlowModel: ObservableObject {
     }
     public var isDownloadComplete: Bool { downloadPhase == .complete }
     public var canFinish: Bool { coreGrantedCount == 3 && downloadPhase == .complete }
-    public var isAltGrWarningVisible: Bool { externalKeyboardFallback.isISOAltGrRisk }
+    public var isAltGrWarningVisible: Bool {
+        primaryPTTKey.isISOAltGrRisk || externalKeyboardFallback.isISOAltGrRisk
+    }
 
     // MARK: - Permissions
 

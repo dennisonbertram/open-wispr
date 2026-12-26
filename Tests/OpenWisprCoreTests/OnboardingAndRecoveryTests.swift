@@ -470,6 +470,30 @@ final class OnboardingAndRecoveryTests: XCTestCase {
                        "Grant buttons must open the exact System Settings panes when access is not yet granted")
     }
 
+    @MainActor
+    func testAltGrWarningCoversPrimaryAndSecondaryKeys() throws {
+        let model = OnboardingFlowModel(
+            manifest: makeFixture().manifest,
+            permissions: FakePermissions(status: TCCPreflightResult()),
+            diskSpaceProvider: FakeDiskSpace(bytes: 20_000_000_000),
+            downloader: nil,
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.2)),
+            stateStore: makeStateStore(),
+            dataRoot: try makeTempDirectory()
+        )
+        model.primaryPTTKey = .fn
+        model.externalKeyboardFallback = .rightCommand
+        XCTAssertFalse(model.isAltGrWarningVisible)
+        model.primaryPTTKey = .rightOption
+        XCTAssertTrue(model.isAltGrWarningVisible, "Choosing Right Option as primary must show the ISO AltGr warning")
+        model.primaryPTTKey = .fn
+        model.externalKeyboardFallback = .rightOption
+        XCTAssertTrue(model.isAltGrWarningVisible)
+        model.externalKeyboardFallback = .f13
+        XCTAssertFalse(model.isAltGrWarningVisible)
+    }
+
     func testManifestLoaderHandlesXcodeBundleLayout() throws {
         // xcodebuild resource bundles use macOS layout: *.bundle/Contents/Resources/*.
         let root = try makeTempDirectory()

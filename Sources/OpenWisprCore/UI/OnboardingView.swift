@@ -244,23 +244,56 @@ public struct OnboardingView: View {
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Globe key (fn): press and hold to talk. Tip: set the Globe key to “Do Nothing” in System Settings → Keyboard so macOS doesn't intercept fn.")
+                Text("Choose the key you press and hold to dictate. The default is Globe / fn — set “Press 🌐 key to” to “Do Nothing” in System Settings → Keyboard so macOS doesn't intercept it. If your keyboard has no fn key, pick another key below.")
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
-                    Text("External-keyboard fallback")
+                    Text("Push-to-talk key")
                         .font(EditorialPaper.label)
                         .foregroundStyle(EditorialPaper.textPrimary)
-                    Picker("External-keyboard fallback", selection: $model.externalKeyboardFallback) {
-                        ForEach(OnboardingPTTKey.externalKeyboardOptions) { key in
+                        .frame(minWidth: 150, alignment: .leading)
+                    Picker("Push-to-talk key", selection: $model.primaryPTTKey) {
+                        ForEach(OnboardingPTTKey.allCases) { key in
                             Text(key.title).tag(key)
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 160)
-                    .accessibilityLabel("External keyboard push-to-talk key")
+                    .frame(width: 170)
+                    .accessibilityLabel("Primary push-to-talk key")
+                    Text("Hold this key to talk")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
                 }
+                HStack(spacing: 10) {
+                    Text("Second external key")
+                        .font(EditorialPaper.label)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                        .frame(minWidth: 150, alignment: .leading)
+                    Picker("Second external key", selection: $model.externalKeyboardFallback) {
+                        ForEach(OnboardingPTTKey.externalKeyboardOptions.filter { $0 != model.primaryPTTKey }) { key in
+                            Text(key.title).tag(key)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
+                    .accessibilityLabel("Second external push-to-talk key")
+                    Text("Optional")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                }
+                HStack(spacing: 8) {
+                    Text("Selected shortcut:")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                    keycap(model.primaryPTTKey.title)
+                    Text("+")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                    keycap(model.externalKeyboardFallback.title)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Selected push-to-talk shortcut: \(model.primaryPTTKey.title), or \(model.externalKeyboardFallback.title)")
                 if model.isAltGrWarningVisible {
                     Text("On ISO keyboards, Right Option is AltGr and may type special characters. Pick Right ⌘ or F13–F19 instead if you use AltGr layouts.")
                         .font(EditorialPaper.caption)
@@ -421,16 +454,25 @@ public struct OnboardingView: View {
 
     // MARK: - Practice + footer
 
+    private func keycap(_ title: String) -> some View {
+        Text(title)
+            .font(EditorialPaper.timestamp)
+            .foregroundStyle(EditorialPaper.pillText)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5).fill(EditorialPaper.pillBg))
+    }
+
     private var practiceSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Practice & Launch")
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Hold fn and say “ship CoreAudio tomorrow” — or type here to test the box.")
+                Text("Hold \(model.primaryPTTKey.title) (or \(model.externalKeyboardFallback.title)) and say “ship CoreAudio tomorrow” — or type here to test the box.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
-                PaperTextField(placeholder: "Hold fn and speak…", text: $model.practiceText)
+                PaperTextField(placeholder: "Hold \(model.primaryPTTKey.title) and speak…", text: $model.practiceText)
                     .accessibilityLabel("Dictation practice box")
                 Toggle(isOn: Binding(
                     get: { model.launchAtLoginEnabled },

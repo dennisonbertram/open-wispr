@@ -246,6 +246,22 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertFalse(FlowBarVisibilityPolicy.shouldHide(.processing, isMeetingRecording: true, hideDuringScreenShare: true))
     }
 
+    func testSetupNavigationAndShortcutPickerAreDiscoverable() throws {
+        let root = repoRoot()
+        let settings = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/SettingsView.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains("Setup & Permissions…"))
+        XCTAssertTrue(settings.contains("actions.openOnboarding()"))
+        let popover = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/MenuBarPopoverView.swift"), encoding: .utf8)
+        XCTAssertTrue(popover.contains("Setup…"))
+        XCTAssertTrue(popover.contains("actions.openOnboarding()"))
+        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/OnboardingView.swift"), encoding: .utf8)
+        XCTAssertTrue(onboarding.contains("Push-to-talk key"))
+        XCTAssertTrue(onboarding.contains("Selected shortcut:"))
+        XCTAssertTrue(onboarding.contains("keycap("))
+        let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
+        XCTAssertTrue(appMenu.contains("Onboarding & Permissions…"))
+    }
+
     // MARK: - TEST-001/HEM: clipboard & prompt-injection guards in source
 
     func testClipboardAndPromptInjectionGuardsAreWired() throws {

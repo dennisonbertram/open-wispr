@@ -370,6 +370,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.applyPreferences = { [weak self] in
             self?.applyPreferences()
         }
+        actions.openOnboarding = { [weak self] in
+            self?.showOnboarding()
+        }
         actions.prepareForWipe = { [weak self] in
             self?.prepareForWipe()
         }

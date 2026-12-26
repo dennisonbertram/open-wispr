@@ -114,9 +114,13 @@ public struct MenuBarPopoverView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 6) {
-            PaperButton("Open Meetings", role: .ghost) {
+        HStack(spacing: 4) {
+            PaperButton("Meetings", role: .ghost) {
                 actions.openMainWindow(.meetings)
+            }
+            PaperButton("Setup…", role: .ghost) {
+                actions.closePopover()
+                actions.openOnboarding()
             }
             Spacer(minLength: 0)
             PaperButton("Settings…", role: .ghost) {

@@ -221,6 +221,7 @@ public struct AppActions {
     public var exportMarkdown: (String) -> Void = { _ in }
     public var applyHotkeyConfiguration: (HotkeyConfiguration) -> Void = { _ in }
     public var applyPreferences: () -> Void = {}
+    public var openOnboarding: () -> Void = {}
     public var prepareForWipe: () -> Void = {}
     public var wipeDidComplete: (WipeSummary) -> Void = { _ in }
 
