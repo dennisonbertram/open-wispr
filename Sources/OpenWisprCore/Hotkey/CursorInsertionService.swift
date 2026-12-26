@@ -139,13 +139,24 @@ public final class CursorInsertionService {
 
         // 5. Wait for PTT modifiers, write transient text, paste, restore if untouched.
         await waitForModifierRelease()
+        // If the user (or a password manager) copied something while we waited for
+        // key-up, refresh the snapshot so we never restore stale clipboard content.
+        var safeSnapshot = snapshot
+        if pasteboard.changeCount != snapshot.changeCount {
+            switch pasteboard.snapshot() {
+            case let .ok(fresh):
+                safeSnapshot = fresh
+            case .tooLarge, .promisedFile:
+                return .largeClipboardFallback
+            }
+        }
         pasteboard.clearContents()
         pasteboard.writeTransientString(text)
         let ourWriteChangeCount = pasteboard.changeCount
         postPasteKeystroke()
         await sleep(restoreDelayMs)
         if pasteboard.changeCount == ourWriteChangeCount {
-            pasteboard.restore(snapshot)
+            pasteboard.restore(safeSnapshot)
         } else {
             lastRestoreSkippedForChangeCountRace = true
         }

@@ -149,7 +149,7 @@ struct SettingsAPIKeyField: View {
             .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl).fill(EditorialPaper.bgSurface))
             .overlay(
                 RoundedRectangle(cornerRadius: EditorialPaper.radiusControl)
-                    .strokeBorder(isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: isFocused ? 2 : 1)
+                    .strokeBorder(isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl, lineWidth: isFocused ? 2 : 1)
             )
             .focused($isFocused)
             .accessibilityLabel("API key")

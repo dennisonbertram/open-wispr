@@ -140,12 +140,7 @@ public final class BYODictationCleaner: DictationCleaning, @unchecked Sendable {
         }
         let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
         let maxTokens = max(32, rawTokens * 2)
-        let hints = PersonalDictionaryEngine.vocabularyHints(entries: dictionary)
-        var prompt = ""
-        if !hints.isEmpty {
-            prompt += "<dictionary>\n\(hints)\n</dictionary>\n"
-        }
-        prompt += "<dictation>\n\(rawText)\n</dictation>\n/no_think"
+        let prompt = MLXQwenCleaner.cleanupPrompt(rawText: rawText, dictionary: dictionary)
         let fallback = localFallback
         let outcome = try await client.completeOrFallback(
             systemPrompt: MLXQwenCleaner.systemPrompt,

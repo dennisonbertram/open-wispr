@@ -34,7 +34,10 @@ mkdir -p "$STAGING" "$DIST"
 cp -R "$APP" "$STAGING/OpenWispr.app"
 ln -s /Applications "$STAGING/Applications"
 rm -f "$DMG"
-hdiutil create -volname "Open Wispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+if ! hdiutil create -volname "Open Wispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null 2>&1; then
+    sleep 2
+    hdiutil create -volname "Open Wispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+fi
 rm -rf "$STAGING"
 
 ( cd "$DIST" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" )

@@ -58,15 +58,22 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
 
     // MARK: - DictationCleaning
 
-    public func clean(rawText: String, dictionary: [DictionaryEntry]) async throws -> String {
-        let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
-        let maxTokens = max(32, rawTokens * 2)
+    /// Builds the `<dictionary>` + `<dictation>` cleanup prompt, escaping any
+    /// delimiter breakout sequences spoken aloud by the user.
+    public static func cleanupPrompt(rawText: String, dictionary: [DictionaryEntry]) -> String {
         let hints = PersonalDictionaryEngine.vocabularyHints(entries: dictionary)
         var prompt = ""
         if !hints.isEmpty {
-            prompt += "<dictionary>\n\(hints)\n</dictionary>\n"
+            prompt += "<dictionary>\n\(PromptInjectionGuardrail.escapeDelimitedTags(hints))\n</dictionary>\n"
         }
-        prompt += "<dictation>\n\(rawText)\n</dictation>\n/no_think"
+        prompt += "<dictation>\n\(PromptInjectionGuardrail.escapeDelimitedTags(rawText))\n</dictation>\n/no_think"
+        return prompt
+    }
+
+    public func clean(rawText: String, dictionary: [DictionaryEntry]) async throws -> String {
+        let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
+        let maxTokens = max(32, rawTokens * 2)
+        let prompt = Self.cleanupPrompt(rawText: rawText, dictionary: dictionary)
         return try await generate(systemPrompt: Self.systemPrompt, userPrompt: prompt, maxTokens: maxTokens)
     }
 

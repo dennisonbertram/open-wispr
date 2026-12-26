@@ -96,6 +96,7 @@ public final class HotkeyCoordinator {
                 guard !Task.isCancelled else { return }
                 guard let text, !text.isEmpty else {
                     model.flowBarState = .toast("Didn't catch that — hold fn and speak")
+                    AccessibilityAnnouncer.post("No speech detected.")
                     return
                 }
                 let restoreDelay = self.watchdog.configuration.pasteRestoreDelayMs
@@ -114,6 +115,8 @@ public final class HotkeyCoordinator {
                 case .largeClipboardFallback:
                     model.flowBarState = .toast("Clipboard too large to preserve — press ⌃⌘C to copy")
                 }
+                // VoiceOver announcement only after the microphone and pipeline are done.
+                AccessibilityAnnouncer.announcePostMic(outcome: outcome)
             }
 
         case let .shortTapIgnored(heldMs):

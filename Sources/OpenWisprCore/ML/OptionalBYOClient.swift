@@ -230,3 +230,39 @@ public final class OptionalBYOClient: @unchecked Sendable {
         }
     }
 }
+
+
+/// Routes every `LLMTextGenerating` call (including map-reduce chunks) through a
+/// validated BYO provider and transparently falls back to the local generator.
+public final class SummaryRoutingGenerator: LLMTextGenerating, @unchecked Sendable {
+    private let client: OptionalBYOClient
+    private let config: BYOProviderConfig
+    private let local: any LLMTextGenerating
+    private let fallbackFlag = OSAllocatedUnfairLock<Bool>(initialState: false)
+
+    public init(client: OptionalBYOClient, config: BYOProviderConfig, local: any LLMTextGenerating) {
+        self.client = client
+        self.config = config
+        self.local = local
+    }
+
+    public var usedFallback: Bool {
+        fallbackFlag.withLock { $0 }
+    }
+
+    public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        let localGenerator = local
+        let outcome = try await client.completeOrFallback(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            maxTokens: maxTokens,
+            config: config
+        ) {
+            try await localGenerator.generate(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
+        }
+        if outcome.usedFallback {
+            fallbackFlag.withLock { $0 = true }
+        }
+        return outcome.text
+    }
+}

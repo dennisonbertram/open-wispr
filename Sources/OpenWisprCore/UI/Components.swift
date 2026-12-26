@@ -148,7 +148,7 @@ public struct PaperTextField: View {
             .overlay(
                 RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
                     .strokeBorder(
-                        isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderHairline,
+                        isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
                         lineWidth: isFocused ? 2 : 1
                     )
             )

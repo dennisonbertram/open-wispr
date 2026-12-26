@@ -56,6 +56,8 @@ public enum DesignTokens {
     public static let bgSurface = RGBColor(hex: "#FFFFFF")!
     public static let bgSubtle = RGBColor(hex: "#F2F0E8")!
     public static let borderHairline = RGBColor(hex: "#E4E1D6")!
+    /// Higher-contrast (>= 3:1) boundary token for input/control outlines (WCAG 1.4.11).
+    public static let borderControl = RGBColor(hex: "#8A877D")!
 
     // Ink
     public static let textPrimary = RGBColor(hex: "#1A1A19")!
@@ -102,6 +104,10 @@ public enum DesignTokens {
         ("textSecondary/bgSubtle", textSecondary, bgSubtle, 4.5),
         ("textMuted/bgCanvas", textMuted, bgCanvas, 4.5),
         ("textMuted/bgSurface", textMuted, bgSurface, 4.5),
+        ("textMuted/bgSubtle", textMuted, bgSubtle, 4.5),
+        ("borderControl/bgSurface", borderControl, bgSurface, 3.0),
+        ("borderControl/bgCanvas", borderControl, bgCanvas, 3.0),
+        ("borderControl/bgSubtle", borderControl, bgSubtle, 3.0),
         ("brandTeal/bgCanvas", brandTeal, bgCanvas, 4.5),
         ("brandTeal/bgSurface", brandTeal, bgSurface, 4.5),
         ("brandTeal/brandTealTint", brandTeal, brandTealTint, 4.5),
@@ -122,6 +128,7 @@ public enum EditorialPaper {
     public static let bgSurface = DesignTokens.bgSurface.color
     public static let bgSubtle = DesignTokens.bgSubtle.color
     public static let borderHairline = DesignTokens.borderHairline.color
+    public static let borderControl = DesignTokens.borderControl.color
     public static let textPrimary = DesignTokens.textPrimary.color
     public static let textSecondary = DesignTokens.textSecondary.color
     public static let textMuted = DesignTokens.textMuted.color

@@ -524,22 +524,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 let source: SummarySource
                 var fallbackNotice: String?
                 if let byoConfig {
-                    let userPrompt = SummaryPromptBuilder.singlePassUserPrompt(meeting: meeting, attendees: attendees, turns: turns)
-                    let outcome = try await client.completeOrFallback(
-                        systemPrompt: SummaryPromptBuilder.reduceSystemPrompt,
-                        userPrompt: userPrompt,
-                        maxTokens: MeetingSummarizer.reduceMaxTokens,
-                        config: byoConfig
-                    ) {
-                        let local = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
-                        return Self.encodeSummaryJSON(local.summary)
-                    }
-                    summary = MeetingSummaryParser.parse(outcome.text)
-                    source = outcome.usedFallback ? .localQwen : byoConfig.provider.summarySource
-                    if outcome.usedFallback {
-                        fallbackNotice = "BYO \(byoConfig.provider.title) failed (\(outcome.fallbackReason ?? "error")) — used local Qwen3-4B instead."
+                    // Route every map-reduce chunk through BYO, falling back per call to local Qwen3-4B.
+                    let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: summarizer.generator)
+                    let routedSummarizer = MeetingSummarizer(generator: routing)
+                    let result = try await routedSummarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
+                    summary = result.summary
+                    source = routing.usedFallback ? .localQwen : byoConfig.provider.summarySource
+                    if routing.usedFallback {
+                        fallbackNotice = "BYO \(byoConfig.provider.title) failed — used local Qwen3-4B instead."
                         self?.logger.log(.byoRequest, detail: "summary fallback to local")
                     }
+                    self?.logger.log(.inference, detail: "byo summary mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
                 } else {
                     let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary

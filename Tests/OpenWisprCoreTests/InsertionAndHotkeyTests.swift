@@ -104,6 +104,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         bundleID: String? = "com.tinyspeck.slackmacgap",
         secureInput: Bool = false,
         log: EventLog,
+        onWait: (@MainActor @Sendable () async -> Void)? = nil,
         onSleep: (@MainActor @Sendable () async -> Void)? = nil
     ) -> CursorInsertionService {
         CursorInsertionService(
@@ -112,7 +113,10 @@ final class InsertionAndHotkeyTests: XCTestCase {
             focusedFieldProbe: probe,
             bundleIDProvider: { bundleID },
             isSecureInputEnabled: { secureInput },
-            waitForModifierRelease: { log.append("wait") },
+            waitForModifierRelease: {
+                log.append("wait")
+                if let onWait { await onWait() }
+            },
             postPasteKeystroke: { log.append("paste") },
             sleep: { _ in
                 log.append("sleep")
@@ -128,9 +132,9 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let mock = MockPasteboard()
         mock.setString("PROD_KEY_9921")
         let log = EventLog()
-        let service = makeService(pasteboard: mock, log: log) {
+        let service = makeService(pasteboard: mock, log: log, onSleep: {
             log.transientItemsAtPaste = mock.items.first
-        }
+        })
 
         let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
 
@@ -154,11 +158,11 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let mock = MockPasteboard()
         mock.setString("PROD_KEY_9921")
         let log = EventLog()
-        let service = makeService(pasteboard: mock, log: log) {
+        let service = makeService(pasteboard: mock, log: log, onSleep: {
             // Simulate Raycast/Maccy or the user copying something new during the 400 ms window.
             mock.items = [["public.utf8-plain-text": Data("EXTERNAL_COPY".utf8)]]
             mock.changeCount += 1
-        }
+        })
 
         let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
 
@@ -166,6 +170,43 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(mock.restoreCalls, 0, "Restore must be skipped when changeCount moved")
         XCTAssertEqual(mock.stringValue, "EXTERNAL_COPY", "Newer clipboard content must be preserved")
         XCTAssertTrue(service.lastRestoreSkippedForChangeCountRace)
+    }
+
+    @MainActor
+    func testCopyDuringModifierReleaseWaitIsPreservedByFreshSnapshot() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let log = EventLog()
+        let service = makeService(pasteboard: mock, log: log, onWait: {
+            // User copies something new while fn is still held (modifier-release wait).
+            mock.items = [["public.utf8-plain-text": Data("NEW_COPY_DURING_WAIT".utf8)]]
+            mock.changeCount += 1
+        })
+
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
+
+        XCTAssertEqual(outcome, .transientPaste)
+        XCTAssertEqual(mock.restoreCalls, 1)
+        XCTAssertEqual(mock.stringValue, "NEW_COPY_DURING_WAIT", "Stale snapshot must not clobber a copy made during key-up wait")
+        XCTAssertFalse(service.lastRestoreSkippedForChangeCountRace)
+    }
+
+    @MainActor
+    func testLargeClipboardAppearingDuringModifierWaitFallsBack() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let log = EventLog()
+        let service = makeService(pasteboard: mock, log: log, onWait: {
+            // A huge/promised clipboard appears while waiting for key-up.
+            mock.snapshotOverride = .promisedFile
+            mock.changeCount += 1
+        })
+
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
+
+        XCTAssertEqual(outcome, .largeClipboardFallback)
+        XCTAssertEqual(mock.writeCalls, 0, "Must not overwrite a promised-file clipboard")
+        XCTAssertEqual(mock.restoreCalls, 0)
     }
 
     @MainActor

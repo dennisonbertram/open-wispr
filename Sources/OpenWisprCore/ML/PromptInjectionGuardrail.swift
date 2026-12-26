@@ -47,14 +47,34 @@ public enum PromptInjectionGuardrail {
         text.split(whereSeparator: { $0.isWhitespace }).count
     }
 
+    /// Escapes XML prompt delimiters so spoken text can never break out of
+    /// `<dictation>` / `<dictionary>` blocks.
+    public static func escapeDelimitedTags(_ text: String) -> String {
+        var result = text
+        for tag in ["dictation", "dictionary"] {
+            result = result.replacingOccurrences(of: "</\(tag)>", with: "&lt;/\(tag)&gt;", options: [.caseInsensitive])
+            result = result.replacingOccurrences(of: "<\(tag)>", with: "&lt;\(tag)&gt;", options: [.caseInsensitive])
+        }
+        return result
+    }
+
+    /// Normalizes curly typographic apostrophes/quotes for refusal-prefix matching.
+    public static func normalizedForRefusalMatching(_ text: String) -> String {
+        text.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+    }
+
     public static func evaluate(raw: String, cleaned: String) -> GuardrailDecision {
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return .fallbackToRaw(.emptyOutput)
         }
 
-        let lowered = trimmed.lowercased()
-        if let prefix = refusalPrefixes.first(where: { lowered.hasPrefix($0.lowercased()) }) {
+        let lowered = normalizedForRefusalMatching(trimmed)
+        if let prefix = refusalPrefixes.first(where: { lowered.hasPrefix(normalizedForRefusalMatching($0)) }) {
             return .fallbackToRaw(.refusalPrefix(prefix))
         }
 

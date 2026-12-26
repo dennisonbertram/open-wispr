@@ -134,7 +134,7 @@ public struct MeetingsWorkspaceView: View {
                 .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous).fill(EditorialPaper.bgSurface))
                 .overlay(
                     RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
-                        .strokeBorder(searchFocused ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: searchFocused ? 2 : 1)
+                        .strokeBorder(searchFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl, lineWidth: searchFocused ? 2 : 1)
                 )
                 Spacer(minLength: 0)
             }
