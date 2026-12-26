@@ -91,6 +91,19 @@ public struct SettingsView: View {
     private var permissionsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Permissions")
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: model.hotkeyListenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(model.hotkeyListenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                    .accessibilityHidden(true)
+                Text(model.hotkeyListenerActive
+                    ? "Shortcut listener: Active — hold your push-to-talk key to dictate."
+                    : "Shortcut listener: Not active — grant Input Monitoring and Accessibility, then click Restart Open Wispr.")
+                    .font(EditorialPaper.label)
+                    .foregroundStyle(model.hotkeyListenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
             ForEach(PermissionKind.allCases) { kind in
                 let state = permissions.state(for: kind)
                 HStack(spacing: 10) {
@@ -113,7 +126,7 @@ public struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
             }
-            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
+            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. Builds are signed with a stable identity so grants persist across rebuilds.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

@@ -70,13 +70,23 @@ public final class OnboardingFlowModel: ObservableObject {
     @Published public private(set) var launchAtLoginEnabled: Bool
     @Published public private(set) var rawASRRecommended = false
     @Published public var practiceText: String = ""
-    @Published public var primaryPTTKey: OnboardingPTTKey = .fn
-    @Published public var externalKeyboardFallback: OnboardingPTTKey = .rightCommand
+    @Published public var primaryPTTKey: OnboardingPTTKey = .fn {
+        didSet { if oldValue != primaryPTTKey { onHotkeySelectionChanged?() } }
+    }
+    @Published public var externalKeyboardFallback: OnboardingPTTKey = .rightCommand {
+        didSet { if oldValue != externalKeyboardFallback { onHotkeySelectionChanged?() } }
+    }
+    /// Live status of the event tap so the wizard shows whether the shortcut is
+    /// actually armed (not just whether TCC reports Granted).
+    @Published public var listenerActive: Bool = false
     @Published public private(set) var isComplete: Bool
     @Published public var lastError: String?
     /// Called after TCC state refreshes so the app can start the event tap as soon
     /// as permissions are granted during onboarding.
     public var onPermissionsChanged: (@MainActor () -> Void)?
+    /// Called immediately when the user picks a different PTT key so the listener
+    /// matches the shortcut shown in the practice box before setup finishes.
+    public var onHotkeySelectionChanged: (@MainActor () -> Void)?
 
     public let manifest: ModelManifest?
     public let dataRoot: URL

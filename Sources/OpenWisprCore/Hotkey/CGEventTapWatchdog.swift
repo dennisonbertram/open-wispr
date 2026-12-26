@@ -51,8 +51,8 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
 
     private let state: OSAllocatedUnfairLock<State>
     private let running = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let generation = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     private let callbackQueue = DispatchQueue(label: "com.openwispr.hotkey.callback", qos: .userInteractive)
-    private let startSemaphore = DispatchSemaphore(value: 0)
     private let logger = PrivacyLogger(category: .hotkey)
 
     /// Invoked on a dedicated serial queue for every emitted `HotkeyAction`.
@@ -80,17 +80,28 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
     @MainActor
     @discardableResult
     public func start() -> Bool {
-        if isRunning { return true }
+        if isRunning && isTapEnabled { return true }
+        if isRunning { stop() }
+        let token = generation.withLock { value -> UInt64 in
+            value += 1
+            return value
+        }
         running.withLock { $0 = true }
+        let startSemaphore = DispatchSemaphore(value: 0)
         let thread = Thread { [weak self] in
-            self?.runTapThread()
+            self?.runTapThread(semaphore: startSemaphore, token: token)
         }
         thread.name = "com.openwispr.hotkey.tap"
         thread.qualityOfService = .userInteractive
         thread.start()
         let created = startSemaphore.wait(timeout: .now() + 1.5) == .success
         if !created || !isTapEnabled {
-            running.withLock { $0 = false }
+            let stillCurrent = generation.withLock { value -> Bool in
+                guard value == token else { return false }
+                value += 1
+                return true
+            }
+            if stillCurrent { running.withLock { $0 = false } }
             return false
         }
         return true
@@ -98,6 +109,7 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
 
     @MainActor
     public func stop() {
+        generation.withLock { $0 += 1 }
         running.withLock { $0 = false }
         let snapshot: StopSnapshot = state.withLock { s in
             let value = StopSnapshot(
@@ -106,6 +118,7 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
                 lockObservers: s.resources.screenLockObservers,
                 wsObservers: s.resources.workspaceObservers
             )
+            s.resources.enabled = false
             s.resources.screenLockObservers.removeAll()
             s.resources.workspaceObservers.removeAll()
             return value
@@ -126,7 +139,12 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
 
     // MARK: - Tap thread
 
-    private func runTapThread() {
+    private func runTapThread(semaphore: DispatchSemaphore, token: UInt64) {
+        func isCurrent() -> Bool { generation.withLock { $0 == token } }
+        guard isCurrent() else {
+            semaphore.signal()
+            return
+        }
         let mask: CGEventMask =
             (CGEventMask(1) << CGEventMask(CGEventType.flagsChanged.rawValue))
             | (CGEventMask(1) << CGEventMask(CGEventType.keyDown.rawValue))
@@ -140,14 +158,19 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
             callback: Self.tapCallback,
             userInfo: userInfo
         ) else {
-            running.withLock { $0 = false }
-            startSemaphore.signal()
+            if isCurrent() { running.withLock { $0 = false } }
+            semaphore.signal()
+            return
+        }
+        guard isCurrent() else {
+            CFMachPortInvalidate(tap)
+            semaphore.signal()
             return
         }
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             CFMachPortInvalidate(tap)
-            running.withLock { $0 = false }
-            startSemaphore.signal()
+            if isCurrent() { running.withLock { $0 = false } }
+            semaphore.signal()
             return
         }
         let runLoop = CFRunLoopGetCurrent()
@@ -165,18 +188,22 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
         }
         installScreenLockObservers()
         logger.log(.hotkeyState, detail: "eventTapStarted")
-        startSemaphore.signal()
+        semaphore.signal()
         CFRunLoopRun()
 
-        // Cleanup after the run loop is stopped.
+        // Cleanup after the run loop is stopped. Only clear shared state if this
+        // tap still owns the current generation (a restart may already own it).
         CGEvent.tapEnable(tap: tap, enable: false)
         CFRunLoopRemoveSource(runLoop, source, .commonModes)
         CFMachPortInvalidate(tap)
-        state.withLock { s in
-            s.resources.enabled = false
-            s.resources.tapPort = nil
-            s.resources.runLoop = nil
-            s.resources.source = nil
+        if isCurrent() {
+            state.withLock { s in
+                s.resources.enabled = false
+                s.resources.tapPort = nil
+                s.resources.runLoop = nil
+                s.resources.source = nil
+            }
+            running.withLock { $0 = false }
         }
     }
 

@@ -87,7 +87,7 @@ public struct OnboardingView: View {
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("This development build is ad-hoc signed: after a rebuild, remove the old “OpenWispr” entry with − in System Settings and re-add the app, or run: tccutil reset ListenEvent com.openwispr.app && tccutil reset Accessibility com.openwispr.app")
+                    Text("If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -319,6 +319,20 @@ public struct OnboardingView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Selected push-to-talk shortcut: \(model.primaryPTTKey.title), or \(model.externalKeyboardFallback.title)")
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: model.listenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(model.listenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                        .accessibilityHidden(true)
+                    Text(model.listenerActive
+                        ? "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate."
+                        : "Shortcut listener not armed yet — grant Input Monitoring and Accessibility above, then click Restart Open Wispr.")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(model.listenerActive ? EditorialPaper.brandTeal : EditorialPaper.accentAmber)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(model.listenerActive ? "Shortcut listener active" : "Shortcut listener not active yet")
                 if model.isAltGrWarningVisible {
                     Text("On ISO keyboards, Right Option is AltGr and may type special characters. Pick Right ⌘ or F13–F19 instead if you use AltGr layouts.")
                         .font(EditorialPaper.caption)

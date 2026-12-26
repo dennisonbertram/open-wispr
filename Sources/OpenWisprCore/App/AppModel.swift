@@ -42,6 +42,8 @@ public final class AppModel: ObservableObject {
     @Published public var flowBarState: FlowBarState = .idle
     @Published public var privacyStatus: PrivacyStatus = .localOnly
     @Published public var tccHealth: TCCHealthStatus = .unknown
+    /// True only when the CGEventTap is created and enabled (permissions granted).
+    @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
     @Published public var lastDictation: String?

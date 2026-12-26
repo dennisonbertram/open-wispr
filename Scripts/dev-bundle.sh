@@ -63,11 +63,31 @@ if [[ "$BUILT_WITH_XCODE" == "1" && ! -f "$APP/Contents/Resources/mlx-swift_Cmlx
     echo "WARNING: MLX default.metallib missing from the app bundle; Qwen3-4B GPU inference may fail." >&2
 fi
 
-# Ad-hoc sign with hardened runtime + entitlements (local dev; Developer ID in release).
-if ! codesign --force --sign - --options runtime --timestamp=none \
-    --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP" 2>/dev/null; then
-    codesign --force --sign - --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
+# Sign with a stable local identity so macOS TCC grants (Input Monitoring,
+# Accessibility, Microphone) survive rebuilds. Ad-hoc signatures change their
+# CDHash on every build, which silently invalidates those grants.
+CODESIGN_IDENTITY="${OPEN_WISPR_CODESIGN_IDENTITY:-}"
+if [[ -z "$CODESIGN_IDENTITY" ]]; then
+    CODESIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
 fi
+if [[ -z "$CODESIGN_IDENTITY" ]]; then
+    CODESIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/Apple Development/ { print $2; exit }')"
+fi
+
+if [[ -n "$CODESIGN_IDENTITY" ]]; then
+    echo "==> Signing with: $CODESIGN_IDENTITY"
+    codesign --force --sign "$CODESIGN_IDENTITY" --options runtime --timestamp=none \
+        --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
+else
+    echo "WARNING: no Developer ID / Apple Development identity found; using ad-hoc signing (permission grants will reset on every rebuild)." >&2
+    if ! codesign --force --sign - --options runtime --timestamp=none \
+        --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP" 2>/dev/null; then
+        codesign --force --sign - --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
+    fi
+fi
+codesign --verify --deep --strict --verbose=1 "$APP"
 
 # Install a copy to a visible location so the macOS System Settings "+" picker
 # can select it (the .build folder is hidden from file pickers).

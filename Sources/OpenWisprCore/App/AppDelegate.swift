@@ -25,6 +25,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     // STEP-03/04: hotkey + local dictation ML
     private var hotkeyCoordinator: HotkeyCoordinator!
     private var hotkeyRetryTimer: Timer?
+    private var hotkeyStatusTimer: Timer?
     private var dictationAudioCapture: DictationAudioCapture!
     private var dictationPipeline: DictationPipeline!
     private var parakeetTranscriber: FluidAudioParakeetTranscriber!
@@ -115,6 +116,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         // until macOS grants Input Monitoring/Accessibility, so fn works in the
         // onboarding practice box as soon as permissions are granted.
         attemptHotkeyStart()
+        startHotkeyStatusTimer()
+    }
+
+    private func startHotkeyStatusTimer() {
+        let timer = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshHotkeyStatus()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hotkeyStatusTimer = timer
+        refreshHotkeyStatus()
+    }
+
+    private func refreshHotkeyStatus() {
+        let active = hotkeyCoordinator?.isActive ?? false
+        if model.hotkeyListenerActive != active { model.hotkeyListenerActive = active }
+        if let onboardingModel, onboardingModel.listenerActive != active {
+            onboardingModel.listenerActive = active
+        }
+        if active {
+            hotkeyRetryTimer?.invalidate()
+            hotkeyRetryTimer = nil
+        } else if hotkeyCoordinator != nil {
+            // Re-arm automatically if the tap died or permissions are granted later.
+            startHotkeyRetryIfNeeded()
+        }
     }
 
     private func attemptHotkeyStart() {
@@ -156,6 +184,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     public func applicationWillTerminate(_ notification: Notification) {
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil
+        hotkeyStatusTimer?.invalidate()
+        hotkeyStatusTimer = nil
         meetingDetector?.stopMonitoring()
         dualEngine?.stop()
         hotkeyCoordinator?.stop()
@@ -201,6 +231,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let flowModel = OnboardingFlowModel()
         flowModel.onPermissionsChanged = { [weak self] in
             self?.attemptHotkeyStart()
+        }
+        flowModel.onHotkeySelectionChanged = { [weak self] in
+            self?.applyOnboardingHotkeySelection()
         }
         onboardingModel = flowModel
         let rootView = OnboardingView(model: flowModel) { [weak self] in
@@ -685,6 +718,36 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             hideDuringScreenShare: hideDuringMeeting
         )
         flowBar?.render(effective)
+    }
+
+    private func applyOnboardingHotkeySelection() {
+        guard let flowModel = onboardingModel else { return }
+        let current = currentHotkeyConfiguration()
+        let primary = Self.pttKey(from: flowModel.primaryPTTKey)
+        var secondary: PTTKey? = Self.pttKey(from: flowModel.externalKeyboardFallback)
+        if secondary == primary { secondary = nil }
+        let configuration = HotkeyConfiguration(
+            activationMode: current.activationMode,
+            primaryKey: primary,
+            secondaryKey: secondary,
+            pasteRestoreDelayMs: current.pasteRestoreDelayMs
+        )
+        hotkeyCoordinator?.updateConfiguration(configuration)
+    }
+
+    private static func pttKey(from key: OnboardingPTTKey) -> PTTKey {
+        switch key {
+        case .fn: return .fn
+        case .rightCommand: return .rightCommand
+        case .rightOption: return .rightOption
+        case .f13: return .f13
+        case .f14: return .f14
+        case .f15: return .f15
+        case .f16: return .f16
+        case .f17: return .f17
+        case .f18: return .f18
+        case .f19: return .f19
+        }
     }
 
     private func applyPreferences() {
