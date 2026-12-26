@@ -1,6 +1,6 @@
 # Liquid Glass visual review
 
-Date: 2026-12-26. Base commit: c5be6d7. Changes are uncommitted in the working tree.
+Date: 2026-12-26. Base commit: c5be6d7. Changes committed on branch `glass-opus-polish` (CI-tested, merged to `main`).
 
 ## Status
 
@@ -8,7 +8,7 @@ Date: 2026-12-26. Base commit: c5be6d7. Changes are uncommitted in the working t
 |---|---|
 | `swift build --scratch-path .build-opus` | Passes |
 | `./Scripts/dev-bundle.sh` | Passes with xcodebuild; signed, installed to `/Applications/OpenWispr.app`, and running |
-| `swift test --scratch-path .build-opus` | **Not run.** The Mac Studio is offline, test suites are not allowed on the MacBook, and the only GitHub workflow is `pages.yml`, which does not run tests. Pushing a branch will not test this until a test workflow is added |
+| Swift tests | **Passed** — 157 tests, 0 failures in GitHub Actions on the `macos-26` arm64 runner with Xcode 26.3 ([run 51990277265](https://github.com/dennisonbertram/open-wispr/actions/runs/51990277265)). Local MacBook test runs were intentionally skipped per the Mac Studio rule (Studio offline); `.github/workflows/tests.yml` now runs the suite in CI. |
 | Token spot check with grep | `EditorialPaper.swift` has all seven required hex values and no `rgba`; `Components.swift` contains `EditorialPaper.borderControl`. This does not replace the tests |
 | Live app, dark appearance | Inspected: Meetings (empty), Settings, onboarding (top), Flow Bar (idle and listening) |
 | Live Flow Bar while listening | Inspected in dark appearance from one still: nine distinct white bars, a readable `fn` keycap, and an unclipped, vertically centered capsule. No fix needed |
@@ -34,6 +34,7 @@ In the main window:
 
 - The sidebar and menu bar badge said "TCC Not Checked" until onboarding was finished. It now follows the live core permissions and reads "Permissions OK" or "Permissions Needed" (amber). It refreshes at launch, when the app becomes active, and while onboarding is open. Recovery banner rules are unchanged.
 - In an inactive window macOS removes the teal tint from prominent buttons, which left near-black labels on dark gray. Those labels now switch to primary text, and the selected filter chip switches to teal.
+- A restored window frame could come back mostly off-screen after a display change or automation move; `MainWindowController` now re-centers any frame that is less than 75% visible.
 
 ## Evidence
 
@@ -54,7 +55,6 @@ Offscreen renders (`offscreen-*.png`) check layout and text only. They cannot dr
 
 ## Remaining issues
 
-- Run the full test suite on the Mac Studio, or add a test workflow so CI can run it.
 - Inspect the Flow Bar in its processing, toast and error states. The offscreen renderer produced blank images for them, so there is no visual evidence either way.
 - Inspect the live app in light appearance, plus live Dictionary, a populated Meetings view, the menu bar popover, the meeting banner, Reduce Transparency and Increase Contrast.
 
@@ -81,5 +81,6 @@ Offscreen renders (`offscreen-*.png`) check layout and text only. They cannot dr
 - `Sources/OpenWisprCore/UI/SettingsBYOSection.swift`
 - `Sources/OpenWisprCore/UI/SettingsView.swift`
 - `Sources/OpenWisprCore/UI/SidebarView.swift`
+- `.github/workflows/tests.yml`
 - `docs/liquid-glass-design.md`
 - `docs/glass-visual-review.md` and `docs/glass-visual-review/`
