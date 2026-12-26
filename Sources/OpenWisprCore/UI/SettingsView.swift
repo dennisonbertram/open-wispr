@@ -113,14 +113,20 @@ public struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
             }
-            Text("Toggle switches on in System Settings, then restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
+            Text("If OpenWispr is missing from a System Settings list, click “+” and choose it from your Applications folder — this build is installed at ~/Applications/OpenWispr.app. Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process. This development build is ad-hoc signed, so after a rebuild remove the old “OpenWispr” entry with − and re-add the app if it still shows Not granted.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                AppRelauncher.restartIfAppBundle()
+            HStack(spacing: 8) {
+                PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
+                    AppRelauncher.revealAppInFinder()
+                }
+                .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                    AppRelauncher.restartIfAppBundle()
+                }
+                .accessibilityLabel("Restart Open Wispr to apply permissions")
             }
-            .accessibilityLabel("Restart Open Wispr to apply permissions")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

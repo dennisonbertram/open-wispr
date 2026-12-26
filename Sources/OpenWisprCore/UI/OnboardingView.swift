@@ -83,7 +83,7 @@ public struct OnboardingView: View {
             calendarCard
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Toggle the switch on in System Settings, then restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process.")
+                    Text("If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at ~/Applications/OpenWispr.app. Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -94,10 +94,16 @@ public struct OnboardingView: View {
                 }
                 Spacer(minLength: 8)
                 if model.coreGrantedCount < 3 {
-                    PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                        AppRelauncher.restartIfAppBundle()
+                    VStack(alignment: .trailing, spacing: 6) {
+                        PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
+                            AppRelauncher.revealAppInFinder()
+                        }
+                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                        PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                            AppRelauncher.restartIfAppBundle()
+                        }
+                        .accessibilityLabel("Restart Open Wispr to apply permissions")
                     }
-                    .accessibilityLabel("Restart Open Wispr to apply permissions")
                 }
             }
         }

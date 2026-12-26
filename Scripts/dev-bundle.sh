@@ -69,4 +69,12 @@ if ! codesign --force --sign - --options runtime --timestamp=none \
     codesign --force --sign - --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
 fi
 
+# Install a copy to a visible location so the macOS System Settings "+" picker
+# can select it (the .build folder is hidden from file pickers).
+INSTALL_DIR="${OPEN_WISPR_INSTALL_DIR:-$HOME/Applications}"
+INSTALLED_APP="$INSTALL_DIR/OpenWispr.app"
+mkdir -p "$INSTALL_DIR"
+rm -rf "$INSTALLED_APP"
+ditto "$APP" "$INSTALLED_APP"
 echo "Built $APP (configuration: $CONFIG, xcodebuild: $BUILT_WITH_XCODE)"
+echo "Installed $INSTALLED_APP — launch this copy so permission entries match it."
