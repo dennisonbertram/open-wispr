@@ -92,28 +92,25 @@ public struct IdentifySpeakerModal: View {
 
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                PaperButton("Cancel", role: .secondary, action: onCancel)
-                    .accessibilityLabel("Cancel speaker identification")
-                PaperButton("Apply", systemImage: "checkmark", role: .primary) {
-                    guard let target = draft.resolvedTargetName else { return }
-                    onApply(target, draft.isMerge ? draft.mergeInto : nil, draft.rememberVoice)
+                GlassCluster(spacing: 8) {
+                    HStack(spacing: 8) {
+                        PaperButton("Cancel", role: .secondary, action: onCancel)
+                            .accessibilityLabel("Cancel speaker identification")
+                        PaperButton("Apply", systemImage: "checkmark", role: .primary) {
+                            guard let target = draft.resolvedTargetName else { return }
+                            onApply(target, draft.isMerge ? draft.mergeInto : nil, draft.rememberVoice)
+                        }
+                        .disabled(!draft.canApply)
+                        .opacity(draft.canApply ? 1 : 0.5)
+                        .accessibilityLabel("Apply speaker name")
+                    }
                 }
-                .disabled(!draft.canApply)
-                .opacity(draft.canApply ? 1 : 0.5)
-                .accessibilityLabel("Apply speaker name")
             }
         }
         .padding(18)
         .frame(width: 420, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                .fill(EditorialPaper.bgSurface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                .strokeBorder(EditorialPaper.borderHairline, lineWidth: 1)
-        )
-        .shadow(color: EditorialPaper.floatingShadow, radius: 16, x: 0, y: 10)
+        .glassContentSurface(cornerRadius: GlassDesign.cardRadius)
+        .shadow(color: EditorialPaper.floatingShadow, radius: 18, x: 0, y: 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Identify Speaker")
     }
@@ -152,12 +149,14 @@ public struct IdentifySpeakerModal: View {
                     .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(
-                        Capsule().fill(isSelected ? EditorialPaper.brandTealTint : EditorialPaper.bgSubtle)
-                    )
+                    .glassCapsuleChrome(tint: isSelected ? EditorialPaper.brandTeal : nil, interactive: true)
                     .overlay(
-                        Capsule().strokeBorder(isSelected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 1.5)
+                        Capsule().strokeBorder(
+                            isSelected ? EditorialPaper.brandTeal.opacity(0.5) : Color.clear,
+                            lineWidth: 1.5
+                        )
                     )
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(suggestion.name), \(title)")

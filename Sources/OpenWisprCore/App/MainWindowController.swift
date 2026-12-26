@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Hosts the Editorial Paper main window and toggles the Dock policy:
+/// Hosts the Liquid Glass main window and toggles the Dock policy:
 /// `.accessory` while closed, `.regular` while the window is open.
 @MainActor
 public final class MainWindowController: NSObject, NSWindowDelegate {
@@ -21,10 +21,12 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
         window.title = "Open Wispr"
         window.minSize = NSSize(width: 900, height: 640)
         window.contentMinSize = NSSize(width: 900, height: 640)
-        window.appearance = NSAppearance(named: .aqua)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.backgroundColor = DesignTokens.bgCanvas.nsColor
         window.center()
         window.setFrameAutosaveName("OpenWisprMainWindow")
         window.contentView = NSHostingView(rootView: MainWindowView(model: model, actions: actions))

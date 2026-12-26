@@ -55,9 +55,15 @@ public struct MeetingDetectionBannerView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(EditorialPaper.bgSubtle)
+                            Capsule().fill(EditorialPaper.accentAmber.opacity(0.22))
                             Capsule()
-                                .fill(EditorialPaper.accentCoral)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [EditorialPaper.accentAmber, EditorialPaper.accentCoral],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
                                 .frame(width: geometry.size.width * fraction)
                         }
                     }
@@ -81,12 +87,16 @@ public struct MeetingDetectionBannerView: View {
             .padding(14)
             .frame(width: 340, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .fill(EditorialPaper.bgSurface)
+                GlassChromeBackground(
+                    cornerRadius: GlassDesign.cardRadius,
+                    tint: EditorialPaper.accentAmber.opacity(0.20),
+                    interactive: false
+                )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .strokeBorder(EditorialPaper.borderHairline, lineWidth: 1)
+                RoundedRectangle(cornerRadius: GlassDesign.cardRadius, style: .continuous)
+                    .strokeBorder(EditorialPaper.accentAmber.opacity(0.30), lineWidth: 1)
+                    .allowsHitTesting(false)
             )
             .shadow(color: EditorialPaper.floatingShadow, radius: 15, x: 0, y: 10)
             .accessibilityElement(children: .contain)

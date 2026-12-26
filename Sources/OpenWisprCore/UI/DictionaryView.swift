@@ -11,6 +11,8 @@ public struct DictionaryView: View {
     @State private var replacement = ""
     @State private var filterText = ""
     @State private var validationError: String?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -26,7 +28,6 @@ public struct DictionaryView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(EditorialPaper.bgCanvas)
         .onAppear { model.reloadDictionary() }
     }
 
@@ -44,6 +45,24 @@ public struct DictionaryView: View {
             Text("\(model.dictionaryEntries.count) / \(PersonalDictionaryEngine.maxActiveEntries) active")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textSecondary)
+                .padding(.horizontal, GlassDesign.pillHorizontalPadding)
+                .padding(.vertical, GlassDesign.pillVerticalPadding)
+                .background {
+                    ZStack {
+                        if reduceTransparency {
+                            Capsule().fill(EditorialPaper.bgSurface)
+                        } else {
+                            Capsule().fill(.regularMaterial)
+                            Capsule().fill(EditorialPaper.controlSurfaceTint)
+                        }
+                    }
+                }
+                .overlay(
+                    Capsule().strokeBorder(
+                        GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                        lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+                    )
+                )
                 .accessibilityLabel("\(model.dictionaryEntries.count) of \(PersonalDictionaryEngine.maxActiveEntries) active dictionary terms")
         }
     }
@@ -87,12 +106,16 @@ public struct DictionaryView: View {
 
     private var filterBar: some View {
         HStack(spacing: 10) {
-            PaperTextField(placeholder: "Filter terms", text: $filterText)
-                .frame(maxWidth: 280)
-                .accessibilityLabel("Filter dictionary terms")
-            if !filterText.isEmpty {
-                PaperButton("Clear", role: .ghost) {
-                    filterText = ""
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 10) {
+                    PaperTextField(placeholder: "Filter terms", text: $filterText)
+                        .frame(maxWidth: 280)
+                        .accessibilityLabel("Filter dictionary terms")
+                    if !filterText.isEmpty {
+                        PaperButton("Clear", role: .ghost) {
+                            filterText = ""
+                        }
+                    }
                 }
             }
             Spacer()

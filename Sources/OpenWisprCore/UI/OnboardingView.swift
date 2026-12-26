@@ -28,8 +28,7 @@ public struct OnboardingView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 680, minHeight: 620)
-        .background(EditorialPaper.bgCanvas)
-        .preferredColorScheme(.light)
+        .background { AppWindowGlassBackground() }
         .onAppear {
             model.refreshPermissions()
             startInitialModelDownloadIfNeeded()
@@ -91,15 +90,17 @@ public struct OnboardingView: View {
                     .foregroundStyle(EditorialPaper.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 if model.coreGrantedCount < 3 {
-                    HStack(spacing: 8) {
-                        PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
-                            AppRelauncher.revealAppInFinder()
+                    GlassCluster(spacing: 8) {
+                        HStack(spacing: 8) {
+                            PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
+                                AppRelauncher.revealAppInFinder()
+                            }
+                            .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                            PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                                AppRelauncher.restartIfAppBundle()
+                            }
+                            .accessibilityLabel("Restart Open Wispr to apply permissions")
                         }
-                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                        PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                            AppRelauncher.restartIfAppBundle()
-                        }
-                        .accessibilityLabel("Restart Open Wispr to apply permissions")
                     }
                 }
             }
@@ -159,15 +160,19 @@ public struct OnboardingView: View {
                     .foregroundStyle(EditorialPaper.brandTeal)
                     .accessibilityHidden(true)
             } else {
-                if state == .denied {
-                    PaperButton("Open Settings", role: .secondary) {
-                        model.openSystemSettings(for: kind)
+                GlassCluster(spacing: 8) {
+                    HStack(spacing: 8) {
+                        if state == .denied {
+                            PaperButton("Open Settings", role: .secondary) {
+                                model.openSystemSettings(for: kind)
+                            }
+                        }
+                        PaperButton(grantTitle(for: kind), role: .primary) {
+                            Task { await model.requestPermission(kind) }
+                        }
+                        .accessibilityLabel("Grant \(kind.title)")
                     }
                 }
-                PaperButton(grantTitle(for: kind), role: .primary) {
-                    Task { await model.requestPermission(kind) }
-                }
-                .accessibilityLabel("Grant \(kind.title)")
             }
         }
     }
@@ -187,12 +192,11 @@ public struct OnboardingView: View {
                             .font(EditorialPaper.bodyEmphasis)
                             .foregroundStyle(EditorialPaper.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(stateLabel(.limited))
-                            .font(EditorialPaper.caption)
-                            .foregroundStyle(EditorialPaper.accentAmber)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(EditorialPaper.accentAmberTint))
+                        OnboardingStatusTag(
+                            text: stateLabel(.limited),
+                            color: EditorialPaper.accentAmber,
+                            fill: EditorialPaper.accentAmberTint
+                        )
                     }
                     Text(ControlPermission.limitedSummary)
                         .font(EditorialPaper.caption)
@@ -480,7 +484,12 @@ public struct OnboardingView: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl).fill(EditorialPaper.accentDangerTint))
+                .background {
+                    OnboardingInsetSurface(
+                        cornerRadius: EditorialPaper.radiusCard,
+                        tint: EditorialPaper.accentDangerTint
+                    )
+                }
             }
 
             Text("Downloads start automatically when setup opens. You can cancel and switch to Light ASR-Only if you prefer a smaller download.")
@@ -523,11 +532,14 @@ public struct OnboardingView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard).fill(EditorialPaper.bgSurface))
-            .overlay(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard)
-                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: isSelected ? 2 : 1)
+            .glassContentSurface(
+                cornerRadius: EditorialPaper.radiusCard,
+                tint: isSelected ? EditorialPaper.brandTeal : nil
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
+                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 2)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(tier.title), \(tier.sizeLabel)")
@@ -597,10 +609,10 @@ public struct OnboardingView: View {
     private func keycap(_ title: String) -> some View {
         Text(title)
             .font(EditorialPaper.timestamp)
-            .foregroundStyle(EditorialPaper.pillText)
+            .foregroundStyle(EditorialPaper.textPrimary)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(EditorialPaper.pillBg))
+            .glassChromeSurface(cornerRadius: 6)
     }
 
     private var practiceSection: some View {
@@ -672,5 +684,76 @@ public struct OnboardingView: View {
             .accessibilityLabel("Finish Setup")
         }
         .padding(.top, 4)
+    }
+}
+
+// MARK: - Glass helpers
+
+/// Translucent glass capsule used for inline status tags (e.g. `Limited`).
+private struct OnboardingStatusTag: View {
+    let text: String
+    let color: Color
+    let fill: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    var body: some View {
+        Text(text)
+            .font(EditorialPaper.caption)
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        Capsule().fill(fill)
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(fill.opacity(0.65))
+                    }
+                }
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+                )
+            }
+            .overlay {
+                Capsule().strokeBorder(color.opacity(0.20), lineWidth: GlassDesign.borderWidth)
+            }
+    }
+}
+
+/// Translucent inset surface for inline callouts inside content cards.
+private struct OnboardingInsetSurface: View {
+    let cornerRadius: CGFloat
+    let tint: Color?
+    let fallback: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                shape.fill(fallback)
+            } else {
+                shape.fill(.regularMaterial)
+                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
+            }
+            shape.strokeBorder(
+                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+            )
+        }
+        .compositingGroup()
+        .accessibilityHidden(true)
     }
 }

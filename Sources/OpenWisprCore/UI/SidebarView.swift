@@ -1,6 +1,10 @@
 import SwiftUI
 
 /// Left navigation sidebar for the main window (`VIEW-04`).
+///
+/// Uses the native `.sidebar` vibrancy material (`SidebarGlassBackground`) with
+/// a Liquid Glass selection chrome on the active nav row and a subtle hover
+/// highlight on inactive rows.
 public struct SidebarView: View {
     @ObservedObject private var model: AppModel
 
@@ -22,9 +26,16 @@ public struct SidebarView: View {
             .padding(.top, 20)
             .padding(.bottom, 16)
 
-            VStack(spacing: 4) {
-                ForEach(AppModel.SidebarSection.allCases) { section in
-                    sidebarRow(section)
+            GlassCluster(spacing: 4) {
+                VStack(spacing: 4) {
+                    ForEach(AppModel.SidebarSection.allCases) { section in
+                        SidebarRow(
+                            section: section,
+                            isSelected: model.selectedSection == section
+                        ) {
+                            model.selectedSection = section
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 10)
@@ -40,21 +51,33 @@ public struct SidebarView: View {
         }
         .frame(width: 228)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(EditorialPaper.bgCanvas)
+        .background(SidebarGlassBackground())
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(EditorialPaper.borderHairline)
+                .fill(EditorialPaper.glassStroke)
                 .frame(width: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sidebar navigation")
     }
+}
 
-    private func sidebarRow(_ section: AppModel.SidebarSection) -> some View {
-        let isSelected = model.selectedSection == section
-        return Button {
-            model.selectedSection = section
-        } label: {
+/// Single sidebar navigation row with Liquid Glass selection chrome.
+private struct SidebarRow: View {
+    let section: AppModel.SidebarSection
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    private var rowShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+    }
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: section.symbol)
                     .font(.system(size: 13, weight: .medium))
@@ -66,14 +89,42 @@ public struct SidebarView: View {
             .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
-                    .fill(isSelected ? EditorialPaper.brandTealTint : Color.clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous))
+            .background(rowBackground)
+            .contentShape(rowShape)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: GlassDesign.animationDuration)) {
+                isHovering = hovering
+            }
+        }
         .accessibilityLabel(section.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var rowBackground: some View {
+        if isSelected {
+            GlassChromeBackground(
+                cornerRadius: 12,
+                tint: EditorialPaper.brandTeal.opacity(0.28),
+                interactive: true
+            )
+            .overlay(
+                rowShape
+                    .strokeBorder(EditorialPaper.brandTeal.opacity(0.22), lineWidth: 1)
+                    .allowsHitTesting(false)
+            )
+        } else if isHovering {
+            rowShape
+                .fill(EditorialPaper.glassHighlight.opacity(0.10))
+                .overlay(
+                    rowShape
+                        .strokeBorder(EditorialPaper.glassStroke.opacity(0.5), lineWidth: 1)
+                        .allowsHitTesting(false)
+                )
+        } else {
+            Color.clear
+        }
     }
 }

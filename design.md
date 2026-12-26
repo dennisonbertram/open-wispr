@@ -1,5 +1,7 @@
 # Design System: Open Wispr
 
+> **Design update (2026-12-26): Liquid Glass adopted.** The app now follows Apple's macOS Liquid Glass design system: translucent functional glass for navigation, controls, Flow Bar, banners, and modals; standard translucent materials for content cards and transcripts; native SF typography; adaptive light/dark appearance; and material fallbacks on macOS 14–15. The original Editorial Paper tokens remain the canonical light palette and WCAG contrast source, and the brand teal (`#034F46`) is retained as the glass tint. See [docs/liquid-glass-design.md](docs/liquid-glass-design.md) for the full review and before/after mapping. The section below is kept for historical context.
+
 ## Chosen Direction: Editorial Paper ("Warm Studio", inspired by Wispr Flow)
 
 We explored three directions in [mockups/directions.html](mockups/directions.html):

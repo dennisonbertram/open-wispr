@@ -43,7 +43,14 @@ public struct RecoveryBannersView: View {
                             .lineLimit(2)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(EditorialPaper.bgSurface))
+                            .background {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(EditorialPaper.controlSurfaceTint)
+                            }
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(EditorialPaper.glassStroke.opacity(0.6), lineWidth: 1)
+                            }
                         PaperButton("Copy", systemImage: "doc.on.doc", role: .secondary) {
                             onAction(.copyTCCResetHint)
                         }
@@ -63,7 +70,7 @@ public struct RecoveryBannersView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(EditorialPaper.accentAmberTint)
+        .glassContentSurface(cornerRadius: 0, tint: EditorialPaper.accentAmber)
         .overlay(alignment: .bottom) {
             Rectangle().fill(EditorialPaper.accentAmber.opacity(0.35)).frame(height: 1)
         }

@@ -45,7 +45,7 @@ public struct SettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(EditorialPaper.bgCanvas)
+        .background { AppWindowGlassBackground() }
         .overlay { WipeConfirmationOverlay(viewModel: viewModel) }
         .onAppear {
             // Reflect the live app privacy state (e.g. after onboarding or validation).
@@ -132,15 +132,17 @@ public struct SettingsView: View {
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
-                    AppRelauncher.revealAppInFinder()
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
+                        AppRelauncher.revealAppInFinder()
+                    }
+                    .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                    PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                        AppRelauncher.restartIfAppBundle()
+                    }
+                    .accessibilityLabel("Restart Open Wispr to apply permissions")
                 }
-                .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                    AppRelauncher.restartIfAppBundle()
-                }
-                .accessibilityLabel("Restart Open Wispr to apply permissions")
             }
         }
         .padding(16)
@@ -165,12 +167,11 @@ public struct SettingsView: View {
                             .font(EditorialPaper.label)
                             .foregroundStyle(EditorialPaper.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(permissionLabel(kind: kind, state: state))
-                            .font(EditorialPaper.caption)
-                            .foregroundStyle(EditorialPaper.accentAmber)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(EditorialPaper.accentAmberTint))
+                        SettingsStatusTag(
+                            text: permissionLabel(kind: kind, state: state),
+                            color: EditorialPaper.accentAmber,
+                            fill: EditorialPaper.accentAmberTint
+                        )
                     }
                     Text(ControlPermission.limitedSummary)
                         .font(EditorialPaper.caption)
@@ -309,7 +310,12 @@ public struct SettingsView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.accentAmberTint))
+                .background {
+                    SettingsInsetSurface(
+                        cornerRadius: EditorialPaper.radiusCard,
+                        tint: EditorialPaper.accentAmberTint
+                    )
+                }
                 .accessibilityLabel("ISO AltGr warning for Right Option")
             }
             row("Paste-restore delay") {
@@ -396,7 +402,9 @@ public struct SettingsView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.bgSubtle))
+            .background {
+                SettingsInsetSurface(cornerRadius: EditorialPaper.radiusCard)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -532,7 +540,9 @@ public struct SettingsView: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.bgSubtle))
+            .background {
+                SettingsInsetSurface(cornerRadius: EditorialPaper.radiusCard)
+            }
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -551,7 +561,12 @@ public struct SettingsView: View {
                 .accessibilityLabel("Uninstall Open Wispr and wipe all data")
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.accentDangerTint))
+            .background {
+                SettingsInsetSurface(
+                    cornerRadius: EditorialPaper.radiusCard,
+                    tint: EditorialPaper.accentDangerTint
+                )
+            }
 
             if let error = viewModel.errorMessage {
                 Text(error)
@@ -574,5 +589,76 @@ public struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             viewModel.setObsidianFolder(url.path)
         }
+    }
+}
+
+// MARK: - Glass helpers
+
+/// Translucent glass capsule used for inline status tags (e.g. `Limited`).
+private struct SettingsStatusTag: View {
+    let text: String
+    let color: Color
+    let fill: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    var body: some View {
+        Text(text)
+            .font(EditorialPaper.caption)
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        Capsule().fill(fill)
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(fill.opacity(0.65))
+                    }
+                }
+            }
+            .overlay {
+                Capsule().strokeBorder(
+                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+                )
+            }
+            .overlay {
+                Capsule().strokeBorder(color.opacity(0.20), lineWidth: GlassDesign.borderWidth)
+            }
+    }
+}
+
+/// Translucent inset surface for rows and callouts inside content cards.
+private struct SettingsInsetSurface: View {
+    let cornerRadius: CGFloat
+    let tint: Color?
+    let fallback: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                shape.fill(fallback)
+            } else {
+                shape.fill(.regularMaterial)
+                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
+            }
+            shape.strokeBorder(
+                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+            )
+        }
+        .compositingGroup()
+        .accessibilityHidden(true)
     }
 }

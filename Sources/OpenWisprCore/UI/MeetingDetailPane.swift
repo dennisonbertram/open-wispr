@@ -24,6 +24,8 @@ struct MeetingDetailPane: View {
     @State private var speakerModal: SpeakerModalContext?
     @State private var activeHighlightID: String?
     @State private var confirmDelete = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     private let liveTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     init(
@@ -65,7 +67,6 @@ struct MeetingDetailPane: View {
                 }
                 .padding(24)
             }
-            .background(EditorialPaper.bgSurface)
             .onAppear {
                 load()
                 if let highlightedTurnID {
@@ -141,19 +142,21 @@ struct MeetingDetailPane: View {
                 }
             }
             Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                PaperButton("Copy Markdown", systemImage: "doc.on.doc", role: .secondary) {
-                    actions.copyMarkdown(meetingID)
+            GlassCluster(spacing: 8) {
+                HStack(spacing: 8) {
+                    PaperButton("Copy Markdown", systemImage: "doc.on.doc", role: .secondary) {
+                        actions.copyMarkdown(meetingID)
+                    }
+                    .accessibilityLabel("Copy Meeting as Markdown")
+                    PaperButton("Export .md", systemImage: "square.and.arrow.up", role: .secondary) {
+                        actions.exportMarkdown(meetingID)
+                    }
+                    .accessibilityLabel("Export meeting as Markdown file")
+                    PaperButton("Delete", systemImage: "trash", role: .danger) {
+                        confirmDelete = true
+                    }
+                    .accessibilityLabel("Delete meeting")
                 }
-                .accessibilityLabel("Copy Meeting as Markdown")
-                PaperButton("Export .md", systemImage: "square.and.arrow.up", role: .secondary) {
-                    actions.exportMarkdown(meetingID)
-                }
-                .accessibilityLabel("Export meeting as Markdown file")
-                PaperButton("Delete", systemImage: "trash", role: .danger) {
-                    confirmDelete = true
-                }
-                .accessibilityLabel("Delete meeting")
             }
         }
     }
@@ -175,7 +178,7 @@ struct MeetingDetailPane: View {
                 Spacer(minLength: 0)
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(EditorialPaper.accentDangerTint))
+            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
             .accessibilityLabel("Recording in progress, elapsed \(DurationFormatter.clock(elapsed))")
         }
     }
@@ -213,7 +216,7 @@ struct MeetingDetailPane: View {
             Spacer(minLength: 0)
         }
         .overlay(alignment: .bottom) {
-            Rectangle().fill(EditorialPaper.borderHairline).frame(height: 1)
+            Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(height: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Meeting detail tabs")
@@ -256,7 +259,7 @@ struct MeetingDetailPane: View {
                     Spacer(minLength: 0)
                 }
                 .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(EditorialPaper.accentAmberTint))
+                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
                 .accessibilityLabel("Summary notice: \(notice)")
             }
 
@@ -370,9 +373,14 @@ struct MeetingDetailPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .paperCard()
             } else {
-                ForEach(turns) { turn in
-                    transcriptRow(turn)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(turns) { turn in
+                        transcriptRow(turn)
+                    }
                 }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
             }
         }
     }
@@ -401,12 +409,12 @@ struct MeetingDetailPane: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isHighlighted ? EditorialPaper.brandTealTint : Color.clear)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isHighlighted ? EditorialPaper.brandTeal.opacity(0.14) : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(isHighlighted ? EditorialPaper.brandTeal.opacity(0.6) : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isHighlighted ? EditorialPaper.brandTeal.opacity(0.55) : Color.clear, lineWidth: GlassDesign.borderWidth)
         )
         .id(turn.id)
         .accessibilityElement(children: .combine)
@@ -440,8 +448,23 @@ struct MeetingDetailPane: View {
         .foregroundStyle(EditorialPaper.brandTeal)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(EditorialPaper.brandTealTint))
-        .overlay(Capsule().strokeBorder(EditorialPaper.brandTeal.opacity(0.25), lineWidth: 1))
+        .background {
+            ZStack {
+                if reduceTransparency {
+                    Capsule().fill(EditorialPaper.brandTealTint)
+                } else {
+                    Capsule().fill(.regularMaterial)
+                    Capsule().fill(EditorialPaper.brandTeal.opacity(0.16))
+                }
+            }
+        }
+        .overlay(
+            Capsule().strokeBorder(
+                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+            )
+        )
+        .overlay(Capsule().strokeBorder(EditorialPaper.brandTeal.opacity(0.28), lineWidth: GlassDesign.borderWidth))
         .accessibilityLabel("You, from your microphone, locked")
     }
 
@@ -461,7 +484,22 @@ struct MeetingDetailPane: View {
             .foregroundStyle(EditorialPaper.accentAmber)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(EditorialPaper.accentAmberTint))
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        Capsule().fill(EditorialPaper.accentAmberTint)
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(EditorialPaper.accentAmber.opacity(0.18))
+                    }
+                }
+            }
+            .overlay(
+                Capsule().strokeBorder(
+                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+                )
+            )
             .overlay(
                 Capsule().strokeBorder(
                     EditorialPaper.accentAmber,
@@ -484,8 +522,23 @@ struct MeetingDetailPane: View {
             .foregroundStyle(EditorialPaper.namedFg)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(EditorialPaper.namedBg))
-            .overlay(Capsule().strokeBorder(EditorialPaper.namedFg.opacity(0.2), lineWidth: 1))
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        Capsule().fill(EditorialPaper.namedBg)
+                    } else {
+                        Capsule().fill(.regularMaterial)
+                        Capsule().fill(EditorialPaper.namedBg.opacity(0.72))
+                    }
+                }
+            }
+            .overlay(
+                Capsule().strokeBorder(
+                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+                )
+            )
+            .overlay(Capsule().strokeBorder(EditorialPaper.namedFg.opacity(0.25), lineWidth: GlassDesign.borderWidth))
             .accessibilityValue(turn.voiceprintID != nil ? "Matched local voiceprint" : "Named speaker")
         }
     }

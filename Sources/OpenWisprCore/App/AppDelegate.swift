@@ -53,8 +53,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.appearance = NSAppearance(named: .aqua)
-
         let openedDatabase: DatabaseManager?
         do {
             openedDatabase = try DatabaseManager()
@@ -249,7 +247,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         )
         window.title = "Open Wispr Setup"
         window.minSize = NSSize(width: 680, height: 620)
-        window.appearance = NSAppearance(named: .aqua)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.center()

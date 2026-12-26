@@ -28,17 +28,18 @@ public struct MeetingsShellView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(EditorialPaper.accentAmberTint)
+                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
                 .accessibilityLabel("Warning: \(alert)")
             }
             header
             searchBar
-            Divider().overlay(EditorialPaper.borderHairline)
+            Divider().overlay(EditorialPaper.borderHairline.opacity(0.75))
             content
         }
-        .background(EditorialPaper.bgCanvas)
         .confirmationDialog(
             "Delete this meeting permanently?",
             isPresented: Binding(
@@ -117,12 +118,16 @@ public struct MeetingsShellView: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 6) {
-                FilterChip(title: "All", isSelected: model.platformFilter == nil) {
-                    model.platformFilter = nil
-                }
-                ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
-                    FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
-                        model.platformFilter = platform
+                GlassCluster(spacing: 6) {
+                    HStack(spacing: 6) {
+                        FilterChip(title: "All", isSelected: model.platformFilter == nil) {
+                            model.platformFilter = nil
+                        }
+                        ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
+                            FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
+                                model.platformFilter = platform
+                            }
+                        }
                     }
                 }
                 Spacer(minLength: 0)
@@ -160,10 +165,11 @@ public struct MeetingsShellView: View {
             HStack(spacing: 0) {
                 meetingList(visible)
                     .frame(width: 320)
-                Rectangle().fill(EditorialPaper.borderHairline).frame(width: 1)
+                Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(width: 1)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .glassContentSurface(cornerRadius: 0)
         }
     }
 
@@ -182,7 +188,6 @@ public struct MeetingsShellView: View {
             }
             .padding(16)
         }
-        .background(EditorialPaper.bgCanvas)
     }
 
     @ViewBuilder
@@ -218,14 +223,12 @@ public struct MeetingsShellView: View {
                 }
                 .padding(24)
             }
-            .background(EditorialPaper.bgSurface)
         } else {
             EmptyStateView(
                 symbol: "text.bubble",
                 title: "Select a meeting",
                 message: "Choose a meeting from the list to review its transcript and summary."
             )
-            .background(EditorialPaper.bgSurface)
         }
     }
 }
@@ -248,10 +251,17 @@ public struct FilterChip: View {
             Text(title)
                 .font(EditorialPaper.caption)
                 .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(isSelected ? EditorialPaper.brandTealTint : EditorialPaper.bgSubtle))
+                .padding(.horizontal, GlassDesign.pillHorizontalPadding)
+                .padding(.vertical, GlassDesign.pillVerticalPadding)
+                .glassCapsuleChrome(tint: isSelected ? EditorialPaper.brandTeal : nil, interactive: true)
+                .overlay(
+                    Capsule().strokeBorder(
+                        isSelected ? EditorialPaper.brandTeal.opacity(0.45) : Color.clear,
+                        lineWidth: GlassDesign.borderWidth
+                    )
+                )
                 .overlay(Capsule().strokeBorder(EditorialPaper.focusRing, lineWidth: isFocused ? 2 : 0))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .focused($isFocused)
@@ -304,15 +314,18 @@ public struct MeetingRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .fill(EditorialPaper.bgSurface)
+            .glassContentSurface(
+                cornerRadius: GlassDesign.calloutRadius,
+                tint: isSelected ? EditorialPaper.brandTeal : nil
             )
             .overlay(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: isSelected ? 2 : 1)
+                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? EditorialPaper.brandTeal : EditorialPaper.glassStroke,
+                        lineWidth: isSelected ? 1.5 : GlassDesign.borderWidth
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -370,7 +383,9 @@ public struct MeetingTurnsView: View {
                 }
             }
         }
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
         .onChange(of: meetingID) { _, newValue in
             turns = (try? database?.turns(meetingID: newValue)) ?? []
         }

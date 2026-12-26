@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open Wispr — Voice in. Text out. Nothing leaves your Mac.</title>
+  <meta name="description" content="Open Wispr is a free, local-first macOS dictation and meeting transcription app for Apple Silicon. Hold fn to dictate anywhere, capture Zoom, Google Meet and Slack Huddles without bots or Screen Recording, and keep 0 bytes outbound by default.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f7f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#07110f" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://dennisonbertram.github.io/open-wispr/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Open Wispr — Voice in. Text out. Nothing leaves your Mac.">
+  <meta property="og:description" content="Local-first macOS push-to-talk dictation and bot-free meeting transcription for Apple Silicon. 0 bytes outbound network by default.">
+  <meta property="og:url" content="https://dennisonbertram.github.io/open-wispr/">
+  <meta property="og:image" content="https://dennisonbertram.github.io/open-wispr/assets/app-main.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+    <span class="orb orb-4"></span>
+  </div>
+
+  <header class="site-header" id="top">
+    <div class="container">
+      <nav class="nav specular" aria-label="Primary">
+        <a class="brand" href="#top" aria-label="Open Wispr home">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="owLogoNav" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#0E9A8A"/>
+                <stop offset="0.55" stop-color="#05695E"/>
+                <stop offset="1" stop-color="#034F46"/>
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="9" fill="url(#owLogoNav)"/>
+            <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.38"/>
+            <g fill="#FFFFFF">
+              <rect x="5.9" y="12.5" width="2.6" height="7" rx="1.3"/>
+              <rect x="10.3" y="9.5" width="2.6" height="13" rx="1.3"/>
+              <rect x="14.7" y="7" width="2.6" height="18" rx="1.3"/>
+              <rect x="19.1" y="10" width="2.6" height="12" rx="1.3"/>
+              <rect x="23.5" y="13" width="2.6" height="6" rx="1.3"/>
+            </g>
+          </svg>
+          <span class="brand-word">Open Wispr</span>
+        </a>
+
+        <button class="nav-toggle" type="button" aria-controls="nav-menu" aria-expanded="false" aria-label="Open menu">
+          <svg class="icon-menu" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+          <svg class="icon-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+
+        <div class="nav-menu" id="nav-menu">
+          <ul class="nav-links">
+            <li><a href="#features">Features</a></li>
+            <li><a href="#privacy">Privacy</a></li>
+            <li><a href="#models">Models</a></li>
+            <li><a href="#download">Download</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+          <a class="btn btn-primary btn-sm nav-cta" href="https://github.com/dennisonbertram/open-wispr" target="_blank" rel="noopener">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+              <path d="M12 .5C5.73.5.66 5.57.66 11.84c0 5.01 3.25 9.26 7.76 10.76.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.16.69-3.83-1.34-3.83-1.34-.52-1.31-1.26-1.66-1.26-1.66-1.03-.7.08-.69.08-.69 1.14.08 1.74 1.17 1.74 1.17 1.01 1.73 2.66 1.23 3.31.94.1-.73.4-1.23.72-1.51-2.52-.29-5.17-1.26-5.17-5.61 0-1.24.44-2.25 1.17-3.05-.12-.29-.51-1.44.11-3 0 0 .95-.3 3.12 1.16a10.8 10.8 0 0 1 2.84-.38c.96 0 1.94.13 2.84.38 2.17-1.46 3.12-1.16 3.12-1.16.62 1.56.23 2.71.11 3 .73.8 1.17 1.81 1.17 3.05 0 4.36-2.66 5.32-5.19 5.6.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.21.66.79.55a11.35 11.35 0 0 0 7.75-10.76C23.34 5.57 18.27.5 12 .5Z"/>
+            </svg>
+            GitHub
+            <span class="sr-only"> (opens in a new tab)</span>
+          </a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Local-first macOS dictation &amp; meetings</span>
+            <h1 id="hero-title">Voice in. Text out.<br><span class="grad-text">Nothing leaves your Mac.</span></h1>
+            <p class="hero-sub">Hold <kbd>fn</kbd> in any app to dictate clean, formatted text at your cursor — or let Open Wispr catch your Zoom, Google Meet, and Slack Huddles and turn them into searchable notes. All on your Apple Silicon Mac, with 0 bytes outbound by default.</p>
+            <div class="btn-row">
+              <a class="btn btn-primary" href="https://github.com/dennisonbertram/open-wispr/releases" target="_blank" rel="noopener">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19.5h16"/>
+                </svg>
+                Download for macOS
+                <span class="sr-only"> (opens GitHub Releases in a new tab)</span>
+              </a>
+              <a class="btn btn-secondary" href="https://github.com/dennisonbertram/open-wispr" target="_blank" rel="noopener">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                  <path d="M12 .5C5.73.5.66 5.57.66 11.84c0 5.01 3.25 9.26 7.76 10.76.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.16.69-3.83-1.34-3.83-1.34-.52-1.31-1.26-1.66-1.26-1.66-1.03-.7.08-.69.08-.69 1.14.08 1.74 1.17 1.74 1.17 1.01 1.73 2.66 1.23 3.31.94.1-.73.4-1.23.72-1.51-2.52-.29-5.17-1.26-5.17-5.61 0-1.24.44-2.25 1.17-3.05-.12-.29-.51-1.44.11-3 0 0 .95-.3 3.12 1.16a10.8 10.8 0 0 1 2.84-.38c.96 0 1.94.13 2.84.38 2.17-1.46 3.12-1.16 3.12-1.16.62 1.56.23 2.71.11 3 .73.8 1.17 1.81 1.17 3.05 0 4.36-2.66 5.32-5.19 5.6.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.21.66.79.55a11.35 11.35 0 0 0 7.75-10.76C23.34 5.57 18.27.5 12 .5Z"/>
+                </svg>
+                View source
+                <span class="sr-only"> (opens GitHub in a new tab)</span>
+              </a>
+            </div>
+            <p class="hero-meta">
+              <span>Apple Silicon</span>
+              <span class="dot" aria-hidden="true">·</span>
+              <span>macOS 14.2+</span>
+              <span class="dot" aria-hidden="true">·</span>
+              <span>0 bytes cloud by default</span>
+            </p>
+            <p class="hero-foot">Free to use · No account · Native Swift, AppKit &amp; SwiftUI</p>
+          </div>
+
+          <div class="hero-visual">
+            <div class="visual-glow" aria-hidden="true"></div>
+            <div class="float-chip" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                <path d="M12 3 5 6v5c0 4.4 2.9 8.2 7 9.6 4.1-1.4 7-5.2 7-9.6V6l-7-3Z"/>
+                <path d="m9 12 2.2 2.2L15.2 10"/>
+              </svg>
+              On-device · ANE + Metal
+            </div>
+
+            <div class="app-window">
+              <div class="window-bar">
+                <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="window-title">Open Wispr</span>
+                <span class="window-pill">0 bytes cloud</span>
+              </div>
+              <div class="shot main-shot" data-shot>
+                <div class="fallback-app" aria-hidden="true">
+                  <div class="fb-side">
+                    <div class="fb-brand"><span class="fb-logo"></span>Open Wispr</div>
+                    <div class="fb-nav fb-active"><span class="fb-ico"></span>Meetings</div>
+                    <div class="fb-nav"><span class="fb-ico"></span>Dictionary</div>
+                    <div class="fb-nav"><span class="fb-ico"></span>Settings</div>
+                    <div class="fb-private"><span class="fb-dot"></span>0 bytes cloud</div>
+                  </div>
+                  <div class="fb-main">
+                    <div class="fb-top">
+                      <span class="fb-title">Meetings</span>
+                      <span class="fb-search">⌘K Search</span>
+                    </div>
+                    <div class="fb-row">
+                      <div class="fb-card fb-selected">
+                        <span class="fb-chip">Google Meet</span>
+                        <strong>Design review</strong>
+                        <span class="fb-sub">Local summary · 3 speakers</span>
+                      </div>
+                      <div class="fb-card">
+                        <span class="fb-chip fb-chip-alt">Zoom</span>
+                        <strong>Weekly sync</strong>
+                        <span class="fb-sub">Action items ready</span>
+                      </div>
+                    </div>
+                    <div class="fb-detail">
+                      <div class="fb-detail-head">
+                        <strong>Design review</strong>
+                        <span class="fb-pill">You</span>
+                        <span class="fb-pill fb-named">Priya Patel</span>
+                      </div>
+                      <p class="fb-line"><span class="fb-time">[00:12]</span>Let's ship the local-first onboarding flow next week.</p>
+                      <p class="fb-line"><span class="fb-time">[00:18]</span>Agreed — no Screen Recording permission, just process taps.</p>
+                      <div class="fb-summary"><span>Summary</span><em>Decisions · Action items · Key topics</em></div>
+                    </div>
+                  </div>
+                </div>
+                <img src="assets/app-main.png" alt="Open Wispr meetings workspace showing a local transcript with named speakers and a generated summary" width="1600" height="1000" fetchpriority="high" decoding="async" onerror="this.closest('[data-shot]').classList.add('is-missing')">
+              </div>
+            </div>
+
+            <div class="flowbar-wrap" role="img" aria-label="Open Wispr Flow Bar: a live waveform while holding the fn key">
+              <div class="flowbar" aria-hidden="true">
+                <span class="flowbar-bars">
+                  <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                </span>
+                <span class="fn-key">fn</span>
+                <span class="flowbar-label">Listening</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ================= FEATURES ================= -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Made for Mac. Private by architecture.</span>
+          <h2 id="features-title">Dictation that feels native.<br><span class="grad-text">Meetings that stay on your Mac.</span></h2>
+          <p>Hold <kbd>fn</kbd> to dictate into any app, or let Open Wispr catch your next call. Everything runs on Apple silicon — no bot joins, no cloud round-trip, no clipboard surprises.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+            </span>
+            <h3>Hold fn. Speak. Done.</h3>
+            <p>Push-to-talk works in any text field — Notes, Slack, your editor, a terminal — without stealing focus, ringing a chime, or reaching for the mouse.</p>
+            <div class="feature-tags"><span class="tag">fn key</span><span class="tag">Custom shortcut</span><span class="tag">Any app</span></div>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+            </span>
+            <h3>Local transcription on Apple silicon</h3>
+            <p>FluidAudio Parakeet runs on the Apple Neural Engine while Qwen3-4B polishes grammar and punctuation on Metal via MLX. Cold-start capture keeps your first words.</p>
+            <div class="feature-tags"><span class="tag">Neural Engine</span><span class="tag">Metal / MLX</span><span class="tag">Offline</span></div>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15V9a2 2 0 0 1 2-2h2l5-4v18l-5-4H6a2 2 0 0 1-2-2Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+            </span>
+            <h3>Meetings without Screen Recording</h3>
+            <p>Open Wispr uses CoreAudio Process Taps to hear your mic and call audio directly — so Zoom, Google Meet, and Slack Huddles can be captured without a bot or screen-recording permission.</p>
+            <div class="feature-tags"><span class="tag">Zoom</span><span class="tag">Google Meet</span><span class="tag">Slack Huddle</span></div>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
+            </span>
+            <h3>Speaker-aware transcripts</h3>
+            <p>Your mic is always <em>You</em>; remote voices are separated with on-device diarization. Name speakers once and voiceprints reconnect them in future meetings.</p>
+            <div class="feature-tags"><span class="tag">Diarization</span><span class="tag">Voiceprints</span><span class="tag">Speaker naming</span></div>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M4 5.5v16M8 7h8M8 11h6"/></svg>
+            </span>
+            <h3>Summaries, search &amp; export</h3>
+            <p>Generate local summaries with key topics, decisions, and action items. Full-text search runs in SQLite FTS5, and every meeting exports cleanly as Markdown.</p>
+            <div class="feature-tags"><span class="tag">Local Qwen</span><span class="tag">FTS5 search</span><span class="tag">Markdown</span></div>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V6a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 1.5Z"/><path d="M8 8h8M8 12h6"/></svg>
+            </span>
+            <h3>Your words. Your dictionary.</h3>
+            <p>Teach Open Wispr the names, acronyms, and products your team actually uses. Replacements are applied after transcription, before your text reaches the cursor.</p>
+            <div class="feature-tags"><span class="tag">Personal dictionary</span><span class="tag">Jargon-safe</span></div>
+          </article>
+        </div>
+
+        <div class="also-grid">
+          <article class="also-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+            </span>
+            <div>
+              <h3>Clipboard managers stay safe</h3>
+              <p>Open Wispr inserts with clipboard-preserving logic and never clobbers your clipboard history.</p>
+            </div>
+          </article>
+          <article class="also-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 2.9 8.2 7 9.6 4.1-1.4 7-5.2 7-9.6V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+            </span>
+            <div>
+              <h3>Bring your own cloud — if you want</h3>
+              <p>Point summaries at Anthropic, an OpenAI-compatible endpoint, or Ollama. Off by default; keys live in macOS Keychain.</p>
+            </div>
+          </article>
+          <article class="also-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5 11 15l4.5-5"/></svg>
+            </span>
+            <div>
+              <h3>No account. No telemetry.</h3>
+              <p>No sign-up, no analytics, and 0 bytes outbound by default. Your transcript history stays on this Mac.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HOW IT WORKS ================= -->
+    <section class="section" id="how" aria-labelledby="how-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Two quiet superpowers</span>
+          <h2 id="how-title">One shortcut for your voice.<br>One click for your meetings.</h2>
+          <p>Dictation stays out of your way; meetings capture themselves. Both run through the same local pipeline.</p>
+        </div>
+
+        <div class="workflow-grid">
+          <article class="workflow reveal">
+            <div class="workflow-head">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+              </span>
+              <div>
+                <h3>Push-to-talk dictation</h3>
+                <p>Hold, speak, release. Text lands at your cursor.</p>
+              </div>
+            </div>
+            <div class="steps">
+              <div class="step">
+                <span class="step-num" aria-hidden="true">1</span>
+                <div>
+                  <h4>Hold <kbd>fn</kbd> anywhere</h4>
+                  <p>The Flow Bar wakes above your Dock and starts capturing immediately, even while the model warms up.</p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="step-num" aria-hidden="true">2</span>
+                <div>
+                  <h4>Speak naturally</h4>
+                  <p>Parakeet transcribes locally on the Neural Engine. Qwen cleans up filler words, punctuation, and casing on Metal.</p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="step-num" aria-hidden="true">3</span>
+                <div>
+                  <h4>Release to insert</h4>
+                  <p>Clean text is pasted at your cursor — or copied if no field is focused. Your clipboard is restored untouched.</p>
+                </div>
+              </div>
+            </div>
+            <div class="flowbar-showcase" data-shot>
+              <div class="flowbar-fallback" aria-hidden="true">
+                <div class="flowbar">
+                  <span class="flowbar-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span>
+                  <span class="fn-key">fn</span>
+                  <span class="flowbar-label">Listening</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="workflow reveal">
+            <div class="workflow-head">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+              </span>
+              <div>
+                <h3>Meeting transcription</h3>
+                <p>Detect the call, capture both sides, summarize locally.</p>
+              </div>
+            </div>
+            <div class="steps">
+              <div class="step">
+                <span class="step-num" aria-hidden="true">1</span>
+                <div>
+                  <h4>Open Wispr notices the call</h4>
+                  <p>A quiet banner offers to start when Zoom, Google Meet, or Slack Huddle begins using your mic. Or hit Record Meeting yourself.</p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="step-num" aria-hidden="true">2</span>
+                <div>
+                  <h4>CoreAudio captures both channels</h4>
+                  <p>Process Taps separate your microphone from remote call audio — no bot joins and no Screen Recording permission.</p>
+                </div>
+              </div>
+              <div class="step">
+                <span class="step-num" aria-hidden="true">3</span>
+                <div>
+                  <h4>Transcribe, name, summarize</h4>
+                  <p>Turns are timestamped, diarized, and searchable. Local Qwen drafts topics, decisions, and action items you can export.</p>
+                </div>
+              </div>
+            </div>
+            <div class="pipeline" aria-label="Meeting pipeline">
+              <span class="pipe-node">Mic + call audio</span>
+              <span class="pipe-arrow" aria-hidden="true">→</span>
+              <span class="pipe-node">Parakeet ASR</span>
+              <span class="pipe-arrow" aria-hidden="true">→</span>
+              <span class="pipe-node">Diarization</span>
+              <span class="pipe-arrow" aria-hidden="true">→</span>
+              <span class="pipe-node">Local summary</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SETUP / ONBOARDING ================= -->
+    <section class="section" id="setup" aria-labelledby="setup-title">
+      <div class="container">
+        <div class="onboarding-showcase reveal">
+          <div class="onboarding-copy">
+            <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Setup in minutes</span>
+            <h3 id="setup-title">From download to first sentence, without a config file.</h3>
+            <p>A guided setup checks permissions, explains exactly what each one does, and downloads the right local models for your Mac. You can start with Light or go straight to Full.</p>
+            <ul class="check-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Microphone, Input Monitoring, and Accessibility checks with direct System Settings links</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Resumable model downloads with a choice of Light or Full tier</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>A practice field to test push-to-talk before you finish setup</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>No account, no email, no cloud sign-in</li>
+            </ul>
+          </div>
+          <div class="onboarding-visual">
+            <div class="onboarding-frame">
+              <div class="onboarding-shot shot" data-shot>
+                <div class="fallback-onboarding" aria-hidden="true">
+                  <div class="fb-ob-head"><i></i>Open Wispr Setup</div>
+                  <div class="fb-perm"><span class="fb-perm-check">✓</span><div><strong>Microphone</strong><small>Records while holding push-to-talk</small></div></div>
+                  <div class="fb-perm"><span class="fb-perm-check">✓</span><div><strong>Input Monitoring</strong><small>Listens for the fn key</small></div></div>
+                  <div class="fb-perm"><span class="fb-perm-check">✓</span><div><strong>Accessibility</strong><small>Pastes at the cursor in any app</small></div></div>
+                  <div class="fb-progress"><span>2 / 3 permission checks</span><div class="fb-progress-bar"><i></i></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= PRIVACY ================= -->
+    <section class="section" id="privacy" aria-labelledby="privacy-title">
+      <div class="container">
+        <div class="privacy-panel reveal">
+          <div class="privacy-top">
+            <div>
+              <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Privacy by architecture</span>
+              <h2 id="privacy-title">Your voice stays <em>yours.</em></h2>
+              <p>Open Wispr was designed local-first from the first line of code. Audio is captured on your Mac, transcribed on your Mac, stored in a local SQLite database, and summarized on your Mac. Cloud providers are strictly opt-in.</p>
+              <p class="privacy-note">The privacy pill in the app always tells you the truth: local-only, or the exact BYO provider currently active.</p>
+            </div>
+            <div class="zero-card" aria-label="0 bytes outbound by default">
+              <span class="zero">0</span>
+              <span class="zero-label">bytes outbound by default</span>
+              <span class="zero-sub">No telemetry, no accounts, no analytics SDKs. BYO cloud is explicit opt-in only.</span>
+            </div>
+          </div>
+
+          <div class="pipeline" aria-label="Local-first data flow">
+            <span class="pipe-node">Your microphone</span>
+            <span class="pipe-arrow" aria-hidden="true">→</span>
+            <span class="pipe-node">Parakeet on ANE</span>
+            <span class="pipe-arrow" aria-hidden="true">→</span>
+            <span class="pipe-node">Qwen cleanup on Metal</span>
+            <span class="pipe-arrow" aria-hidden="true">→</span>
+            <span class="pipe-node">Text at your cursor</span>
+          </div>
+
+          <div class="privacy-grid">
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M8 9l2.5 2.5L15 7"/></svg>
+              </span>
+              <h3>No Screen Recording permission</h3>
+              <p>Meetings are captured with CoreAudio Process Taps, never by watching your screen or joining as a bot.</p>
+            </article>
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-8 8M15 8l3 3"/></svg>
+              </span>
+              <h3>Keys stay in Keychain</h3>
+              <p>If you opt into BYO cloud models, API keys are stored in macOS Keychain and never written to logs or the database.</p>
+            </article>
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 2.9 8.2 7 9.6 4.1-1.4 7-5.2 7-9.6V6l-7-3Z"/><path d="M9 12h6M12 9v6"/></svg>
+              </span>
+              <h3>Your data, yours to wipe</h3>
+              <p>Transcripts, audio, dictionary, and models live under your user Library. Uninstall / Wipe All Data removes them cleanly.</p>
+            </article>
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+              </span>
+              <h3>Clipboard-safe insertion</h3>
+              <p>Pastes at the cursor restore your clipboard afterwards, so clipboard managers and copied snippets stay intact.</p>
+            </article>
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              </span>
+              <h3>Offline when you are</h3>
+              <p>Airplane mode, hotel Wi-Fi, a locked-down studio: dictation and meeting capture keep working because the models are local.</p>
+            </article>
+            <article class="privacy-tile">
+              <span class="icon-tile" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a8 8 0 0 1 16 0M4 18a8 8 0 0 0 16 0M12 4v16"/></svg>
+              </span>
+              <h3>Honest status, always</h3>
+              <p>When BYO routing is on, the pill switches to the exact provider name — no misleading “100% local” claim.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MODELS & REQUIREMENTS ================= -->
+    <section class="section" id="models" aria-labelledby="models-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Choose your local stack</span>
+          <h2 id="models-title">Two model tiers.<br><span class="grad-text">Both run entirely on your Mac.</span></h2>
+          <p>Start with Light for fast transcription only, or download Full to add Qwen3-4B cleanup and local meeting summaries. Both include Parakeet ASR and speaker diarization.</p>
+        </div>
+
+        <div class="tier-grid">
+          <article class="tier-card reveal">
+            <div class="tier-head">
+              <div>
+                <h3 class="tier-name">Light</h3>
+                <div class="tier-size">~1.3 GB</div>
+              </div>
+              <span class="tier-badge">ASR-only</span>
+            </div>
+            <p class="tier-desc">Lean and immediate. Great for older Apple silicon or if you only need fast, accurate transcription.</p>
+            <ul class="tier-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Parakeet TDT-0.6B ASR on the Neural Engine</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Push-to-talk dictation and meeting transcription</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Personal dictionary and Markdown export</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Raw transcript fallback — no LLM cleanup</li>
+            </ul>
+            <div class="tier-foot">Smallest download · Fastest setup · No Metal LLM required</div>
+          </article>
+
+          <article class="tier-card featured reveal">
+            <div class="tier-head">
+              <div>
+                <h3 class="tier-name">Full</h3>
+                <div class="tier-size">~2.2 GB</div>
+              </div>
+              <span class="tier-badge">Recommended</span>
+            </div>
+            <p class="tier-desc">The complete local experience. Adds Qwen3-4B cleanup on Metal for polished dictation and local meeting summaries.</p>
+            <ul class="tier-list">
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Everything in Light, plus Qwen3-4B 4-bit on Metal via MLX</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Grammar, punctuation, and filler-word cleanup</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Local summaries: key topics, decisions, action items</li>
+              <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Guardrail fallback to raw text if the LLM output drifts</li>
+            </ul>
+            <div class="tier-foot">Recommended for most Macs with 16 GB+ unified memory</div>
+          </article>
+        </div>
+
+        <div class="req-grid">
+          <article class="req-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+            </span>
+            <h3>Apple silicon</h3>
+            <p>arm64 Macs only — native Swift with Apple Neural Engine and Metal acceleration.</p>
+          </article>
+          <article class="req-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v14H3z"/><path d="M3 9h18M7 14h4"/></svg>
+            </span>
+            <h3>macOS 14.2+</h3>
+            <p>Sonoma or later. Adapts to light and dark appearance and Liquid Glass on newer macOS.</p>
+          </article>
+          <article class="req-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19.5h16"/></svg>
+            </span>
+            <h3>~1.3–2.2 GB models</h3>
+            <p>Downloaded once into Application Support. Resumable, local, and removable at any time.</p>
+          </article>
+          <article class="req-card reveal">
+            <span class="icon-tile" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            </span>
+            <h3>Simple permissions</h3>
+            <p>Microphone, Input Monitoring, and Accessibility / System &amp; App Protection Override, with guided deep links.</p>
+          </article>
+        </div>
+
+        <p class="models-cta">Models run locally and unload when idle. <a href="#privacy">See how privacy works →</a></p>
+      </div>
+    </section>
+
+    <!-- ================= DOWNLOAD CTA ================= -->
+    <section class="section" id="download" aria-labelledby="download-title">
+      <div class="container">
+        <div class="cta-panel reveal">
+          <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Ready when you are</span>
+          <h2 id="download-title">Put your voice to work.<br><span class="grad-text">Keep it on your Mac.</span></h2>
+          <p>Download the latest build from GitHub Releases, or grab the source and build it yourself. Apple Silicon, macOS 14.2+, no account required.</p>
+          <div class="btn-row">
+            <a class="btn btn-primary" href="https://github.com/dennisonbertram/open-wispr/releases" target="_blank" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19.5h16"/></svg>
+              Download for macOS
+              <span class="sr-only"> (opens GitHub Releases in a new tab)</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/dennisonbertram/open-wispr" target="_blank" rel="noopener">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.66 5.57.66 11.84c0 5.01 3.25 9.26 7.76 10.76.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.16.69-3.83-1.34-3.83-1.34-.52-1.31-1.26-1.6-1.26-1.6-1.2-.82.09-.8.09-.8 1.32.09 2.01 1.36 2.01 1.36 1.18 2.02 3.09 1.44 3.84 1.1.12-.86.46-1.44.84-1.77-2.52-.29-5.17-1.26-5.17-5.61 0-1.24.44-2.25 1.17-3.04-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.17a10.9 10.9 0 0 1 5.74 0c2.19-1.48 3.15-1.17 3.15-1.17.62 1.57.23 2.73.11 3.02.73.79 1.17 1.8 1.17 3.04 0 4.36-2.66 5.32-5.19 5.6.47.41.89 1.22.89 2.46 0 1.78-.02 3.21-.02 3.65 0 .31.21.67.8.55A11.34 11.34 0 0 0 23.34 11.84C23.34 5.57 18.27.5 12 .5Z"/></svg>
+              View source
+              <span class="sr-only"> (opens GitHub in a new tab)</span>
+            </a>
+          </div>
+          <p class="cta-meta">Apple Silicon · macOS 14.2+ · Light ~1.3 GB / Full ~2.2 GB · 0 bytes cloud by default</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Good to know</span>
+          <h2 id="faq-title">Questions, answered plainly.</h2>
+          <p>No cloud marketing, no fine print. Here is exactly how Open Wispr behaves.</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item reveal">
+            <summary>
+              <span>What do I need to run Open Wispr?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>An Apple silicon Mac (arm64) running macOS 14.2 Sonoma or later. The Light model tier needs about 1.3 GB of disk space; the Full tier needs about 2.2 GB. You will grant Microphone, Input Monitoring, and Accessibility permission during setup.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>Does Open Wispr record my screen or join meetings as a bot?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>No. Meeting capture uses CoreAudio Process Taps to access microphone and call audio directly, so Open Wispr does not need Screen Recording permission and never sends a bot into your call. Zoom, Google Meet, and Slack Huddle are detected from app activity; you can also start a manual recording at any time.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>Does any audio or text leave my Mac?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Not by default. Open Wispr makes 0 bytes of outbound network requests in local mode: transcription, cleanup, diarization, summaries, search, and storage all run on your Mac. You can optionally configure a BYO cloud provider for summaries or cleanup; when you do, the app's privacy pill names the exact provider instead of claiming local-only.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>Is Open Wispr free?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Open Wispr is free to use with no account required. Source code, releases, and issue tracking live on <a href="https://github.com/dennisonbertram/open-wispr" target="_blank" rel="noopener">GitHub</a>; check the repository for the current license and contribution details.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>Can I use my own cloud models?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Yes, optionally. Summaries and cleanup can route to Anthropic, an OpenAI-compatible endpoint, or a local Ollama server. API keys are stored in macOS Keychain, and cloud routing is off unless you explicitly enable it.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>Where are my transcripts, recordings, and models stored?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Everything lives under <code>~/Library/Application Support/OpenWispr/</code>: the SQLite database, downloaded model folders, and your settings. The in-app Uninstall / Wipe All Data action removes the app's local data cleanly.</p>
+            </div>
+          </details>
+
+          <details class="faq-item reveal">
+            <summary>
+              <span>How do I build Open Wispr from source?</span>
+              <svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <p>Clone the repository and run <code>./Scripts/dev-bundle.sh</code> to build the app bundle, then open <code>/Applications/OpenWispr.app</code>. Tests run with <code>swift test</code>. Full requirements and project structure are in the <a href="https://github.com/dennisonbertram/open-wispr#readme" target="_blank" rel="noopener">README</a>.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div class="footer-brand">
+          <a class="brand" href="#top" aria-label="Open Wispr home">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="owLogoFooter" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#0E9A8A"/>
+                  <stop offset="0.55" stop-color="#05695E"/>
+                  <stop offset="1" stop-color="#034F46"/>
+                </linearGradient>
+              </defs>
+              <rect width="32" height="32" rx="9" fill="url(#owLogoFooter)"/>
+              <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.38"/>
+              <g fill="#FFFFFF">
+                <rect x="5.9" y="12.5" width="2.6" height="7" rx="1.3"/>
+                <rect x="10.3" y="9.5" width="2.6" height="13" rx="1.3"/>
+                <rect x="14.7" y="7" width="2.6" height="18" rx="1.3"/>
+                <rect x="19.1" y="10" width="2.6" height="12" rx="1.3"/>
+                <rect x="23.5" y="13" width="2.6" height="6" rx="1.3"/>
+              </g>
+            </svg>
+            <span class="brand-word">Open Wispr</span>
+          </a>
+          <p>Local-first macOS dictation and bot-free meeting transcription, built natively for Apple silicon.</p>
+          <p class="footer-tagline">Voice in. Text out. Nothing leaves your Mac.</p>
+        </div>
+        <div class="footer-cols">
+          <div class="footer-col">
+            <h2>Product</h2>
+            <ul>
+              <li><a href="#features">Features</a></li>
+              <li><a href="#how">How it works</a></li>
+              <li><a href="#privacy">Privacy</a></li>
+              <li><a href="#models">Models</a></li>
+              <li><a href="#faq">FAQ</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h2>Project</h2>
+            <ul>
+              <li><a href="https://github.com/dennisonbertram/open-wispr" target="_blank" rel="noopener">GitHub repository</a></li>
+              <li><a href="https://github.com/dennisonbertram/open-wispr/releases" target="_blank" rel="noopener">Releases</a></li>
+              <li><a href="https://github.com/dennisonbertram/open-wispr/issues" target="_blank" rel="noopener">Issues</a></li>
+              <li><a href="https://github.com/dennisonbertram/open-wispr#readme" target="_blank" rel="noopener">Build from source</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h2>Get started</h2>
+            <ul>
+              <li><a href="#download">Download</a></li>
+              <li><a href="#setup">Setup</a></li>
+              <li><a href="#privacy">Data handling</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© 2026 Open Wispr</span>
+        <span class="footer-note">Built for macOS. Local by default.</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

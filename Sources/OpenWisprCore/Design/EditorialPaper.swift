@@ -121,34 +121,135 @@ public enum DesignTokens {
     ]
 }
 
-/// SwiftUI facade over the Editorial Paper tokens.
+public extension DesignTokens {
+    // Dark-appearance counterparts. Verified >= WCAG 2.2 AA against dark materials.
+    static let darkBgCanvas = RGBColor(hex: "#1C1C1E")!
+    static let darkBgSurface = RGBColor(hex: "#2C2C2E")!
+    static let darkBgSubtle = RGBColor(hex: "#242426")!
+    static let darkBorderHairline = RGBColor(hex: "#3A3A3C")!
+    static let darkBorderControl = RGBColor(hex: "#8E8E93")!
+    static let darkTextPrimary = RGBColor(hex: "#F5F5F7")!
+    static let darkTextSecondary = RGBColor(hex: "#C7C7CC")!
+    static let darkTextMuted = RGBColor(hex: "#A1A1A6")!
+    static let darkBrandTeal = RGBColor(hex: "#5FD4C4")!
+    static let darkBrandTealHover = RGBColor(hex: "#7BE3D5")!
+    static let darkBrandTealTint = RGBColor(hex: "#143C37")!
+    static let darkAccentCoral = RGBColor(hex: "#FF8A7A")!
+    static let darkAccentDangerText = RGBColor(hex: "#FF8A7A")!
+    static let darkAccentDangerTint = RGBColor(hex: "#3A2320")!
+    static let darkAccentAmber = RGBColor(hex: "#FFB84D")!
+    static let darkAccentAmberTint = RGBColor(hex: "#3A2E1A")!
+    static let darkNamedBg = RGBColor(hex: "#232A3D")!
+    static let darkNamedFg = RGBColor(hex: "#B9C6F2")!
+    /// Foreground ink placed on filled brand/danger controls.
+    static let onBrandLight = RGBColor(hex: "#FFFFFF")!
+    static let onBrandDark = RGBColor(hex: "#0B1F1C")!
+    static let white = RGBColor(hex: "#FFFFFF")!
+    static let black = RGBColor(hex: "#000000")!
+}
+
+/// Builds SwiftUI colors that resolve light/dark values from the current `NSAppearance`.
+private enum AdaptiveColor {
+    static func hex(light: RGBColor, dark: RGBColor) -> Color {
+        resolve(light: light.nsColor, dark: dark.nsColor)
+    }
+
+    static func translucent(
+        light: RGBColor, lightAlpha: CGFloat,
+        dark: RGBColor, darkAlpha: CGFloat
+    ) -> Color {
+        let lightColor = NSColor(
+            srgbRed: CGFloat(light.red),
+            green: CGFloat(light.green),
+            blue: CGFloat(light.blue),
+            alpha: lightAlpha
+        )
+        let darkColor = NSColor(
+            srgbRed: CGFloat(dark.red),
+            green: CGFloat(dark.green),
+            blue: CGFloat(dark.blue),
+            alpha: darkAlpha
+        )
+        return resolve(light: lightColor, dark: darkColor)
+    }
+
+    private static func resolve(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return isDark ? dark : light
+        })
+    }
+}
+
+/// SwiftUI facade over the Editorial Paper tokens. Colors adapt to light/dark system appearance.
 public enum EditorialPaper {
     // Colors
-    public static let bgCanvas = DesignTokens.bgCanvas.color
-    public static let bgSurface = DesignTokens.bgSurface.color
-    public static let bgSubtle = DesignTokens.bgSubtle.color
-    public static let borderHairline = DesignTokens.borderHairline.color
-    public static let borderControl = DesignTokens.borderControl.color
-    public static let textPrimary = DesignTokens.textPrimary.color
-    public static let textSecondary = DesignTokens.textSecondary.color
-    public static let textMuted = DesignTokens.textMuted.color
-    public static let brandTeal = DesignTokens.brandTeal.color
-    public static let brandTealHover = DesignTokens.brandTealHover.color
-    public static let brandTealTint = DesignTokens.brandTealTint.color
-    public static let accentCoral = DesignTokens.accentCoral.color
-    public static let accentDangerText = DesignTokens.accentDangerText.color
-    public static let accentDangerTint = DesignTokens.accentDangerTint.color
-    public static let accentAmber = DesignTokens.accentAmber.color
-    public static let accentAmberTint = DesignTokens.accentAmberTint.color
-    public static let namedBg = DesignTokens.namedBg.color
-    public static let namedFg = DesignTokens.namedFg.color
+    public static let bgCanvas = AdaptiveColor.hex(light: DesignTokens.bgCanvas, dark: DesignTokens.darkBgCanvas)
+    public static let bgSurface = AdaptiveColor.hex(light: DesignTokens.bgSurface, dark: DesignTokens.darkBgSurface)
+    public static let bgSubtle = AdaptiveColor.hex(light: DesignTokens.bgSubtle, dark: DesignTokens.darkBgSubtle)
+    public static let borderHairline = AdaptiveColor.hex(light: DesignTokens.borderHairline, dark: DesignTokens.darkBorderHairline)
+    public static let borderControl = AdaptiveColor.hex(light: DesignTokens.borderControl, dark: DesignTokens.darkBorderControl)
+    public static let textPrimary = AdaptiveColor.hex(light: DesignTokens.textPrimary, dark: DesignTokens.darkTextPrimary)
+    public static let textSecondary = AdaptiveColor.hex(light: DesignTokens.textSecondary, dark: DesignTokens.darkTextSecondary)
+    public static let textMuted = AdaptiveColor.hex(light: DesignTokens.textMuted, dark: DesignTokens.darkTextMuted)
+    public static let brandTeal = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandTeal)
+    public static let brandTealHover = AdaptiveColor.hex(light: DesignTokens.brandTealHover, dark: DesignTokens.darkBrandTealHover)
+    public static let brandTealTint = AdaptiveColor.hex(light: DesignTokens.brandTealTint, dark: DesignTokens.darkBrandTealTint)
+    public static let accentCoral = AdaptiveColor.hex(light: DesignTokens.accentCoral, dark: DesignTokens.darkAccentCoral)
+    public static let accentDangerText = AdaptiveColor.hex(light: DesignTokens.accentDangerText, dark: DesignTokens.darkAccentDangerText)
+    public static let accentDangerTint = AdaptiveColor.hex(light: DesignTokens.accentDangerTint, dark: DesignTokens.darkAccentDangerTint)
+    public static let accentAmber = AdaptiveColor.hex(light: DesignTokens.accentAmber, dark: DesignTokens.darkAccentAmber)
+    public static let accentAmberTint = AdaptiveColor.hex(light: DesignTokens.accentAmberTint, dark: DesignTokens.darkAccentAmberTint)
+    public static let namedBg = AdaptiveColor.hex(light: DesignTokens.namedBg, dark: DesignTokens.darkNamedBg)
+    public static let namedFg = AdaptiveColor.hex(light: DesignTokens.namedFg, dark: DesignTokens.darkNamedFg)
+    /// Foreground ink on filled brand/danger controls.
+    public static let onBrand = AdaptiveColor.hex(light: DesignTokens.onBrandLight, dark: DesignTokens.onBrandDark)
+    /// The floating Flow Bar pill stays jet-black for universal contrast in both appearances.
     public static let pillBg = DesignTokens.pillBg.color
     public static let pillText = DesignTokens.pillText.color
-    public static let focusRing = DesignTokens.brandTeal.color
+    public static let focusRing = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandTeal)
 
-    // Typography (zero webfonts: system serif / sans / monospace)
+    // Liquid Glass surface tokens (functional chrome + content materials)
+    public static let glassHighlight = AdaptiveColor.translucent(
+        light: DesignTokens.white, lightAlpha: 0.85,
+        dark: DesignTokens.white, darkAlpha: 0.32
+    )
+    public static let glassStroke = AdaptiveColor.translucent(
+        light: DesignTokens.textPrimary, lightAlpha: 0.12,
+        dark: DesignTokens.white, darkAlpha: 0.18
+    )
+    public static let glassShadow = AdaptiveColor.translucent(
+        light: DesignTokens.pillBg, lightAlpha: 0.14,
+        dark: DesignTokens.black, darkAlpha: 0.50
+    )
+    public static let glassChromeTint = AdaptiveColor.translucent(
+        light: DesignTokens.brandTeal, lightAlpha: 0.10,
+        dark: DesignTokens.darkBrandTeal, darkAlpha: 0.16
+    )
+    public static let windowTint = AdaptiveColor.translucent(
+        light: DesignTokens.bgCanvas, lightAlpha: 0.62,
+        dark: DesignTokens.darkBgCanvas, darkAlpha: 0.72
+    )
+    public static let sidebarTint = AdaptiveColor.translucent(
+        light: DesignTokens.bgSubtle, lightAlpha: 0.50,
+        dark: DesignTokens.darkBgSubtle, darkAlpha: 0.55
+    )
+    public static let contentSurfaceTint = AdaptiveColor.translucent(
+        light: DesignTokens.bgSurface, lightAlpha: 0.32,
+        dark: DesignTokens.white, darkAlpha: 0.05
+    )
+    public static let controlSurfaceTint = AdaptiveColor.translucent(
+        light: DesignTokens.bgSurface, lightAlpha: 0.36,
+        dark: DesignTokens.white, darkAlpha: 0.07
+    )
+    public static let floatingShadow = AdaptiveColor.translucent(
+        light: DesignTokens.pillBg, lightAlpha: 0.22,
+        dark: DesignTokens.black, darkAlpha: 0.55
+    )
+
+    // Typography (native SF only: bold system display, SF body, monospacedDigit timestamps)
     public static func displayTitle(_ size: CGFloat = 26) -> Font {
-        .system(size: size, weight: .semibold, design: .serif)
+        .system(size: size, weight: .semibold, design: .default)
     }
 
     public static let sectionHeading = Font.system(size: 15, weight: .semibold)
@@ -156,7 +257,7 @@ public enum EditorialPaper {
     public static let bodyEmphasis = Font.system(size: 14, weight: .medium)
     public static let label = Font.system(size: 13, weight: .medium)
     public static let caption = Font.system(size: 12, weight: .medium)
-    public static let timestamp = Font.system(size: 11.5, weight: .medium, design: .monospaced)
+    public static let timestamp = Font.system(size: 11.5, weight: .medium).monospacedDigit()
 
     // Metrics
     public static let radiusCard = DesignTokens.radiusCard
@@ -168,6 +269,4 @@ public enum EditorialPaper {
     public static let space20 = DesignTokens.space20
     public static let space24 = DesignTokens.space24
     public static let space32 = DesignTokens.space32
-
-    public static let floatingShadow = Color.black.opacity(0.22)
 }

@@ -29,7 +29,6 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.contentSize = NSSize(width: 300, height: 330)
         popover.behavior = .transient
         popover.animates = true
-        popover.appearance = NSAppearance(named: .aqua)
         popover.delegate = self
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopoverView(model: model, actions: actions)

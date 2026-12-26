@@ -27,7 +27,12 @@ public struct MenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)
-        .background(EditorialPaper.bgSurface)
+        .background {
+            // Native NSPopover material shows through; the visual effect view is
+            // the translucent fallback path for the SwiftUI content surface.
+            VisualEffectView(material: .popover, blendingMode: .behindWindow)
+                .ignoresSafeArea()
+        }
         .onExitCommand { actions.closePopover() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open Wispr menu bar")
@@ -88,7 +93,14 @@ public struct MenuBarPopoverView: View {
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(EditorialPaper.bgSubtle))
+                    .background {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(EditorialPaper.controlSurfaceTint)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(EditorialPaper.glassStroke.opacity(0.6), lineWidth: 1)
+                    }
             }
             if model.lastDictation == nil {
                 Text("No last dictation yet")
@@ -132,7 +144,8 @@ public struct MenuBarPopoverView: View {
 
     private var hairline: some View {
         Rectangle()
-            .fill(EditorialPaper.borderHairline)
+            .fill(EditorialPaper.glassStroke.opacity(0.65))
             .frame(height: 1)
+            .accessibilityHidden(true)
     }
 }

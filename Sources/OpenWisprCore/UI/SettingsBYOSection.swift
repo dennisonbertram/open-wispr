@@ -23,7 +23,10 @@ struct BYOSettingsSection: View {
                         .foregroundStyle(selected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(selected ? EditorialPaper.brandTealTint : EditorialPaper.bgSubtle))
+                        .glassCapsuleChrome(
+                            tint: selected ? EditorialPaper.brandTeal : nil,
+                            interactive: true
+                        )
                         .overlay(Capsule().strokeBorder(selected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
@@ -98,10 +101,12 @@ struct BYOSettingsSection: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(viewModel.byoValidationSucceeded ? EditorialPaper.brandTealTint : EditorialPaper.accentDangerTint)
-                )
+                .background {
+                    BYOInsetSurface(
+                        cornerRadius: EditorialPaper.radiusCard,
+                        tint: viewModel.byoValidationSucceeded ? EditorialPaper.brandTealTint : EditorialPaper.accentDangerTint
+                    )
+                }
                 .accessibilityLabel(viewModel.byoValidationMessage ?? "")
             } else if !isProviderActive(viewModel.editingProvider) {
                 Text("Not active yet. A 1-token probe must succeed before the key is saved and badges switch to BYO.")
@@ -115,7 +120,9 @@ struct BYOSettingsSection: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(EditorialPaper.bgSubtle))
+        .background {
+            BYOInsetSurface(cornerRadius: EditorialPaper.radiusCard)
+        }
     }
 
     private func isProviderActive(_ provider: BYOProvider) -> Bool {
@@ -138,18 +145,50 @@ struct SettingsAPIKeyField: View {
     let placeholder: String
     @Binding var text: String
     @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var fieldShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+    }
 
     var body: some View {
         SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(EditorialPaper.textMuted))
             .textFieldStyle(.plain)
             .font(EditorialPaper.body)
             .foregroundStyle(EditorialPaper.textPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl).fill(EditorialPaper.bgSurface))
-            .overlay(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusControl)
-                    .strokeBorder(isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl, lineWidth: isFocused ? 2 : 1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        fieldShape.fill(EditorialPaper.bgSurface)
+                    } else {
+                        fieldShape.fill(.regularMaterial)
+                        fieldShape.fill(EditorialPaper.controlSurfaceTint)
+                    }
+                }
+            }
+            .overlay {
+                fieldShape.strokeBorder(
+                    isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
+                    lineWidth: isFocused ? 2 : (colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth)
+                )
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: GlassDesign.controlRadius + 2, style: .continuous)
+                    .stroke(
+                        EditorialPaper.focusRing,
+                        lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
+                    )
+                    .padding(-GlassDesign.focusRingOffset)
+                    .allowsHitTesting(false)
+            }
+            .shadow(
+                color: EditorialPaper.glassShadow.opacity(isFocused ? 0 : 0.5),
+                radius: 4,
+                x: 0,
+                y: 1
             )
             .focused($isFocused)
             .accessibilityLabel("API key")
@@ -187,23 +226,23 @@ struct WipeConfirmationOverlay: View {
                     Text("This cannot be undone.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.accentDangerText)
-                    HStack(spacing: 8) {
-                        Spacer()
-                        PaperButton("Cancel", role: .secondary) {
-                            viewModel.cancelWipe()
+                    GlassCluster(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Spacer()
+                            PaperButton("Cancel", role: .secondary) {
+                                viewModel.cancelWipe()
+                            }
+                            .accessibilityLabel("Cancel uninstall")
+                            PaperButton("Wipe Everything", systemImage: "trash", role: .danger) {
+                                _ = viewModel.confirmWipe()
+                            }
+                            .accessibilityLabel("Confirm wipe all data")
                         }
-                        .accessibilityLabel("Cancel uninstall")
-                        PaperButton("Wipe Everything", systemImage: "trash", role: .danger) {
-                            _ = viewModel.confirmWipe()
-                        }
-                        .accessibilityLabel("Confirm wipe all data")
                     }
                 }
                 .padding(20)
                 .frame(width: 480, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard).fill(EditorialPaper.bgSurface))
-                .overlay(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard).strokeBorder(EditorialPaper.borderHairline, lineWidth: 1))
-                .shadow(color: EditorialPaper.floatingShadow, radius: 18, x: 0, y: 12)
+                .glassChromeSurface(cornerRadius: EditorialPaper.radiusCard)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Confirm uninstall and wipe all data")
             }
@@ -219,5 +258,40 @@ struct WipeConfirmationOverlay: View {
                 .foregroundStyle(EditorialPaper.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+// MARK: - Glass helpers
+
+/// Translucent inset surface for the BYO section inside the AI settings card.
+private struct BYOInsetSurface: View {
+    let cornerRadius: CGFloat
+    let tint: Color?
+    let fallback: Color
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tint = tint
+        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                shape.fill(fallback)
+            } else {
+                shape.fill(.regularMaterial)
+                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
+            }
+            shape.strokeBorder(
+                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
+                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
+            )
+        }
+        .compositingGroup()
+        .accessibilityHidden(true)
     }
 }

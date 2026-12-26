@@ -15,6 +15,8 @@ public struct MeetingsWorkspaceView: View {
     @State private var detailTab: MeetingDetailTab = .summary
     @State private var highlightedTurnID: String?
     @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -29,10 +31,9 @@ public struct MeetingsWorkspaceView: View {
             meetingAlertStrip
             header
             searchBar
-            Rectangle().fill(EditorialPaper.borderHairline).frame(height: 1)
+            Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(height: 1)
             content
         }
-        .background(EditorialPaper.bgCanvas)
         .onAppear { performSearch() }
         .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection() }
         .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
@@ -59,9 +60,11 @@ public struct MeetingsWorkspaceView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(EditorialPaper.accentAmberTint)
+            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
             .accessibilityLabel("Warning: \(alert)")
         }
     }
@@ -131,20 +134,46 @@ public struct MeetingsWorkspaceView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .frame(maxWidth: 340)
-                .background(RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous).fill(EditorialPaper.bgSurface))
+                .background {
+                    ZStack {
+                        if reduceTransparency {
+                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+                                .fill(EditorialPaper.bgSurface)
+                        } else {
+                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+                                .fill(.regularMaterial)
+                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+                                .fill(EditorialPaper.controlSurfaceTint)
+                        }
+                    }
+                }
                 .overlay(
-                    RoundedRectangle(cornerRadius: EditorialPaper.radiusControl, style: .continuous)
-                        .strokeBorder(searchFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl, lineWidth: searchFocused ? 2 : 1)
+                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+                        .strokeBorder(
+                            searchFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
+                            lineWidth: searchFocused ? 2 : (colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth)
+                        )
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius + 2, style: .continuous)
+                        .stroke(EditorialPaper.focusRing, lineWidth: searchFocused ? GlassDesign.focusRingWidth : 0)
+                        .padding(-GlassDesign.focusRingOffset)
+                        .allowsHitTesting(false)
+                )
+                .shadow(color: EditorialPaper.glassShadow.opacity(searchFocused ? 0 : 0.5), radius: 4, x: 0, y: 1)
                 Spacer(minLength: 0)
             }
             HStack(spacing: 6) {
-                FilterChip(title: "All", isSelected: model.platformFilter == nil) {
-                    model.platformFilter = nil
-                }
-                ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
-                    FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
-                        model.platformFilter = platform
+                GlassCluster(spacing: 6) {
+                    HStack(spacing: 6) {
+                        FilterChip(title: "All", isSelected: model.platformFilter == nil) {
+                            model.platformFilter = nil
+                        }
+                        ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
+                            FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
+                                model.platformFilter = platform
+                            }
+                        }
                     }
                 }
                 Spacer(minLength: 0)
@@ -201,11 +230,11 @@ public struct MeetingsWorkspaceView: View {
                     .padding(16)
                 }
                 .frame(width: 320)
-                .background(EditorialPaper.bgCanvas)
-                Rectangle().fill(EditorialPaper.borderHairline).frame(width: 1)
+                Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(width: 1)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .glassContentSurface(cornerRadius: 0)
         }
     }
 
@@ -228,7 +257,6 @@ public struct MeetingsWorkspaceView: View {
                 title: "Select a meeting",
                 message: "Choose a meeting from the list to review its summary and transcript."
             )
-            .background(EditorialPaper.bgSurface)
         }
     }
 
@@ -325,20 +353,30 @@ public struct WorkspaceMeetingRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(EditorialPaper.accentAmberTint))
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(EditorialPaper.accentAmber.opacity(0.16))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(EditorialPaper.accentAmber.opacity(0.25), lineWidth: GlassDesign.borderWidth)
+                        )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .fill(EditorialPaper.bgSurface)
+            .glassContentSurface(
+                cornerRadius: GlassDesign.calloutRadius,
+                tint: isSelected ? EditorialPaper.brandTeal : nil
             )
             .overlay(
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
-                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : EditorialPaper.borderHairline, lineWidth: isSelected ? 2 : 1)
+                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? EditorialPaper.brandTeal : EditorialPaper.glassStroke,
+                        lineWidth: isSelected ? 1.5 : GlassDesign.borderWidth
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

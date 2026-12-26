@@ -14,9 +14,7 @@ public struct FlowBarView: View {
             case .hidden:
                 Color.clear
             case .idle:
-                Capsule()
-                    .fill(EditorialPaper.pillBg)
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                pillGlass
                     .frame(width: 56, height: 8)
             case let .listening(levels):
                 listeningPill(levels: levels)
@@ -98,10 +96,21 @@ public struct FlowBarView: View {
         .background(pillBackground)
     }
 
+    /// Dark-tinted Liquid Glass pill body. The translucent dark scrim keeps
+    /// `pillText` high-contrast in both light and dark appearances (and with
+    /// Reduce Transparency) while the glass rim/highlight stays visible.
+    private var pillGlass: some View {
+        ZStack {
+            GlassChromeBackground(capsuleTint: EditorialPaper.pillBg.opacity(0.65), interactive: false)
+            Capsule()
+                .fill(EditorialPaper.pillBg.opacity(0.62))
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+        }
+    }
+
     private var pillBackground: some View {
-        Capsule()
-            .fill(EditorialPaper.pillBg)
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        pillGlass
             .shadow(color: EditorialPaper.floatingShadow, radius: 15, x: 0, y: 10)
     }
 }

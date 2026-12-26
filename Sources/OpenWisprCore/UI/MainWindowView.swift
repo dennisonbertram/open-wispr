@@ -11,14 +11,16 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
-            SidebarView(model: model)
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ZStack {
+            AppWindowGlassBackground()
+            HStack(spacing: 0) {
+                SidebarView(model: model)
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(minWidth: 900, minHeight: 640)
         }
         .frame(minWidth: 900, minHeight: 640)
-        .background(EditorialPaper.bgCanvas)
-        .preferredColorScheme(.light)
     }
 
     @ViewBuilder
