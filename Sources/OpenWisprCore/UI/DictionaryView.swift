@@ -11,8 +11,6 @@ public struct DictionaryView: View {
     @State private var replacement = ""
     @State private var filterText = ""
     @State private var validationError: String?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -27,6 +25,7 @@ public struct DictionaryView: View {
             content
         }
         .padding(24)
+        .padding(.top, -10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { model.reloadDictionary() }
     }
@@ -43,26 +42,7 @@ public struct DictionaryView: View {
             }
             Spacer()
             Text("\(model.dictionaryEntries.count) / \(PersonalDictionaryEngine.maxActiveEntries) active")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textSecondary)
-                .padding(.horizontal, GlassDesign.pillHorizontalPadding)
-                .padding(.vertical, GlassDesign.pillVerticalPadding)
-                .background {
-                    ZStack {
-                        if reduceTransparency {
-                            Capsule().fill(EditorialPaper.bgSurface)
-                        } else {
-                            Capsule().fill(.regularMaterial)
-                            Capsule().fill(EditorialPaper.controlSurfaceTint)
-                        }
-                    }
-                }
-                .overlay(
-                    Capsule().strokeBorder(
-                        GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                        lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                    )
-                )
+                .statusCapsule(EditorialPaper.textSecondary)
                 .accessibilityLabel("\(model.dictionaryEntries.count) of \(PersonalDictionaryEngine.maxActiveEntries) active dictionary terms")
         }
     }
@@ -181,7 +161,7 @@ public struct DictionaryView: View {
                     .foregroundStyle(EditorialPaper.textPrimary)
             }
             Spacer(minLength: 12)
-            PaperButton("Remove", systemImage: "trash", role: .secondary) {
+            PaperButton("Remove", systemImage: "trash", role: .dangerQuiet) {
                 removeEntry(entry)
             }
             .accessibilityLabel("Remove \(entry.replacement)")

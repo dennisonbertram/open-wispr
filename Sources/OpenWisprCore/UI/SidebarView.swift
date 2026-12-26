@@ -2,9 +2,8 @@ import SwiftUI
 
 /// Left navigation sidebar for the main window (`VIEW-04`).
 ///
-/// Uses the native `.sidebar` vibrancy material (`SidebarGlassBackground`) with
-/// a Liquid Glass selection chrome on the active nav row and a subtle hover
-/// highlight on inactive rows.
+/// A floating Liquid Glass panel inset from the window edge; the traffic lights
+/// sit inside its top band. Selection is a tinted fill, not glass on glass.
 public struct SidebarView: View {
     @ObservedObject private var model: AppModel
 
@@ -16,29 +15,27 @@ public struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Open Wispr")
-                    .font(EditorialPaper.displayTitle(22))
+                    .font(EditorialPaper.displayTitle(20))
                     .foregroundStyle(EditorialPaper.textPrimary)
                 Text("Local voice, on your Mac")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 20)
-            .padding(.bottom, 16)
+            .padding(.top, GlassDesign.titlebarHeight - GlassDesign.sidebarInset + 4)
+            .padding(.bottom, 14)
 
-            GlassCluster(spacing: 4) {
-                VStack(spacing: 4) {
-                    ForEach(AppModel.SidebarSection.allCases) { section in
-                        SidebarRow(
-                            section: section,
-                            isSelected: model.selectedSection == section
-                        ) {
-                            model.selectedSection = section
-                        }
+            VStack(spacing: 2) {
+                ForEach(AppModel.SidebarSection.allCases) { section in
+                    SidebarRow(
+                        section: section,
+                        isSelected: model.selectedSection == section
+                    ) {
+                        model.selectedSection = section
                     }
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 8)
 
             Spacer(minLength: 16)
 
@@ -49,22 +46,15 @@ public struct SidebarView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
-        .frame(width: 228)
+        .frame(width: 216)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(SidebarGlassBackground())
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(EditorialPaper.glassStroke)
-                .frame(width: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        .glassChromeSurface(cornerRadius: GlassDesign.sidebarRadius)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sidebar navigation")
     }
 }
 
-/// Single sidebar navigation row with Liquid Glass selection chrome.
+/// Single sidebar navigation row.
 private struct SidebarRow: View {
     let section: AppModel.SidebarSection
     let isSelected: Bool
@@ -73,7 +63,7 @@ private struct SidebarRow: View {
     @State private var isHovering = false
 
     private var rowShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
+        RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
     }
 
     var body: some View {
@@ -87,9 +77,9 @@ private struct SidebarRow: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(rowBackground)
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(rowShape.fill(rowFill))
             .contentShape(rowShape)
         }
         .buttonStyle(.plain)
@@ -102,29 +92,8 @@ private struct SidebarRow: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    @ViewBuilder
-    private var rowBackground: some View {
-        if isSelected {
-            GlassChromeBackground(
-                cornerRadius: 12,
-                tint: EditorialPaper.brandTeal.opacity(0.28),
-                interactive: true
-            )
-            .overlay(
-                rowShape
-                    .strokeBorder(EditorialPaper.brandTeal.opacity(0.22), lineWidth: 1)
-                    .allowsHitTesting(false)
-            )
-        } else if isHovering {
-            rowShape
-                .fill(EditorialPaper.glassHighlight.opacity(0.10))
-                .overlay(
-                    rowShape
-                        .strokeBorder(EditorialPaper.glassStroke.opacity(0.5), lineWidth: 1)
-                        .allowsHitTesting(false)
-                )
-        } else {
-            Color.clear
-        }
+    private var rowFill: Color {
+        if isSelected { return EditorialPaper.brandTeal.opacity(0.18) }
+        return EditorialPaper.textPrimary.opacity(isHovering ? 0.07 : 0)
     }
 }

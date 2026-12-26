@@ -41,11 +41,11 @@ public struct SettingsView: View {
                 storageCard
             }
             .padding(24)
+            .padding(.top, -10)
             .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { AppWindowGlassBackground() }
         .overlay { WipeConfirmationOverlay(viewModel: viewModel) }
         .onAppear {
             // Reflect the live app privacy state (e.g. after onboarding or validation).
@@ -167,11 +167,8 @@ public struct SettingsView: View {
                             .font(EditorialPaper.label)
                             .foregroundStyle(EditorialPaper.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        SettingsStatusTag(
-                            text: permissionLabel(kind: kind, state: state),
-                            color: EditorialPaper.accentAmber,
-                            fill: EditorialPaper.accentAmberTint
-                        )
+                        Text(permissionLabel(kind: kind, state: state))
+                                .statusCapsule(EditorialPaper.accentAmber)
                     }
                     Text(ControlPermission.limitedSummary)
                         .font(EditorialPaper.caption)
@@ -246,9 +243,8 @@ public struct SettingsView: View {
             Text(label)
                 .font(EditorialPaper.label)
                 .foregroundStyle(EditorialPaper.textPrimary)
-                .frame(minWidth: 230, alignment: .leading)
+            Spacer(minLength: 12)
             control()
-            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .contain)
     }
@@ -268,7 +264,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 180)
+                .frame(width: 180, alignment: .trailing)
                 .accessibilityLabel("Activation mode")
             }
             row("Push-to-talk key") {
@@ -281,7 +277,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 180)
+                .frame(width: 180, alignment: .trailing)
                 .accessibilityLabel("Primary push-to-talk key")
             }
             row("Second external key") {
@@ -295,7 +291,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 180)
+                .frame(width: 180, alignment: .trailing)
                 .accessibilityLabel("Second external push-to-talk key")
             }
             if viewModel.isAltGrWarningVisible {
@@ -310,12 +306,7 @@ public struct SettingsView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    SettingsInsetSurface(
-                        cornerRadius: EditorialPaper.radiusCard,
-                        tint: EditorialPaper.accentAmberTint
-                    )
-                }
+                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
                 .accessibilityLabel("ISO AltGr warning for Right Option")
             }
             row("Paste-restore delay") {
@@ -353,6 +344,7 @@ public struct SettingsView: View {
             Text(label)
                 .font(EditorialPaper.label)
                 .foregroundStyle(EditorialPaper.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
         .tint(EditorialPaper.brandTeal)
@@ -402,9 +394,7 @@ public struct SettingsView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                SettingsInsetSurface(cornerRadius: EditorialPaper.radiusCard)
-            }
+            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -431,7 +421,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(width: 220, alignment: .trailing)
                 .accessibilityLabel("Meeting Summary provider")
             }
             row("Dictation Cleanup provider") {
@@ -444,7 +434,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(width: 220, alignment: .trailing)
                 .accessibilityLabel("Dictation Cleanup provider")
             }
             BYOSettingsSection(viewModel: viewModel)
@@ -469,7 +459,7 @@ public struct SettingsView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 220)
+                .frame(width: 220, alignment: .trailing)
                 .accessibilityLabel("Raw meeting audio retention policy")
             }
             Text("SQLite transcripts always stay until you delete them. Raw audio (16 kHz CAF chunks) is removed automatically according to this policy.")
@@ -540,9 +530,7 @@ public struct SettingsView: View {
                 }
             }
             .padding(10)
-            .background {
-                SettingsInsetSurface(cornerRadius: EditorialPaper.radiusCard)
-            }
+            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -555,18 +543,13 @@ public struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                PaperButton("Uninstall / Wipe All Data", systemImage: "trash", role: .danger) {
+                PaperButton("Uninstall / Wipe All Data", systemImage: "trash", role: .dangerQuiet) {
                     viewModel.requestWipe()
                 }
                 .accessibilityLabel("Uninstall Open Wispr and wipe all data")
             }
             .padding(12)
-            .background {
-                SettingsInsetSurface(
-                    cornerRadius: EditorialPaper.radiusCard,
-                    tint: EditorialPaper.accentDangerTint
-                )
-            }
+            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
 
             if let error = viewModel.errorMessage {
                 Text(error)
@@ -589,76 +572,5 @@ public struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             viewModel.setObsidianFolder(url.path)
         }
-    }
-}
-
-// MARK: - Glass helpers
-
-/// Translucent glass capsule used for inline status tags (e.g. `Limited`).
-private struct SettingsStatusTag: View {
-    let text: String
-    let color: Color
-    let fill: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    var body: some View {
-        Text(text)
-            .font(EditorialPaper.caption)
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(fill)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(fill.opacity(0.65))
-                    }
-                }
-            }
-            .overlay {
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            }
-            .overlay {
-                Capsule().strokeBorder(color.opacity(0.20), lineWidth: GlassDesign.borderWidth)
-            }
-    }
-}
-
-/// Translucent inset surface for rows and callouts inside content cards.
-private struct SettingsInsetSurface: View {
-    let cornerRadius: CGFloat
-    let tint: Color?
-    let fallback: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
-        self.cornerRadius = cornerRadius
-        self.tint = tint
-        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            if reduceTransparency {
-                shape.fill(fallback)
-            } else {
-                shape.fill(.regularMaterial)
-                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
-            }
-            shape.strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .compositingGroup()
-        .accessibilityHidden(true)
     }
 }

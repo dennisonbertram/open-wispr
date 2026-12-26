@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `VIEW-02` — Meeting Detection Banner (340 px warm-surface card, top-right, 10 s countdown).
+/// `VIEW-02` — Meeting Detection Banner (340 px Liquid Glass card, top-right, 10 s countdown).
 public struct MeetingDetectionBannerView: View {
     private let candidate: MeetingCandidate?
     private let countdownRemainingMs: Int64
@@ -9,6 +9,9 @@ public struct MeetingDetectionBannerView: View {
     private let onCopyNotice: () -> Void
     private let onIgnoreApp: () -> Void
     private let onDismiss: () -> Void
+
+    /// Transparent room around the card for the glass's own shadow.
+    static let shadowMargin: CGFloat = 24
 
     public init(
         candidate: MeetingCandidate?,
@@ -35,12 +38,12 @@ public struct MeetingDetectionBannerView: View {
                     PlatformBadge(platform: candidate.platform)
                     Text("Meeting detected in \(candidate.displayName)")
                         .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .foregroundStyle(EditorialPaper.textPrimary)
                     Spacer(minLength: 4)
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(EditorialPaper.textSecondary)
+                            .foregroundStyle(EditorialPaper.textPrimary)
                             .padding(4)
                     }
                     .buttonStyle(.plain)
@@ -71,7 +74,7 @@ public struct MeetingDetectionBannerView: View {
                     .accessibilityHidden(true)
                     Text("Starts in \(secondsRemaining)s — or start now")
                         .font(EditorialPaper.timestamp)
-                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .foregroundStyle(EditorialPaper.textPrimary)
                         .accessibilityLabel("Auto-start countdown: \(secondsRemaining) seconds remaining")
                 }
 
@@ -81,24 +84,14 @@ public struct MeetingDetectionBannerView: View {
                 }
                 HStack(spacing: 8) {
                     PaperButton("Ignore App", systemImage: "hand.raised", role: .ghost, action: onIgnoreApp)
+                        .padding(.leading, -10) // optically align the borderless label
                     Spacer(minLength: 0)
                 }
             }
             .padding(14)
             .frame(width: 340, alignment: .leading)
-            .background(
-                GlassChromeBackground(
-                    cornerRadius: GlassDesign.cardRadius,
-                    tint: EditorialPaper.accentAmber.opacity(0.20),
-                    interactive: false
-                )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: GlassDesign.cardRadius, style: .continuous)
-                    .strokeBorder(EditorialPaper.accentAmber.opacity(0.30), lineWidth: 1)
-                    .allowsHitTesting(false)
-            )
-            .shadow(color: EditorialPaper.floatingShadow, radius: 15, x: 0, y: 10)
+            .glassChromeSurface(cornerRadius: GlassDesign.modalRadius, tint: EditorialPaper.overlayTint)
+            .padding(Self.shadowMargin)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Meeting detected in \(candidate.displayName): \(candidate.title)")
         } else {

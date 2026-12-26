@@ -26,8 +26,8 @@ Principles applied to Open Wispr:
 | Area | Editorial Paper (before) | Liquid Glass (after) |
 |---|---|---|
 | Window | Opaque `#FAF9F5`, forced light appearance | Translucent clear window + `AppWindowGlassBackground()`, transparent titlebar, adaptive appearance |
-| Sidebar | Opaque canvas + 1px divider | `.sidebar` vibrancy (`SidebarGlassBackground`), selected nav row rendered as interactive tinted glass pill |
-| Cards/content | Flat white fill + hairline border | `GlassContentBackground`: `.regularMaterial`, adaptive tint, specular gradient border, soft shadow (`paperCard()` / `glassContentSurface()`) |
+| Sidebar | Opaque canvas + 1px divider | Floating inset panel using native `glassEffect`; selected nav row is a tinted fill, not glass on glass |
+| Cards/content | Flat white fill + hairline border | Quiet translucent fill on the window material, no fake rim or shadow (`paperCard()` / `glassContentSurface()`) |
 | Buttons | Custom flat fill + border | macOS 26: native `.buttonStyle(.glass)` / `.glassProminent` tinted brand/danger; macOS 14–15: capsule material fallback with hover/press scale, specular rim, 2px focus ring |
 | Text fields | Opaque white + border | Translucent material field with adaptive tint, visible `borderControl` boundary, 2px teal focus ring |
 | Pills/badges | Opaque tint fills | Translucent material capsules with semantic tint + specular rim (privacy pill, TCC badge, platform badge, limited status, speaker pills) |
@@ -42,11 +42,11 @@ Principles applied to Open Wispr:
 
 - `Sources/OpenWisprCore/Design/EditorialPaper.swift`
   - `DesignTokens`: original WCAG-tested light values preserved as single source of truth; dark counterparts added (`darkBgCanvas`, `darkTextPrimary`, …); `requiredContrastPairs` unchanged.
-  - `EditorialPaper`: facade colors are now dynamic `NSColor` providers for light/dark; new glass tokens (`glassHighlight`, `glassStroke`, `glassShadow`, `glassChromeTint`, `windowTint`, `sidebarTint`, `contentSurfaceTint`, `controlSurfaceTint`, `onBrand`).
+  - `EditorialPaper`: facade colors are now dynamic `NSColor` providers for light/dark; new glass tokens (`glassHighlight`, `glassStroke`, `glassShadow`, `windowTint`, `overlayTint`, `contentSurfaceTint`, `controlSurfaceTint`, `onBrand`).
 - `Sources/OpenWisprCore/Design/GlassDesign.swift`
-  - `VisualEffectView`, `AppWindowGlassBackground`, `SidebarGlassBackground`
-  - `GlassContentBackground` / `.glassContentSurface(cornerRadius:tint:)` — content layer
-  - `GlassChromeBackground` / `.glassChromeSurface(...)` / `.glassCapsuleChrome(...)` — functional layer (`glassEffect` on macOS 26+, material + tint fallback below)
+  - `VisualEffectView`, `AppWindowGlassBackground`, `GlassWindowChrome`
+  - `.glassContentSurface(cornerRadius:tint:)` — content layer
+  - `.glassChromeSurface(...)` / `.glassCapsuleChrome(...)` — functional layer (`glassEffect` on macOS 26+, material + tint fallback below)
   - `GlassCluster` — `GlassEffectContainer` wrapper for adjacent glass controls
   - focus ring and hover scale helpers
 - `Sources/OpenWisprCore/UI/Components.swift` — shared restyled controls (`PaperButton`, `PaperTextField`, `paperCard()`, `PrivacyPillView`, `PlatformBadge`, `TCCHealthBadge`, `GuidanceStepsCallout`, `EmptyStateView`) keep their public API so screens stay consistent.
@@ -61,6 +61,6 @@ Principles applied to Open Wispr:
 
 ## 5. Verification
 
-- `swift test` — 157 tests pass after the restyle (including WCAG contrast and source-hygiene checks).
+- `swift test` — 157 tests passed after the first restyle (c5be6d7); see `glass-visual-review.md` for the later polish pass (including WCAG contrast and source-hygiene checks).
 - `Scripts/dev-bundle.sh` — Xcode build succeeds, MLX Metal library bundled, installed to `/Applications/OpenWispr.app`.
 - Verified open-launched app UI: translucent main window + meeting workspace, redesigned onboarding permission card, Flow Bar listening geometry preserved (`161×36` during hold, `56×8` idle).

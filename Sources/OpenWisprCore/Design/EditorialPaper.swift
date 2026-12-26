@@ -130,7 +130,7 @@ public extension DesignTokens {
     static let darkBorderControl = RGBColor(hex: "#8E8E93")!
     static let darkTextPrimary = RGBColor(hex: "#F5F5F7")!
     static let darkTextSecondary = RGBColor(hex: "#C7C7CC")!
-    static let darkTextMuted = RGBColor(hex: "#A1A1A6")!
+    static let darkTextMuted = RGBColor(hex: "#B8B8BE")!
     static let darkBrandTeal = RGBColor(hex: "#5FD4C4")!
     static let darkBrandTealHover = RGBColor(hex: "#7BE3D5")!
     static let darkBrandTealTint = RGBColor(hex: "#143C37")!
@@ -204,9 +204,6 @@ public enum EditorialPaper {
     public static let namedFg = AdaptiveColor.hex(light: DesignTokens.namedFg, dark: DesignTokens.darkNamedFg)
     /// Foreground ink on filled brand/danger controls.
     public static let onBrand = AdaptiveColor.hex(light: DesignTokens.onBrandLight, dark: DesignTokens.onBrandDark)
-    /// The floating Flow Bar pill stays jet-black for universal contrast in both appearances.
-    public static let pillBg = DesignTokens.pillBg.color
-    public static let pillText = DesignTokens.pillText.color
     public static let focusRing = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandTeal)
 
     // Liquid Glass surface tokens (functional chrome + content materials)
@@ -222,31 +219,24 @@ public enum EditorialPaper {
         light: DesignTokens.pillBg, lightAlpha: 0.14,
         dark: DesignTokens.black, darkAlpha: 0.50
     )
-    public static let glassChromeTint = AdaptiveColor.translucent(
-        light: DesignTokens.brandTeal, lightAlpha: 0.10,
-        dark: DesignTokens.darkBrandTeal, darkAlpha: 0.16
-    )
     public static let windowTint = AdaptiveColor.translucent(
-        light: DesignTokens.bgCanvas, lightAlpha: 0.62,
-        dark: DesignTokens.darkBgCanvas, darkAlpha: 0.72
+        light: DesignTokens.bgCanvas, lightAlpha: 0.20,
+        dark: DesignTokens.darkBgCanvas, darkAlpha: 0.12
     )
-    public static let sidebarTint = AdaptiveColor.translucent(
-        light: DesignTokens.bgSubtle, lightAlpha: 0.50,
-        dark: DesignTokens.darkBgSubtle, darkAlpha: 0.55
+    /// Tint for glass floating over arbitrary desktop content: just enough to keep
+    /// label contrast >= 4.5:1 on a pure white or pure black backdrop.
+    public static let overlayTint = AdaptiveColor.translucent(
+        light: DesignTokens.white, lightAlpha: 0.30,
+        dark: DesignTokens.black, darkAlpha: 0.48
     )
     public static let contentSurfaceTint = AdaptiveColor.translucent(
-        light: DesignTokens.bgSurface, lightAlpha: 0.32,
-        dark: DesignTokens.white, darkAlpha: 0.05
+        light: DesignTokens.bgSurface, lightAlpha: 0.50,
+        dark: DesignTokens.white, darkAlpha: 0.07
     )
     public static let controlSurfaceTint = AdaptiveColor.translucent(
         light: DesignTokens.bgSurface, lightAlpha: 0.36,
         dark: DesignTokens.white, darkAlpha: 0.07
     )
-    public static let floatingShadow = AdaptiveColor.translucent(
-        light: DesignTokens.pillBg, lightAlpha: 0.22,
-        dark: DesignTokens.black, darkAlpha: 0.55
-    )
-
     // Typography (native SF only: bold system display, SF body, monospacedDigit timestamps)
     public static func displayTitle(_ size: CGFloat = 26) -> Font {
         .system(size: size, weight: .semibold, design: .default)

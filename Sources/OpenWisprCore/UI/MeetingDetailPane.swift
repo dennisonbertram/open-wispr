@@ -24,8 +24,6 @@ struct MeetingDetailPane: View {
     @State private var speakerModal: SpeakerModalContext?
     @State private var activeHighlightID: String?
     @State private var confirmDelete = false
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     private let liveTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     init(
@@ -65,7 +63,7 @@ struct MeetingDetailPane: View {
                         transcriptTab
                     }
                 }
-                .padding(24)
+                .padding(20)
             }
             .onAppear {
                 load()
@@ -123,40 +121,55 @@ struct MeetingDetailPane: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(displayedMeeting.title)
-                    .font(EditorialPaper.displayTitle(24))
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    PlatformBadge(platform: displayedMeeting.platformValue)
-                    Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                    if let duration = displayedMeeting.durationMs {
-                        Text(DurationFormatter.clock(duration))
-                            .font(EditorialPaper.timestamp)
-                            .foregroundStyle(EditorialPaper.textSecondary)
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            Text(displayedMeeting.title)
+                .font(EditorialPaper.displayTitle(22))
+                .foregroundStyle(EditorialPaper.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    metadata
+                    Spacer(minLength: 0)
+                    headerActions
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    metadata
+                    headerActions
                 }
             }
-            Spacer(minLength: 12)
-            GlassCluster(spacing: 8) {
-                HStack(spacing: 8) {
-                    PaperButton("Copy Markdown", systemImage: "doc.on.doc", role: .secondary) {
-                        actions.copyMarkdown(meetingID)
-                    }
-                    .accessibilityLabel("Copy Meeting as Markdown")
-                    PaperButton("Export .md", systemImage: "square.and.arrow.up", role: .secondary) {
-                        actions.exportMarkdown(meetingID)
-                    }
-                    .accessibilityLabel("Export meeting as Markdown file")
-                    PaperButton("Delete", systemImage: "trash", role: .danger) {
-                        confirmDelete = true
-                    }
-                    .accessibilityLabel("Delete meeting")
+        }
+    }
+
+    private var metadata: some View {
+        HStack(spacing: 8) {
+            PlatformBadge(platform: displayedMeeting.platformValue)
+            Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textSecondary)
+            if let duration = displayedMeeting.durationMs {
+                Text(DurationFormatter.clock(duration))
+                    .font(EditorialPaper.timestamp)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+            }
+        }
+        .fixedSize()
+    }
+
+    private var headerActions: some View {
+        GlassCluster(spacing: 6) {
+            HStack(spacing: 6) {
+                PaperButton("Copy Markdown", systemImage: "doc.on.doc", role: .secondary) {
+                    actions.copyMarkdown(meetingID)
                 }
+                .accessibilityLabel("Copy Meeting as Markdown")
+                PaperButton("Export .md", systemImage: "square.and.arrow.up", role: .secondary) {
+                    actions.exportMarkdown(meetingID)
+                }
+                .accessibilityLabel("Export meeting as Markdown file")
+                PaperButton("Delete", systemImage: "trash", role: .dangerQuiet) {
+                    confirmDelete = true
+                }
+                .accessibilityLabel("Delete meeting")
             }
         }
     }
@@ -192,6 +205,7 @@ struct MeetingDetailPane: View {
                 Text("Multiple speakers in room (diarize Mic)")
                     .font(EditorialPaper.label)
                     .foregroundStyle(EditorialPaper.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .tint(EditorialPaper.brandTeal)
@@ -210,36 +224,12 @@ struct MeetingDetailPane: View {
     // MARK: - Tabs
 
     private var tabsRow: some View {
-        HStack(spacing: 18) {
-            tabButton(.summary, title: "Summary")
-            tabButton(.transcript, title: "Transcript")
-            Spacer(minLength: 0)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(height: 1)
-        }
+        GlassSegmentedControl(
+            segments: [(MeetingDetailTab.summary, "Summary"), (.transcript, "Transcript")],
+            selection: $tab
+        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Meeting detail tabs")
-    }
-
-    private func tabButton(_ target: MeetingDetailTab, title: String) -> some View {
-        let isSelected = tab == target
-        return Button {
-            tab = target
-        } label: {
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(EditorialPaper.sectionHeading)
-                    .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
-                Rectangle()
-                    .fill(isSelected ? EditorialPaper.brandTeal : Color.clear)
-                    .frame(height: 2)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     // MARK: - Summary tab
@@ -445,26 +435,7 @@ struct MeetingDetailPane: View {
             Text("You")
                 .font(EditorialPaper.caption)
         }
-        .foregroundStyle(EditorialPaper.brandTeal)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background {
-            ZStack {
-                if reduceTransparency {
-                    Capsule().fill(EditorialPaper.brandTealTint)
-                } else {
-                    Capsule().fill(.regularMaterial)
-                    Capsule().fill(EditorialPaper.brandTeal.opacity(0.16))
-                }
-            }
-        }
-        .overlay(
-            Capsule().strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        )
-        .overlay(Capsule().strokeBorder(EditorialPaper.brandTeal.opacity(0.28), lineWidth: GlassDesign.borderWidth))
+        .statusCapsule(EditorialPaper.brandTeal)
         .accessibilityLabel("You, from your microphone, locked")
     }
 
@@ -481,29 +452,11 @@ struct MeetingDetailPane: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
             }
-            .foregroundStyle(EditorialPaper.accentAmber)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(EditorialPaper.accentAmberTint)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(EditorialPaper.accentAmber.opacity(0.18))
-                    }
-                }
-            }
-            .overlay(
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            )
+            .statusCapsule(EditorialPaper.accentAmber)
             .overlay(
                 Capsule().strokeBorder(
                     EditorialPaper.accentAmber,
-                    style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])
+                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
                 )
             )
         } else {
@@ -519,26 +472,7 @@ struct MeetingDetailPane: View {
                     .font(.system(size: 8, weight: .semibold))
                     .opacity(0.6)
             }
-            .foregroundStyle(EditorialPaper.namedFg)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(EditorialPaper.namedBg)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(EditorialPaper.namedBg.opacity(0.72))
-                    }
-                }
-            }
-            .overlay(
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            )
-            .overlay(Capsule().strokeBorder(EditorialPaper.namedFg.opacity(0.25), lineWidth: GlassDesign.borderWidth))
+            .statusCapsule(EditorialPaper.namedFg)
             .accessibilityValue(turn.voiceprintID != nil ? "Matched local voiceprint" : "Named speaker")
         }
     }

@@ -21,14 +21,16 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
         window.title = "Open Wispr"
         window.minSize = NSSize(width: 900, height: 640)
         window.contentMinSize = NSSize(width: 900, height: 640)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
+        GlassWindowChrome.apply(to: window)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.center()
         window.setFrameAutosaveName("OpenWisprMainWindow")
+        // A saved frame can come back mostly off-screen after a display change or
+        // an automation move; bring the window back to a usable position.
+        if !Self.isUsablyOnScreen(window.frame) {
+            window.center()
+        }
         window.contentView = NSHostingView(rootView: MainWindowView(model: model, actions: actions))
         self.window = window
         super.init()
@@ -37,7 +39,10 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
 
     public func show(activate: Bool = true) {
         NSApp.setActivationPolicy(.regular)
+        let isOpening = !window.isVisible
         window.makeKeyAndOrderFront(nil)
+        // AppKit would otherwise focus the search field every time the window opens.
+        if isOpening { window.makeFirstResponder(nil) }
         if activate {
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -45,5 +50,14 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    private static func isUsablyOnScreen(_ frame: NSRect) -> Bool {
+        NSScreen.screens.contains { screen in
+            let intersection = screen.visibleFrame.intersection(frame)
+            guard !intersection.isNull else { return false }
+            return intersection.width >= min(frame.width * 0.75, 600)
+                && intersection.height >= min(frame.height * 0.75, 500)
+        }
     }
 }

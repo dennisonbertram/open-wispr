@@ -20,7 +20,9 @@ public final class FlowBarPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        // The window server draws the shadow outside the panel; a SwiftUI shadow
+        // would be clipped to the panel's bounds.
+        hasShadow = true
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         hidesOnDeactivate = false

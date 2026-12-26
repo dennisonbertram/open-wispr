@@ -3,17 +3,22 @@ import SwiftUI
 
 /// Liquid Glass design constants for the functional chrome layer.
 ///
-/// Content-layer cards/badges use standard translucent materials
-/// (`GlassContentBackground` / `.glassContentSurface(cornerRadius:)`), while
-/// navigation, toolbars, floating overlays and controls use the native
-/// Liquid Glass APIs on macOS 26+ (`glassEffect`, `GlassEffectContainer`,
-/// `.buttonStyle(.glass)`), with material-based fallbacks on macOS 14–15.
+/// The window itself is one behind-window material. Content-layer cards are
+/// quiet translucent fills on it (`.glassContentSurface(cornerRadius:)`), while
+/// the sidebar, floating overlays and controls use the native Liquid Glass APIs
+/// on macOS 26+ (`glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass)`),
+/// with material-based fallbacks on macOS 14–15.
 public enum GlassDesign {
     // Radii
-    public static let cardRadius: CGFloat = 20
-    public static let controlRadius: CGFloat = 14
-    public static let calloutRadius: CGFloat = 16
-    public static let capsuleRadius: CGFloat = 999
+    public static let cardRadius: CGFloat = 16
+    public static let controlRadius: CGFloat = 10
+    public static let modalRadius: CGFloat = 26
+    public static let calloutRadius: CGFloat = 12
+    /// Floating sidebar panel: concentric with the unified-toolbar window corner.
+    public static let sidebarRadius: CGFloat = 18
+    public static let sidebarInset: CGFloat = 8
+    /// Height of the unified titlebar band the traffic lights sit in.
+    public static let titlebarHeight: CGFloat = 52
 
     // Spacing & metrics
     public static let clusterSpacing: CGFloat = 12
@@ -25,23 +30,38 @@ public enum GlassDesign {
     public static let highContrastBorderWidth: CGFloat = 1.5
     public static let focusRingWidth: CGFloat = 2
     public static let focusRingOffset: CGFloat = 3
-    public static let shadowRadius: CGFloat = 14
-    public static let shadowY: CGFloat = 6
     public static let chromeShadowRadius: CGFloat = 12
     public static let chromeShadowY: CGFloat = 5
     public static let hoverScale: CGFloat = 1.015
     public static let pressScale: CGFloat = 0.97
     public static let animationDuration: Double = 0.14
 
-    /// Specular rim used on content materials and glass fallbacks.
-    public static func specularBorder(increaseContrast: Bool = false) -> LinearGradient {
-        let colors: [Color]
-        if increaseContrast {
-            colors = [EditorialPaper.glassHighlight, EditorialPaper.borderControl, EditorialPaper.borderControl]
-        } else {
-            colors = [EditorialPaper.glassHighlight, EditorialPaper.glassStroke, EditorialPaper.glassHighlight.opacity(0.25)]
-        }
+    /// Rim for the macOS 14–15 material fallback (native glass draws its own).
+    static func specularBorder(increaseContrast: Bool = false) -> LinearGradient {
+        let colors = increaseContrast
+            ? [EditorialPaper.borderControl, EditorialPaper.borderControl]
+            : [EditorialPaper.glassHighlight, EditorialPaper.glassStroke, EditorialPaper.glassHighlight.opacity(0.25)]
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+}
+
+// MARK: - Window chrome
+
+/// Unified translucent titlebar shared by the main and setup windows: content
+/// (and its behind-window material) runs edge to edge under the traffic lights.
+@MainActor
+public enum GlassWindowChrome {
+    public static func apply(to window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        // An empty unified toolbar gives macOS 26 its larger window corner radius
+        // and insets the traffic lights to match the floating glass sidebar.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
     }
 }
 
@@ -85,38 +105,23 @@ public struct VisualEffectView: NSViewRepresentable {
     }
 }
 
-// MARK: - Window & sidebar backgrounds (functional vault layer)
+// MARK: - Window background
 
-/// Full-window `NSVisualEffectView` `.underWindowBackground` paired with a
-/// subtle adaptive warm tint. Falls back to a solid canvas with Reduce Transparency.
+/// Full-window behind-window material, so the desktop shows through the window
+/// (and refracts again in the glass above it). The light tint only steadies text
+/// contrast. Falls back to a solid canvas with Reduce Transparency.
 public struct AppWindowGlassBackground: View {
-    private let tint: Color
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(tint: Color = EditorialPaper.windowTint) {
-        self.tint = tint
-    }
+    public init() {}
 
     public var body: some View {
         ZStack {
             if reduceTransparency {
                 EditorialPaper.bgCanvas
             } else {
-                VisualEffectView(
-                    material: .underWindowBackground,
-                    blendingMode: .behindWindow,
-                    state: .followsWindowActiveState
-                )
-                tint
-                LinearGradient(
-                    colors: [
-                        EditorialPaper.glassHighlight.opacity(0.06),
-                        Color.clear,
-                        EditorialPaper.glassShadow.opacity(0.18)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                VisualEffectView(material: .underWindowBackground, state: .active)
+                EditorialPaper.windowTint
             }
         }
         .ignoresSafeArea()
@@ -125,124 +130,69 @@ public struct AppWindowGlassBackground: View {
     }
 }
 
-/// Sidebar chrome background using the native `.sidebar` vibrancy material.
-public struct SidebarGlassBackground: View {
-    private let tint: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+// MARK: - Content-layer surfaces
 
-    public init(tint: Color = EditorialPaper.sidebarTint) {
-        self.tint = tint
-    }
-
-    public var body: some View {
-        ZStack {
-            if reduceTransparency {
-                EditorialPaper.bgSubtle
-            } else {
-                VisualEffectView(
-                    material: .sidebar,
-                    blendingMode: .behindWindow,
-                    state: .followsWindowActiveState
-                )
-                tint
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Content-layer material surface
-
-/// Content-layer surface: standard `.regularMaterial` with an adaptive tint,
-/// specular border gradient and soft shadow. Deliberately does NOT use
-/// `glassEffect` — Liquid Glass is reserved for the functional layer.
-public struct GlassContentBackground: View {
-    private let cornerRadius: CGFloat
-    private let tint: Color?
+/// Content-layer surface: a quiet translucent fill on the window material.
+/// Deliberately not `glassEffect`, and no fake rim or shadow — Liquid Glass is
+/// reserved for the functional layer. Increase Contrast adds a real outline.
+private struct ContentSurfaceModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    let tint: Color?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
-    public init(cornerRadius: CGFloat = GlassDesign.cardRadius, tint: Color? = nil) {
-        self.cornerRadius = cornerRadius
-        self.tint = tint
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-    }
-
-    private var increaseContrast: Bool { colorSchemeContrast == .increased }
-
-    public var body: some View {
-        ZStack {
-            if reduceTransparency {
-                shape.fill(EditorialPaper.bgSurface)
-            } else {
-                shape.fill(.regularMaterial)
-                shape.fill(EditorialPaper.contentSurfaceTint)
-                if let tint {
-                    shape.fill(tint.opacity(0.10))
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background {
+                ZStack {
+                    shape.fill(reduceTransparency ? EditorialPaper.bgSurface : EditorialPaper.contentSurfaceTint)
+                    if let tint { shape.fill(tint.opacity(0.14)) }
                 }
             }
-            shape.strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: increaseContrast),
-                lineWidth: increaseContrast ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .compositingGroup()
-        .shadow(color: EditorialPaper.glassShadow, radius: GlassDesign.shadowRadius, x: 0, y: GlassDesign.shadowY)
-        .accessibilityHidden(true)
+            .overlay {
+                if colorSchemeContrast == .increased {
+                    shape.strokeBorder(EditorialPaper.borderControl, lineWidth: GlassDesign.borderWidth)
+                }
+            }
+    }
+}
+
+/// Small status/metadata capsule. Content layer: tinted fill, never glass.
+private struct StatusCapsuleModifier: ViewModifier {
+    let color: Color
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    func body(content: Content) -> some View {
+        content
+            .font(EditorialPaper.caption)
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(color.opacity(0.14)))
+            .overlay {
+                if colorSchemeContrast == .increased {
+                    Capsule().strokeBorder(color, lineWidth: GlassDesign.borderWidth)
+                }
+            }
     }
 }
 
 public extension View {
-    /// Applies the content-layer material surface (cards, panels, list rows).
+    /// Content-layer surface (cards, panels, callouts).
     func glassContentSurface(cornerRadius: CGFloat = GlassDesign.cardRadius, tint: Color? = nil) -> some View {
-        background(GlassContentBackground(cornerRadius: cornerRadius, tint: tint))
+        modifier(ContentSurfaceModifier(cornerRadius: cornerRadius, tint: tint))
+    }
+
+    /// Inline status/metadata capsule in `color`.
+    func statusCapsule(_ color: Color) -> some View {
+        modifier(StatusCapsuleModifier(color: color))
     }
 }
 
 // MARK: - Functional-layer Liquid Glass chrome
-
-/// Functional-layer Liquid Glass background for toolbars, floating overlays,
-/// popovers and banners.
-///
-/// On macOS 26+ this applies native `glassEffect(_:in:)` (`.regular`, optional
-/// `.tint`, optional `.interactive()`), or a solid material fallback when
-/// Reduce Transparency is on. On macOS 14–15 it renders a translucent material
-/// with tint, specular highlight border and shadow.
-public struct GlassChromeBackground: View {
-    private let shape: AnyShape
-    private let tint: Color?
-    private let interactive: Bool
-
-    public init(cornerRadius: CGFloat = GlassDesign.controlRadius, tint: Color? = nil, interactive: Bool = false) {
-        self.shape = AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        self.tint = tint
-        self.interactive = interactive
-    }
-
-    public init(capsuleTint tint: Color? = nil, interactive: Bool = false) {
-        self.shape = AnyShape(Capsule())
-        self.tint = tint
-        self.interactive = interactive
-    }
-
-    public var body: some View {
-        Color.clear
-            .modifier(
-                GlassChromeEffectModifier(
-                    shape: shape,
-                    tint: tint,
-                    interactive: interactive
-                )
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
 
 /// Applies functional-layer Liquid Glass to the view itself (`glassEffect` on
 /// macOS 26+, translucent material fallback on macOS 14–15).
@@ -378,25 +328,9 @@ public struct GlassCluster<Content: View>: View {
     }
 }
 
-// MARK: - Focus & hover helpers
+// MARK: - Focus helper
 
 public extension View {
-    /// Visible `2px` brand teal keyboard focus ring for rounded controls.
-    func glassFocusRing(
-        _ isFocused: Bool,
-        cornerRadius: CGFloat = GlassDesign.controlRadius
-    ) -> some View {
-        overlay(
-            RoundedRectangle(cornerRadius: cornerRadius + 2, style: .continuous)
-                .stroke(
-                    EditorialPaper.focusRing,
-                    lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
-                )
-                .padding(-GlassDesign.focusRingOffset)
-                .allowsHitTesting(false)
-        )
-    }
-
     /// Visible `2px` brand teal keyboard focus ring for capsule controls.
     func glassCapsuleFocusRing(_ isFocused: Bool) -> some View {
         overlay(
@@ -410,26 +344,4 @@ public extension View {
         )
     }
 
-    /// Subtle hover scale for functional-layer controls.
-    func glassHoverScale(_ scale: CGFloat = GlassDesign.hoverScale) -> some View {
-        modifier(GlassHoverModifier(scale: scale))
-    }
-}
-
-public struct GlassHoverModifier: ViewModifier {
-    private let scale: CGFloat
-    @State private var isHovering = false
-
-    public init(scale: CGFloat = GlassDesign.hoverScale) {
-        self.scale = scale
-    }
-
-    public func body(content: Content) -> some View {
-        content
-            .scaleEffect(isHovering ? scale : 1)
-            .animation(.easeOut(duration: GlassDesign.animationDuration), value: isHovering)
-            .onHover { hovering in
-                isHovering = hovering
-            }
-    }
 }

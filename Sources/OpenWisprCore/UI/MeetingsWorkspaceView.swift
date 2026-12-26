@@ -15,8 +15,6 @@ public struct MeetingsWorkspaceView: View {
     @State private var detailTab: MeetingDetailTab = .summary
     @State private var highlightedTurnID: String?
     @FocusState private var searchFocused: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -31,7 +29,7 @@ public struct MeetingsWorkspaceView: View {
             meetingAlertStrip
             header
             searchBar
-            Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(height: 1)
+            Rectangle().fill(EditorialPaper.glassStroke).frame(height: 1)
             content
         }
         .onAppear { performSearch() }
@@ -93,8 +91,8 @@ public struct MeetingsWorkspaceView: View {
             }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
     }
 
     private var subtitle: String {
@@ -106,74 +104,16 @@ public struct MeetingsWorkspaceView: View {
     }
 
     private var searchBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        GlassCluster(spacing: 6) {
             HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .accessibilityHidden(true)
-                    TextField(
-                        "",
-                        text: $model.searchQuery,
-                        prompt: Text("Search meetings (⌘K)").foregroundStyle(EditorialPaper.textMuted)
-                    )
-                    .textFieldStyle(.plain)
-                    .font(EditorialPaper.body)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .focused($searchFocused)
-                    .onSubmit { performSearch() }
-                    .accessibilityLabel("Search meetings")
-                    if !model.searchQuery.isEmpty {
-                        PaperButton("Clear", role: .ghost) {
-                            model.searchQuery = ""
-                        }
-                        .accessibilityLabel("Clear search")
-                    }
+                searchField
+                    .padding(.trailing, 4)
+                FilterChip(title: "All", isSelected: model.platformFilter == nil) {
+                    model.platformFilter = nil
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: 340)
-                .background {
-                    ZStack {
-                        if reduceTransparency {
-                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-                                .fill(EditorialPaper.bgSurface)
-                        } else {
-                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-                                .fill(.regularMaterial)
-                            RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-                                .fill(EditorialPaper.controlSurfaceTint)
-                        }
-                    }
-                }
-                .overlay(
-                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-                        .strokeBorder(
-                            searchFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
-                            lineWidth: searchFocused ? 2 : (colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth)
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: GlassDesign.controlRadius + 2, style: .continuous)
-                        .stroke(EditorialPaper.focusRing, lineWidth: searchFocused ? GlassDesign.focusRingWidth : 0)
-                        .padding(-GlassDesign.focusRingOffset)
-                        .allowsHitTesting(false)
-                )
-                .shadow(color: EditorialPaper.glassShadow.opacity(searchFocused ? 0 : 0.5), radius: 4, x: 0, y: 1)
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                GlassCluster(spacing: 6) {
-                    HStack(spacing: 6) {
-                        FilterChip(title: "All", isSelected: model.platformFilter == nil) {
-                            model.platformFilter = nil
-                        }
-                        ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
-                            FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
-                                model.platformFilter = platform
-                            }
-                        }
+                ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
+                    FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
+                        model.platformFilter = platform
                     }
                 }
                 Spacer(minLength: 0)
@@ -181,12 +121,46 @@ public struct MeetingsWorkspaceView: View {
                     Text("\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
                         .accessibilityLabel("\(results.hits.count) search matches")
                 }
             }
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 12)
+        .padding(.bottom, 14)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(EditorialPaper.textSecondary)
+                .accessibilityHidden(true)
+            TextField("", text: $model.searchQuery)
+            .textFieldStyle(.plain)
+            .font(EditorialPaper.label)
+            .foregroundStyle(EditorialPaper.textPrimary)
+            .readablePrompt("Search meetings (⌘K)", isVisible: model.searchQuery.isEmpty, font: EditorialPaper.label)
+            .focused($searchFocused)
+            .onSubmit { performSearch() }
+            .accessibilityLabel("Search meetings")
+            if !model.searchQuery.isEmpty {
+                Button {
+                    model.searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .frame(maxWidth: 260)
+        .glassCapsuleChrome(interactive: true)
+        .glassCapsuleFocusRing(searchFocused)
     }
 
     // MARK: - Content
@@ -215,7 +189,7 @@ public struct MeetingsWorkspaceView: View {
         } else {
             HStack(spacing: 0) {
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: 2) {
                         ForEach(results.hits, id: \.meeting.id) { hit in
                             WorkspaceMeetingRow(
                                 meeting: hit.meeting,
@@ -227,14 +201,14 @@ public struct MeetingsWorkspaceView: View {
                             }
                         }
                     }
-                    .padding(16)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
                 }
-                .frame(width: 320)
-                Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(width: 1)
+                .frame(width: 288)
+                Rectangle().fill(EditorialPaper.glassStroke).frame(width: 1)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .glassContentSurface(cornerRadius: 0)
         }
     }
 
@@ -335,7 +309,7 @@ public struct WorkspaceMeetingRow: View {
                         .multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 8) {
-                    PlatformBadge(platform: meeting.platformValue)
+                    PlatformBadge(platform: meeting.platformValue, plain: true)
                     Text(DurationFormatter.meetingTimestamp(meeting.startedAt))
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
@@ -345,6 +319,8 @@ public struct WorkspaceMeetingRow: View {
                             .foregroundStyle(EditorialPaper.textSecondary)
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
                 if let matchedText, !matchedText.isEmpty {
                     Text(matchedText)
                         .font(EditorialPaper.caption)
@@ -365,17 +341,7 @@ public struct WorkspaceMeetingRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .glassContentSurface(
-                cornerRadius: GlassDesign.calloutRadius,
-                tint: isSelected ? EditorialPaper.brandTeal : nil
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? EditorialPaper.brandTeal : EditorialPaper.glassStroke,
-                        lineWidth: isSelected ? 1.5 : GlassDesign.borderWidth
-                    )
-            )
+            .modifier(ListRowBackground(isSelected: isSelected))
             .contentShape(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous))
         }
         .buttonStyle(.plain)

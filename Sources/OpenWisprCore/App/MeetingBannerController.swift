@@ -18,7 +18,7 @@ public final class MeetingBannerPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = false // The glass draws its own, inside `shadowMargin`.
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         hidesOnDeactivate = false
@@ -83,10 +83,11 @@ public final class MeetingBannerController {
             hosting = created
         }
 
-        let size = NSSize(width: 340, height: 186)
+        let margin = MeetingDetectionBannerView.shadowMargin
+        let size = NSSize(width: 340 + 2 * margin, height: 186 + 2 * margin)
         let screen = NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let origin = NSPoint(x: visible.maxX - size.width - 16, y: visible.maxY - size.height - 12)
+        let origin = NSPoint(x: visible.maxX - size.width - 16 + margin, y: visible.maxY - size.height - 12 + margin)
         let frame = NSRect(origin: origin, size: size)
         panel.setFrame(frame, display: true)
         if wasHidden {

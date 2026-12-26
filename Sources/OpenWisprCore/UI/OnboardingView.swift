@@ -23,7 +23,8 @@ public struct OnboardingView: View {
                 practiceSection
                 footer
             }
-            .padding(24)
+            .padding([.horizontal, .bottom], 24)
+            .padding(.top, -12)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -141,6 +142,7 @@ public struct OnboardingView: View {
             Image(systemName: stateIcon(state))
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(stateIconColor(state))
+                .frame(width: 24)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.title)
@@ -156,9 +158,7 @@ public struct OnboardingView: View {
                 .font(EditorialPaper.caption)
                 .foregroundStyle(stateLabelColor(state))
             if state.isGranted {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(EditorialPaper.brandTeal)
-                    .accessibilityHidden(true)
+                EmptyView()
             } else {
                 GlassCluster(spacing: 8) {
                     HStack(spacing: 8) {
@@ -185,6 +185,7 @@ public struct OnboardingView: View {
                 Image(systemName: stateIcon(.limited))
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(stateIconColor(.limited))
+                    .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -192,11 +193,8 @@ public struct OnboardingView: View {
                             .font(EditorialPaper.bodyEmphasis)
                             .foregroundStyle(EditorialPaper.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
-                        OnboardingStatusTag(
-                            text: stateLabel(.limited),
-                            color: EditorialPaper.accentAmber,
-                            fill: EditorialPaper.accentAmberTint
-                        )
+                        Text(stateLabel(.limited))
+                                .statusCapsule(EditorialPaper.accentAmber)
                     }
                     Text(ControlPermission.limitedSummary)
                         .font(EditorialPaper.caption)
@@ -237,6 +235,7 @@ public struct OnboardingView: View {
         switch state {
         case .granted: return EditorialPaper.brandTeal
         case .limited: return EditorialPaper.accentAmber
+        case .notDetermined, .unknown: return EditorialPaper.textSecondary
         default: return EditorialPaper.accentDangerText
         }
     }
@@ -247,6 +246,7 @@ public struct OnboardingView: View {
                 Image(systemName: systemAudioIcon)
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(systemAudioColor)
+                    .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(PermissionKind.systemAudio.title)
                         .font(EditorialPaper.bodyEmphasis)
@@ -263,6 +263,7 @@ public struct OnboardingView: View {
                 .disabled(model.systemAudioVerification == .verifying)
             }
             systemAudioStatus
+                .padding(.leading, 36)
         }
         .padding(14)
         .paperCard()
@@ -391,7 +392,7 @@ public struct OnboardingView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: 170, alignment: .leading)
                     .accessibilityLabel("Primary push-to-talk key")
                     Text("Hold this key to talk")
                         .font(EditorialPaper.caption)
@@ -408,7 +409,7 @@ public struct OnboardingView: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(width: 170, alignment: .leading)
                     .accessibilityLabel("Second external push-to-talk key")
                     Text("Optional")
                         .font(EditorialPaper.caption)
@@ -484,12 +485,7 @@ public struct OnboardingView: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    OnboardingInsetSurface(
-                        cornerRadius: EditorialPaper.radiusCard,
-                        tint: EditorialPaper.accentDangerTint
-                    )
-                }
+                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
             }
 
             Text("Downloads start automatically when setup opens. You can cancel and switch to Light ASR-Only if you prefer a smaller download.")
@@ -533,11 +529,11 @@ public struct OnboardingView: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassContentSurface(
-                cornerRadius: EditorialPaper.radiusCard,
+                cornerRadius: GlassDesign.calloutRadius,
                 tint: isSelected ? EditorialPaper.brandTeal : nil
             )
             .overlay {
-                RoundedRectangle(cornerRadius: EditorialPaper.radiusCard, style: .continuous)
+                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
                     .strokeBorder(isSelected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 2)
             }
         }
@@ -612,7 +608,7 @@ public struct OnboardingView: View {
             .foregroundStyle(EditorialPaper.textPrimary)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .glassChromeSurface(cornerRadius: 6)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(EditorialPaper.textPrimary.opacity(0.10)))
     }
 
     private var practiceSection: some View {
@@ -680,80 +676,8 @@ public struct OnboardingView: View {
                 }
             }
             .disabled(!model.canFinish)
-            .opacity(model.canFinish ? 1 : 0.5)
             .accessibilityLabel("Finish Setup")
         }
         .padding(.top, 4)
-    }
-}
-
-// MARK: - Glass helpers
-
-/// Translucent glass capsule used for inline status tags (e.g. `Limited`).
-private struct OnboardingStatusTag: View {
-    let text: String
-    let color: Color
-    let fill: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    var body: some View {
-        Text(text)
-            .font(EditorialPaper.caption)
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(fill)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(fill.opacity(0.65))
-                    }
-                }
-            }
-            .overlay {
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            }
-            .overlay {
-                Capsule().strokeBorder(color.opacity(0.20), lineWidth: GlassDesign.borderWidth)
-            }
-    }
-}
-
-/// Translucent inset surface for inline callouts inside content cards.
-private struct OnboardingInsetSurface: View {
-    let cornerRadius: CGFloat
-    let tint: Color?
-    let fallback: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
-        self.cornerRadius = cornerRadius
-        self.tint = tint
-        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            if reduceTransparency {
-                shape.fill(fallback)
-            } else {
-                shape.fill(.regularMaterial)
-                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
-            }
-            shape.strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .compositingGroup()
-        .accessibilityHidden(true)
     }
 }

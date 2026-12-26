@@ -27,29 +27,23 @@ public struct MenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)
-        .background {
-            // Native NSPopover material shows through; the visual effect view is
-            // the translucent fallback path for the SwiftUI content surface.
-            VisualEffectView(material: .popover, blendingMode: .behindWindow)
-                .ignoresSafeArea()
-        }
         .onExitCommand { actions.closePopover() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open Wispr menu bar")
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
                 Text("Open Wispr")
                     .font(EditorialPaper.sectionHeading)
                     .foregroundStyle(EditorialPaper.textPrimary)
-                Text(statusLine)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(model.isRecordingMeeting ? EditorialPaper.accentDangerText : EditorialPaper.textSecondary)
+                Spacer(minLength: 0)
+                TCCHealthBadge(status: model.tccHealth)
             }
-            Spacer(minLength: 0)
-            TCCHealthBadge(status: model.tccHealth)
+            Text(statusLine)
+                .font(EditorialPaper.caption)
+                .foregroundStyle(model.isRecordingMeeting ? EditorialPaper.accentDangerText : EditorialPaper.textPrimary)
         }
     }
 
@@ -87,7 +81,6 @@ public struct MenuBarPopoverView: View {
                     actions.copyLastDictation()
                 }
                 .disabled(model.lastDictation == nil)
-                .opacity(model.lastDictation == nil ? 0.5 : 1)
                 Text("⌃⌘C")
                     .font(EditorialPaper.timestamp)
                     .foregroundStyle(EditorialPaper.textSecondary)
@@ -114,7 +107,7 @@ public struct MenuBarPopoverView: View {
         HStack {
             Text(label)
                 .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textSecondary)
+                .foregroundStyle(EditorialPaper.textPrimary)
             Spacer(minLength: 8)
             Text(value)
                 .font(EditorialPaper.label)
@@ -140,6 +133,7 @@ public struct MenuBarPopoverView: View {
             }
             .keyboardShortcut(",", modifiers: .command)
         }
+        .padding(.horizontal, -10) // optically align the borderless labels
     }
 
     private var hairline: some View {

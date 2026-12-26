@@ -8,30 +8,14 @@ struct BYOSettingsSection: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 ForEach(BYOProvider.allCases) { provider in
-                    let selected = viewModel.editingProvider == provider
-                    Button {
+                    FilterChip(
+                        title: provider.title,
+                        systemImage: isProviderActive(provider) ? "checkmark.circle.fill" : nil,
+                        isSelected: viewModel.editingProvider == provider
+                    ) {
                         viewModel.selectEditingProvider(provider)
-                    } label: {
-                        HStack(spacing: 5) {
-                            if isProviderActive(provider) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 10, weight: .semibold))
-                            }
-                            Text(provider.title)
-                                .font(EditorialPaper.caption)
-                        }
-                        .foregroundStyle(selected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .glassCapsuleChrome(
-                            tint: selected ? EditorialPaper.brandTeal : nil,
-                            interactive: true
-                        )
-                        .overlay(Capsule().strokeBorder(selected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 1.5))
                     }
-                    .buttonStyle(.plain)
                     .accessibilityLabel("Edit \(provider.title) BYO settings")
-                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 }
             }
             HStack(spacing: 6) {
@@ -101,12 +85,10 @@ struct BYOSettingsSection: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    BYOInsetSurface(
-                        cornerRadius: EditorialPaper.radiusCard,
-                        tint: viewModel.byoValidationSucceeded ? EditorialPaper.brandTealTint : EditorialPaper.accentDangerTint
-                    )
-                }
+                .glassContentSurface(
+                    cornerRadius: GlassDesign.controlRadius,
+                    tint: viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText
+                )
                 .accessibilityLabel(viewModel.byoValidationMessage ?? "")
             } else if !isProviderActive(viewModel.editingProvider) {
                 Text("Not active yet. A 1-token probe must succeed before the key is saved and badges switch to BYO.")
@@ -120,9 +102,7 @@ struct BYOSettingsSection: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            BYOInsetSurface(cornerRadius: EditorialPaper.radiusCard)
-        }
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
     }
 
     private func isProviderActive(_ provider: BYOProvider) -> Bool {
@@ -145,52 +125,11 @@ struct SettingsAPIKeyField: View {
     let placeholder: String
     @Binding var text: String
     @FocusState private var isFocused: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    private var fieldShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-    }
 
     var body: some View {
-        SecureField("", text: $text, prompt: Text(placeholder).foregroundStyle(EditorialPaper.textMuted))
-            .textFieldStyle(.plain)
-            .font(EditorialPaper.body)
-            .foregroundStyle(EditorialPaper.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        fieldShape.fill(EditorialPaper.bgSurface)
-                    } else {
-                        fieldShape.fill(.regularMaterial)
-                        fieldShape.fill(EditorialPaper.controlSurfaceTint)
-                    }
-                }
-            }
-            .overlay {
-                fieldShape.strokeBorder(
-                    isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
-                    lineWidth: isFocused ? 2 : (colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth)
-                )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: GlassDesign.controlRadius + 2, style: .continuous)
-                    .stroke(
-                        EditorialPaper.focusRing,
-                        lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
-                    )
-                    .padding(-GlassDesign.focusRingOffset)
-                    .allowsHitTesting(false)
-            }
-            .shadow(
-                color: EditorialPaper.glassShadow.opacity(isFocused ? 0 : 0.5),
-                radius: 4,
-                x: 0,
-                y: 1
-            )
+        SecureField("", text: $text)
             .focused($isFocused)
+            .modifier(FieldWellModifier(isFocused: isFocused, prompt: placeholder, showsPrompt: text.isEmpty))
             .accessibilityLabel("API key")
     }
 }
@@ -242,7 +181,7 @@ struct WipeConfirmationOverlay: View {
                 }
                 .padding(20)
                 .frame(width: 480, alignment: .leading)
-                .glassChromeSurface(cornerRadius: EditorialPaper.radiusCard)
+                .glassChromeSurface(cornerRadius: GlassDesign.modalRadius)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Confirm uninstall and wipe all data")
             }
@@ -258,40 +197,5 @@ struct WipeConfirmationOverlay: View {
                 .foregroundStyle(EditorialPaper.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-// MARK: - Glass helpers
-
-/// Translucent inset surface for the BYO section inside the AI settings card.
-private struct BYOInsetSurface: View {
-    let cornerRadius: CGFloat
-    let tint: Color?
-    let fallback: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-
-    init(cornerRadius: CGFloat = EditorialPaper.radiusCard, tint: Color? = nil, fallback: Color? = nil) {
-        self.cornerRadius = cornerRadius
-        self.tint = tint
-        self.fallback = fallback ?? tint ?? EditorialPaper.bgSubtle
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            if reduceTransparency {
-                shape.fill(fallback)
-            } else {
-                shape.fill(.regularMaterial)
-                shape.fill((tint ?? EditorialPaper.bgSubtle).opacity(0.45))
-            }
-            shape.strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .compositingGroup()
-        .accessibilityHidden(true)
     }
 }

@@ -5,7 +5,10 @@ import SwiftUI
 public enum PaperButtonRole: Sendable {
     case primary
     case secondary
+    /// Filled destructive action: stop recording, final confirmation.
     case danger
+    /// Destructive action at rest (Delete, Remove): neutral glass, red label.
+    case dangerQuiet
     case ghost
 }
 
@@ -20,6 +23,8 @@ public struct PaperButton<Label: View>: View {
     private let expands: Bool
     @FocusState private var isFocused: Bool
     @State private var isHovering = false
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -48,57 +53,45 @@ public struct PaperButton<Label: View>: View {
 
     // MARK: macOS 26+ native Liquid Glass
 
+    /// The system styles own material, specular edge, hover, press and disabled
+    /// rendering; only shape, size, tint and label are set here.
     @available(macOS 26.0, *)
     @ViewBuilder
     private var nativeGlassButton: some View {
-        if role == .primary || role == .danger {
-            Button(action: action) {
-                nativeLabel
+        let button = Button(role: role.isDestructive ? .destructive : nil, action: action) {
+            label
+                .font(EditorialPaper.label)
+                .foregroundStyle(nativeLabelColor)
+                .lineLimit(1)
+                .fixedSize(horizontal: !expands, vertical: false)
+                .frame(maxWidth: expands ? .infinity : nil)
+        }
+        Group {
+            switch role {
+            case .primary:
+                button.buttonStyle(.glassProminent).tint(EditorialPaper.brandTeal)
+            case .danger:
+                button.buttonStyle(.glassProminent).tint(EditorialPaper.accentDangerText)
+            case .secondary, .dangerQuiet:
+                button.buttonStyle(.glass)
+            case .ghost:
+                button.buttonStyle(GhostButtonStyle(isHovering: isHovering))
+                    .onHover { isHovering = $0 }
             }
-            .buttonStyle(.glassProminent)
-            .tint(prominentTint)
-            .focused($isFocused)
-            .overlay(glassCapsuleFocusRing)
-        } else {
-            Button(action: action) {
-                nativeLabel
-            }
-            .buttonStyle(.glass)
-            .focused($isFocused)
-            .overlay(glassCapsuleFocusRing)
         }
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .focusEffectDisabled()
+        .focused($isFocused)
+        .glassCapsuleFocusRing(isFocused)
     }
 
-    private var nativeLabel: some View {
-        label
-            .font(EditorialPaper.label)
-            .foregroundStyle(nativeForeground)
-            .frame(maxWidth: expands ? .infinity : nil)
-            .contentShape(Capsule())
-    }
-
-    private var nativeForeground: Color {
-        switch role {
-        case .primary, .danger: return EditorialPaper.onBrand
-        case .secondary, .ghost: return EditorialPaper.textPrimary
-        }
-    }
-
-    private var prominentTint: Color {
-        switch role {
-        case .danger: return EditorialPaper.accentDangerText
-        case .primary, .secondary, .ghost: return EditorialPaper.brandTeal
-        }
-    }
-
-    private var glassCapsuleFocusRing: some View {
-        Capsule()
-            .stroke(
-                EditorialPaper.focusRing,
-                lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
-            )
-            .padding(-GlassDesign.focusRingOffset)
-            .allowsHitTesting(false)
+    /// `.glassProminent` drops its tint in inactive windows, so on-tint ink would
+    /// be unreadable there.
+    private var nativeLabelColor: Color {
+        guard isEnabled else { return EditorialPaper.textMuted }
+        let isProminent = role == .primary || role == .danger
+        return isProminent && !appearsActive ? EditorialPaper.textPrimary : role.labelColor
     }
 
     // MARK: macOS 14–15 material fallback
@@ -126,6 +119,31 @@ public struct PaperButton<Label: View>: View {
     }
 }
 
+private extension PaperButtonRole {
+    var isDestructive: Bool { self == .danger || self == .dangerQuiet }
+
+    var labelColor: Color {
+        switch self {
+        case .primary, .danger: return EditorialPaper.onBrand
+        case .secondary, .ghost: return EditorialPaper.textPrimary
+        case .dangerQuiet: return EditorialPaper.accentDangerText
+        }
+    }
+}
+
+/// Borderless text button with a hover/press wash, matching native toolbar text buttons.
+private struct GhostButtonStyle: ButtonStyle {
+    let isHovering: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28)
+            .background(Capsule().fill(EditorialPaper.textPrimary.opacity(configuration.isPressed ? 0.16 : (isHovering ? 0.08 : 0))))
+            .contentShape(Capsule())
+    }
+}
+
 private struct LegacyGlassButtonStyle: ButtonStyle {
     let role: PaperButtonRole
     let expands: Bool
@@ -137,7 +155,7 @@ private struct LegacyGlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(EditorialPaper.label)
-            .foregroundStyle(foreground)
+            .foregroundStyle(role.labelColor)
             .frame(maxWidth: expands ? .infinity : nil)
             .padding(.horizontal, role == .ghost ? 10 : 14)
             .padding(.vertical, 8)
@@ -146,7 +164,7 @@ private struct LegacyGlassButtonStyle: ButtonStyle {
                     if reduceTransparency {
                         Capsule().fill(solidBackground)
                     } else {
-                        Capsule().fill(.regularMaterial)
+                        if role != .ghost { Capsule().fill(.regularMaterial) }
                         Capsule().fill(fallbackTint)
                     }
                     if isHovering && !configuration.isPressed {
@@ -186,19 +204,11 @@ private struct LegacyGlassButtonStyle: ButtonStyle {
             .contentShape(Capsule())
     }
 
-    private var foreground: Color {
-        switch role {
-        case .primary: return EditorialPaper.onBrand
-        case .secondary, .ghost: return EditorialPaper.textPrimary
-        case .danger: return EditorialPaper.accentDangerText
-        }
-    }
-
     private var fallbackTint: Color {
         switch role {
         case .primary: return EditorialPaper.brandTeal.opacity(0.86)
-        case .secondary: return EditorialPaper.controlSurfaceTint
-        case .danger: return EditorialPaper.accentDangerText.opacity(0.16)
+        case .secondary, .dangerQuiet: return EditorialPaper.controlSurfaceTint
+        case .danger: return EditorialPaper.accentDangerText.opacity(0.86)
         case .ghost: return .clear
         }
     }
@@ -206,8 +216,8 @@ private struct LegacyGlassButtonStyle: ButtonStyle {
     private var solidBackground: Color {
         switch role {
         case .primary: return EditorialPaper.brandTeal
-        case .secondary: return EditorialPaper.bgSurface
-        case .danger: return EditorialPaper.accentDangerTint
+        case .secondary, .dangerQuiet: return EditorialPaper.bgSurface
+        case .danger: return EditorialPaper.accentDangerText
         case .ghost: return .clear
         }
     }
@@ -216,7 +226,7 @@ private struct LegacyGlassButtonStyle: ButtonStyle {
         switch role {
         case .primary: return EditorialPaper.brandTeal.opacity(0.28)
         case .danger: return EditorialPaper.accentDangerText.opacity(0.20)
-        case .secondary: return EditorialPaper.glassShadow
+        case .secondary, .dangerQuiet: return EditorialPaper.glassShadow
         case .ghost: return .clear
         }
     }
@@ -258,15 +268,58 @@ public struct PaperButtonLabel: View {
 
 // MARK: - Text input
 
-/// Single-line text field with a translucent material fill, visible control
-/// boundary (`EditorialPaper.borderControl`, >= 3:1) and brand-teal focus ring.
+/// Recessed input well shared by plain and secure fields: translucent fill with a
+/// hairline that becomes a full `EditorialPaper.borderControl` (>= 3:1) outline
+/// with Increase Contrast or Reduce Transparency, and a single teal focus ring.
+struct FieldWellModifier: ViewModifier {
+    let isFocused: Bool
+    let prompt: String
+    let showsPrompt: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
+        let strongOutline = reduceTransparency || colorSchemeContrast == .increased
+        content
+            .textFieldStyle(.plain)
+            .font(EditorialPaper.body)
+            .foregroundStyle(EditorialPaper.textPrimary)
+            .readablePrompt(prompt, isVisible: showsPrompt, font: EditorialPaper.body)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 30)
+            .background(shape.fill(reduceTransparency ? EditorialPaper.bgSurface : EditorialPaper.controlSurfaceTint))
+            .overlay {
+                shape.strokeBorder(
+                    isFocused ? EditorialPaper.focusRing : EditorialPaper.borderControl.opacity(strongOutline ? 1 : 0.45),
+                    lineWidth: isFocused ? GlassDesign.focusRingWidth : GlassDesign.borderWidth
+                )
+            }
+    }
+}
+
+extension View {
+    /// Field prompt drawn in our own ink: the native prompt is dimmed below
+    /// readable contrast on glass and translucent fills.
+    func readablePrompt(_ prompt: String, isVisible: Bool, font: Font) -> some View {
+        background(alignment: .leading) {
+            if isVisible {
+                Text(prompt)
+                    .font(font)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .lineLimit(1)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Single-line text field.
 public struct PaperTextField: View {
     private let placeholder: String
     @Binding private var text: String
     private let onSubmit: () -> Void
     @FocusState private var isFocused: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(placeholder: String, text: Binding<String>, onSubmit: @escaping () -> Void = {}) {
         self.placeholder = placeholder
@@ -274,57 +327,68 @@ public struct PaperTextField: View {
         self.onSubmit = onSubmit
     }
 
-    private var fieldShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: GlassDesign.controlRadius, style: .continuous)
-    }
-
-    private var increaseContrast: Bool { colorSchemeContrast == .increased }
-
     public var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(EditorialPaper.textMuted))
-            .textFieldStyle(.plain)
-            .font(EditorialPaper.body)
-            .foregroundStyle(EditorialPaper.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        fieldShape.fill(EditorialPaper.bgSurface)
-                    } else {
-                        fieldShape.fill(.regularMaterial)
-                        fieldShape.fill(EditorialPaper.controlSurfaceTint)
-                    }
-                }
-            }
-            .overlay {
-                fieldShape.strokeBorder(
-                    isFocused ? EditorialPaper.brandTeal : EditorialPaper.borderControl,
-                    lineWidth: isFocused ? 2 : (increaseContrast ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth)
-                )
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: GlassDesign.controlRadius + 2, style: .continuous)
-                    .stroke(
-                        EditorialPaper.focusRing,
-                        lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
-                    )
-                    .padding(-GlassDesign.focusRingOffset)
-                    .allowsHitTesting(false)
-            }
-            .shadow(
-                color: EditorialPaper.glassShadow.opacity(isFocused ? 0 : 0.5),
-                radius: 4,
-                x: 0,
-                y: 1
-            )
+        TextField("", text: $text)
             .focused($isFocused)
+            .modifier(FieldWellModifier(isFocused: isFocused, prompt: placeholder, showsPrompt: text.isEmpty))
             .onSubmit(onSubmit)
             .accessibilityLabel(placeholder)
     }
 
     /// Test/accessibility hook for programmatic focus (e.g. `⌘K` search focus).
     public func focusBinding() -> FocusState<Bool>.Binding { $isFocused }
+}
+
+// MARK: - Segmented control
+
+/// Two-or-more way switch whose selection is a Liquid Glass thumb that morphs
+/// between segments (`glassEffectID`) on macOS 26+.
+struct GlassSegmentedControl<Value: Hashable>: View {
+    let segments: [(value: Value, title: String)]
+    @Binding var selection: Value
+    @Namespace private var namespace
+
+    var body: some View {
+        GlassCluster(spacing: 0) {
+            HStack(spacing: 2) {
+                ForEach(segments, id: \.value) { segment in
+                    let isSelected = selection == segment.value
+                    Button {
+                        withAnimation(.snappy(duration: 0.25)) { selection = segment.value }
+                    } label: {
+                        Text(segment.title)
+                            .font(EditorialPaper.label)
+                            .foregroundStyle(isSelected ? EditorialPaper.textPrimary : EditorialPaper.textSecondary)
+                            .padding(.horizontal, 16)
+                            .frame(height: 26)
+                            .contentShape(Capsule())
+                            .modifier(GlassThumb(isSelected: isSelected, namespace: namespace))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(segment.title)
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(EditorialPaper.textPrimary.opacity(0.07)))
+    }
+}
+
+private struct GlassThumb: ViewModifier {
+    let isSelected: Bool
+    let namespace: Namespace.ID
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !isSelected {
+            content
+        } else if #available(macOS 26.0, *) {
+            content.glassCapsuleChrome(interactive: true).glassEffectID("thumb", in: namespace)
+        } else {
+            content.glassCapsuleChrome()
+        }
+    }
 }
 
 // MARK: - Privacy Pill
@@ -360,18 +424,12 @@ public enum PrivacyStatus: Equatable, Sendable {
     public var foregroundColor: Color {
         isLocalOnly ? EditorialPaper.brandTeal : EditorialPaper.accentAmber
     }
-
-    public var backgroundColor: Color {
-        isLocalOnly ? EditorialPaper.brandTealTint : EditorialPaper.accentAmberTint
-    }
 }
 
 /// Honest local-vs-BYO status pill used across `VIEW-03`, `VIEW-04`, `VIEW-06`.
 public struct PrivacyPillView: View {
     private let status: PrivacyStatus
     private let compact: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(status: PrivacyStatus, compact: Bool = false) {
         self.status = status
@@ -384,31 +442,8 @@ public struct PrivacyPillView: View {
                 .fill(status.dotColor)
                 .frame(width: 7, height: 7)
             Text(compact ? compactText : status.pillText)
-                .font(EditorialPaper.caption)
-                .foregroundStyle(status.foregroundColor)
-                .lineLimit(1)
         }
-        .padding(.horizontal, GlassDesign.pillHorizontalPadding)
-        .padding(.vertical, GlassDesign.pillVerticalPadding)
-        .background {
-            ZStack {
-                if reduceTransparency {
-                    Capsule().fill(status.backgroundColor)
-                } else {
-                    Capsule().fill(.regularMaterial)
-                    Capsule().fill(status.backgroundColor.opacity(0.65))
-                }
-            }
-        }
-        .overlay {
-            Capsule().strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .overlay {
-            Capsule().strokeBorder(status.foregroundColor.opacity(0.20), lineWidth: GlassDesign.borderWidth)
-        }
+        .statusCapsule(status.foregroundColor)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Privacy status: \(status.pillText)")
     }
@@ -423,65 +458,39 @@ public struct PrivacyPillView: View {
 
 // MARK: - Cards & badges
 
-/// Content-layer card surface (translucent material, specular rim, soft shadow).
-public struct PaperCardModifier: ViewModifier {
-    private let cornerRadius: CGFloat
-
-    public init(cornerRadius: CGFloat = GlassDesign.cardRadius) {
-        self.cornerRadius = cornerRadius
-    }
-
-    public func body(content: Content) -> some View {
-        content.glassContentSurface(cornerRadius: cornerRadius)
-    }
-}
-
 public extension View {
+    /// Content-layer card surface.
     func paperCard() -> some View {
-        modifier(PaperCardModifier())
-    }
-
-    /// Alias for the content-layer glass material card surface.
-    func glassCard(cornerRadius: CGFloat = GlassDesign.cardRadius) -> some View {
-        glassContentSurface(cornerRadius: cornerRadius)
+        glassContentSurface()
     }
 }
 
-/// Platform badge used on meeting rows and detail headers.
+/// Platform badge used on meeting rows (`plain`) and detail headers.
 public struct PlatformBadge: View {
     private let platform: MeetingPlatform
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    private let plain: Bool
 
-    public init(platform: MeetingPlatform) {
+    public init(platform: MeetingPlatform, plain: Bool = false) {
         self.platform = platform
+        self.plain = plain
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
+        let label = HStack(spacing: 5) {
             Image(systemName: Self.symbol(for: platform))
                 .font(.system(size: 10.5, weight: .semibold))
             Text(platform.rawValue)
-                .font(EditorialPaper.caption)
         }
-        .foregroundStyle(EditorialPaper.textSecondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background {
-            ZStack {
-                if reduceTransparency {
-                    Capsule().fill(EditorialPaper.bgSubtle)
-                } else {
-                    Capsule().fill(.regularMaterial)
-                    Capsule().fill(EditorialPaper.bgSubtle.opacity(0.55))
-                }
+        Group {
+            if plain {
+                label
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            } else {
+                label.statusCapsule(EditorialPaper.textPrimary)
             }
-        }
-        .overlay {
-            Capsule().strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Platform: \(platform.rawValue)")
@@ -497,7 +506,7 @@ public struct PlatformBadge: View {
     }
 }
 
-/// `TCC OK` / `TCC Reset!` badge shown in the Menu Bar Popover and sidebar footer.
+/// Core permission health badge shown in the Menu Bar Popover and sidebar footer.
 public enum TCCHealthStatus: Equatable, Sendable {
     case unknown
     case ok
@@ -505,9 +514,9 @@ public enum TCCHealthStatus: Equatable, Sendable {
 
     public var badgeText: String {
         switch self {
-        case .unknown: return "TCC Not Checked"
-        case .ok: return "TCC OK"
-        case .reset: return "TCC Reset!"
+        case .unknown: return "Checking Permissions"
+        case .ok: return "Permissions OK"
+        case .reset: return "Permissions Needed"
         }
     }
 
@@ -519,66 +528,34 @@ public enum TCCHealthStatus: Equatable, Sendable {
 
 public struct TCCHealthBadge: View {
     private let status: TCCHealthStatus
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(status: TCCHealthStatus) {
         self.status = status
     }
 
     public var body: some View {
-        let color: Color = {
-            switch status {
-            case .ok: return EditorialPaper.brandTeal
-            case .reset: return EditorialPaper.accentDangerText
-            case .unknown: return EditorialPaper.textSecondary
-            }
-        }()
-        let background: Color = {
-            switch status {
-            case .ok: return EditorialPaper.brandTealTint
-            case .reset: return EditorialPaper.accentDangerTint
-            case .unknown: return EditorialPaper.bgSubtle
-            }
-        }()
         Text(status.badgeText)
-            .font(EditorialPaper.caption)
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(background)
-                    } else {
-                        Capsule().fill(.regularMaterial)
-                        Capsule().fill(background.opacity(0.65))
-                    }
-                }
-            }
-            .overlay {
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            }
-            .overlay {
-                Capsule().strokeBorder(color.opacity(0.18), lineWidth: GlassDesign.borderWidth)
-            }
+            .statusCapsule(color)
             .accessibilityLabel("Permission health: \(status.badgeText)")
+    }
+
+    private var color: Color {
+        switch status {
+        case .ok: return EditorialPaper.brandTeal
+        case .reset: return EditorialPaper.accentAmber
+        case .unknown: return EditorialPaper.textPrimary
+        }
     }
 }
 
 // MARK: - Guidance callout
 
-/// Translucent amber-tinted callout that renders structured, numbered guidance
+/// Amber-tinted callout that renders structured, numbered guidance
 /// steps (used for the macOS 27.3+ “Choose Apps” limited-permission state).
 public struct GuidanceStepsCallout: View {
     private let heading: String
     private let steps: [ControlPermissionStep]
     private let accessibilityText: String
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(
         heading: String = ControlPermission.guidanceHeading,
@@ -589,10 +566,6 @@ public struct GuidanceStepsCallout: View {
         self.steps = steps
         self.accessibilityText = accessibilityLabel
             ?? "\(heading): \(steps.map(\.text).joined(separator: " "))"
-    }
-
-    private var calloutShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
     }
 
     public var body: some View {
@@ -620,27 +593,7 @@ public struct GuidanceStepsCallout: View {
         }
         .padding(GlassDesign.calloutPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                if reduceTransparency {
-                    calloutShape.fill(EditorialPaper.accentAmberTint)
-                } else {
-                    calloutShape.fill(.regularMaterial)
-                    calloutShape.fill(EditorialPaper.accentAmberTint.opacity(0.55))
-                }
-            }
-        }
-        .overlay {
-            calloutShape.strokeBorder(
-                GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-            )
-        }
-        .overlay {
-            calloutShape.strokeBorder(EditorialPaper.accentAmber.opacity(0.28), lineWidth: GlassDesign.borderWidth)
-        }
-        .compositingGroup()
-        .shadow(color: EditorialPaper.glassShadow.opacity(0.55), radius: 10, x: 0, y: 4)
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -654,8 +607,6 @@ public struct EmptyStateView: View {
     private let message: String
     private let actionTitle: String?
     private let action: (() -> Void)?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(
         symbol: String,
@@ -671,30 +622,14 @@ public struct EmptyStateView: View {
         self.action = action
     }
 
-    private var iconShape: Circle { Circle() }
-
     public var body: some View {
         VStack(spacing: 12) {
-            ZStack {
-                if reduceTransparency {
-                    iconShape.fill(EditorialPaper.brandTealTint)
-                } else {
-                    iconShape.fill(.regularMaterial)
-                    iconShape.fill(EditorialPaper.brandTealTint.opacity(0.55))
-                }
-                Image(systemName: symbol)
-                    .font(.system(size: 26, weight: .medium))
-                    .foregroundStyle(EditorialPaper.brandTeal)
-            }
-            .frame(width: 64, height: 64)
-            .overlay {
-                iconShape.strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: colorSchemeContrast == .increased),
-                    lineWidth: colorSchemeContrast == .increased ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            }
-            .shadow(color: EditorialPaper.glassShadow.opacity(0.6), radius: 10, x: 0, y: 4)
-            .accessibilityHidden(true)
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(EditorialPaper.brandTeal)
+                .frame(width: 64, height: 64)
+                .background(Circle().fill(EditorialPaper.brandTeal.opacity(0.14)))
+                .accessibilityHidden(true)
 
             Text(title)
                 .font(EditorialPaper.sectionHeading)

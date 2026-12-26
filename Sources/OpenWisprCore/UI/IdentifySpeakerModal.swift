@@ -70,7 +70,7 @@ public struct IdentifySpeakerModal: View {
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 240)
+                    .fixedSize()
                     .accessibilityLabel("Merge with another speaker in this meeting")
                 }
             }
@@ -80,6 +80,7 @@ public struct IdentifySpeakerModal: View {
                     Text("Remember voice locally")
                         .font(EditorialPaper.label)
                         .foregroundStyle(EditorialPaper.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
                 .tint(EditorialPaper.brandTeal)
@@ -101,16 +102,14 @@ public struct IdentifySpeakerModal: View {
                             onApply(target, draft.isMerge ? draft.mergeInto : nil, draft.rememberVoice)
                         }
                         .disabled(!draft.canApply)
-                        .opacity(draft.canApply ? 1 : 0.5)
                         .accessibilityLabel("Apply speaker name")
                     }
                 }
             }
         }
-        .padding(18)
+        .padding(20)
         .frame(width: 420, alignment: .leading)
-        .glassContentSurface(cornerRadius: GlassDesign.cardRadius)
-        .shadow(color: EditorialPaper.floatingShadow, radius: 18, x: 0, y: 10)
+        .glassChromeSurface(cornerRadius: GlassDesign.modalRadius)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Identify Speaker")
     }
@@ -133,34 +132,15 @@ public struct IdentifySpeakerModal: View {
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textSecondary)
             FlowRow(items: items) { suggestion in
-                let isSelected = draft.name == suggestion.name
-                Button {
+                FilterChip(
+                    title: suggestion.name,
+                    systemImage: suggestion.source == .voiceprint ? "waveform.badge.checkmark" : nil,
+                    isSelected: draft.name == suggestion.name
+                ) {
                     draft.name = suggestion.name
                     draft.mergeInto = nil
-                } label: {
-                    HStack(spacing: 5) {
-                        if suggestion.source == .voiceprint {
-                            Image(systemName: "waveform.badge.checkmark")
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        Text(suggestion.name)
-                            .font(EditorialPaper.caption)
-                    }
-                    .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .glassCapsuleChrome(tint: isSelected ? EditorialPaper.brandTeal : nil, interactive: true)
-                    .overlay(
-                        Capsule().strokeBorder(
-                            isSelected ? EditorialPaper.brandTeal.opacity(0.5) : Color.clear,
-                            lineWidth: 1.5
-                        )
-                    )
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel("\(suggestion.name), \(title)")
-                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
     }

@@ -207,17 +207,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let orphaned = (try? database?.orphanedMeetings()) ?? []
         let onboardingComplete = OnboardingStateStore().isComplete
         model.recoveryBanners = LaunchRecovery.banners(tcc: tcc, orphanedMeetings: orphaned)
-        if onboardingComplete {
-            model.tccHealth = tcc.brokenPermissions.isEmpty
-                ? .ok
-                : .reset(affected: tcc.brokenPermissions.map(\.title))
-        } else {
-            model.tccHealth = .unknown
+        updatePermissionHealth(tcc)
+        if !onboardingComplete {
             model.recoveryBanners.removeAll { $0.kind == .tccReset }
         }
         if !model.recoveryBanners.isEmpty {
             PrivacyLogger(category: .app).log(.recoveryBannerShown, detail: "count=\(model.recoveryBanners.count)")
         }
+    }
+
+    /// Keeps the sidebar and menu bar badge in step with the live status Settings shows.
+    private func updatePermissionHealth(_ tcc: TCCPreflightResult) {
+        let health: TCCHealthStatus = tcc.isHealthy
+            ? .ok
+            : .reset(affected: tcc.brokenPermissions.map(\.title))
+        if model.tccHealth != health { model.tccHealth = health }
+    }
+
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        updatePermissionHealth(permissionsService.currentStatus())
     }
 
     public func showOnboarding() {
@@ -228,7 +236,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             return
         }
         let flowModel = OnboardingFlowModel()
-        flowModel.onPermissionsChanged = { [weak self] in
+        flowModel.onPermissionsChanged = { [weak self, weak flowModel] in
+            if let tcc = flowModel?.tcc { self?.updatePermissionHealth(tcc) }
             self?.attemptHotkeyStart()
         }
         flowModel.onHotkeySelectionChanged = { [weak self] in
@@ -247,10 +256,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         )
         window.title = "Open Wispr Setup"
         window.minSize = NSSize(width: 680, height: 620)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
+        GlassWindowChrome.apply(to: window)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.center()
@@ -1110,7 +1116,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.deleteMeeting(id: id)
         case .reverifyPermissions:
             let tcc = permissionsService.currentStatus()
-            model.tccHealth = tcc.brokenPermissions.isEmpty ? .ok : .reset(affected: tcc.brokenPermissions.map(\.title))
             refreshLaunchPreflight()
             if tcc.isHealthy {
                 _ = hotkeyCoordinator?.start()

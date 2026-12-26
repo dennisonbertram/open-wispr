@@ -37,7 +37,7 @@ public struct MeetingsShellView: View {
             }
             header
             searchBar
-            Divider().overlay(EditorialPaper.borderHairline.opacity(0.75))
+            Divider().overlay(EditorialPaper.glassStroke)
             content
         }
         .confirmationDialog(
@@ -165,11 +165,10 @@ public struct MeetingsShellView: View {
             HStack(spacing: 0) {
                 meetingList(visible)
                     .frame(width: 320)
-                Rectangle().fill(EditorialPaper.borderHairline.opacity(0.75)).frame(width: 1)
+                Rectangle().fill(EditorialPaper.glassStroke).frame(width: 1)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .glassContentSurface(cornerRadius: 0)
         }
     }
 
@@ -214,7 +213,7 @@ public struct MeetingsShellView: View {
                             }
                         }
                         Spacer(minLength: 12)
-                        PaperButton("Delete", systemImage: "trash", role: .danger) {
+                        PaperButton("Delete", systemImage: "trash", role: .dangerQuiet) {
                             deleteConfirmationID = meeting.id
                         }
                         .accessibilityLabel("Delete meeting")
@@ -233,40 +232,79 @@ public struct MeetingsShellView: View {
     }
 }
 
-/// Small capsule filter chip for platform filters.
+/// Small selectable capsule: platform filters, BYO providers, speaker suggestions.
+/// Native glass when idle, tinted prominent glass when selected.
 public struct FilterChip: View {
     private let title: String
+    private let systemImage: String?
     private let isSelected: Bool
     private let action: () -> Void
     @FocusState private var isFocused: Bool
+    @Environment(\.appearsActive) private var appearsActive
 
-    public init(title: String, isSelected: Bool, action: @escaping () -> Void) {
+    public init(title: String, systemImage: String? = nil, isSelected: Bool, action: @escaping () -> Void) {
         self.title = title
+        self.systemImage = systemImage
         self.isSelected = isSelected
         self.action = action
     }
 
     public var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(EditorialPaper.caption)
-                .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
-                .padding(.horizontal, GlassDesign.pillHorizontalPadding)
-                .padding(.vertical, GlassDesign.pillVerticalPadding)
-                .glassCapsuleChrome(tint: isSelected ? EditorialPaper.brandTeal : nil, interactive: true)
-                .overlay(
-                    Capsule().strokeBorder(
-                        isSelected ? EditorialPaper.brandTeal.opacity(0.45) : Color.clear,
-                        lineWidth: GlassDesign.borderWidth
-                    )
-                )
-                .overlay(Capsule().strokeBorder(EditorialPaper.focusRing, lineWidth: isFocused ? 2 : 0))
-                .contentShape(Capsule())
+        chip
+            .focusEffectDisabled()
+            .focused($isFocused)
+            .glassCapsuleFocusRing(isFocused)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder
+    private var chip: some View {
+        if #available(macOS 26.0, *) {
+            Group {
+                if isSelected {
+                    Button(action: action) { label }
+                        .buttonStyle(.glassProminent)
+                        .tint(EditorialPaper.brandTeal)
+                } else {
+                    Button(action: action) { label }
+                        .buttonStyle(.glass)
+                }
+            }
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+        } else {
+            Button(action: action) {
+                label
+                    .padding(.horizontal, GlassDesign.pillHorizontalPadding)
+                    .padding(.vertical, GlassDesign.pillVerticalPadding)
+                    .background { if isSelected { Capsule().fill(EditorialPaper.brandTeal) } }
+                    .glassCapsuleChrome()
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
-        .focused($isFocused)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var label: some View {
+        HStack(spacing: 5) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            Text(title)
+        }
+        .font(EditorialPaper.caption)
+        .foregroundStyle(labelColor)
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    private var labelColor: Color {
+        guard isSelected else { return EditorialPaper.textPrimary }
+        // `.glassProminent` drops its tint in inactive windows.
+        if #available(macOS 26.0, *), !appearsActive { return EditorialPaper.brandTeal }
+        return EditorialPaper.onBrand
     }
 }
 
@@ -301,7 +339,7 @@ public struct MeetingRowView: View {
                         .multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 8) {
-                    PlatformBadge(platform: meeting.platformValue)
+                    PlatformBadge(platform: meeting.platformValue, plain: true)
                     Text(DurationFormatter.meetingTimestamp(meeting.startedAt))
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
@@ -311,20 +349,12 @@ public struct MeetingRowView: View {
                             .foregroundStyle(EditorialPaper.textSecondary)
                     }
                 }
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .glassContentSurface(
-                cornerRadius: GlassDesign.calloutRadius,
-                tint: isSelected ? EditorialPaper.brandTeal : nil
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? EditorialPaper.brandTeal : EditorialPaper.glassStroke,
-                        lineWidth: isSelected ? 1.5 : GlassDesign.borderWidth
-                    )
-            )
+            .modifier(ListRowBackground(isSelected: isSelected))
             .contentShape(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -337,6 +367,21 @@ public struct MeetingRowView: View {
         guard let recordingStartedAt else { return "REC" }
         let elapsed = Int64(Date().timeIntervalSince(recordingStartedAt) * 1000)
         return "REC \(DurationFormatter.clock(elapsed))"
+    }
+}
+
+/// Source-list row background: tinted when selected, a light wash on hover.
+struct ListRowBackground: ViewModifier {
+    let isSelected: Bool
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        let fill = isSelected
+            ? EditorialPaper.brandTeal.opacity(0.18)
+            : EditorialPaper.textPrimary.opacity(isHovering ? 0.06 : 0)
+        content
+            .background(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous).fill(fill))
+            .onHover { isHovering = $0 }
     }
 }
 

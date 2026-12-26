@@ -12,11 +12,12 @@ public struct RecoveryBannersView: View {
 
     public var body: some View {
         if !banners.isEmpty {
-            VStack(spacing: 0) {
+            VStack(spacing: 8) {
                 ForEach(banners) { banner in
                     bannerView(banner)
                 }
             }
+            .padding(.top, 14)
         }
     }
 
@@ -67,13 +68,11 @@ public struct RecoveryBannersView: View {
                 }
             }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassContentSurface(cornerRadius: 0, tint: EditorialPaper.accentAmber)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(EditorialPaper.accentAmber.opacity(0.35)).frame(height: 1)
-        }
+        .glassContentSurface(cornerRadius: GlassDesign.cardRadius, tint: EditorialPaper.accentAmber)
+        .padding(.horizontal, 16)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recovery banner: \(banner.title)")
     }

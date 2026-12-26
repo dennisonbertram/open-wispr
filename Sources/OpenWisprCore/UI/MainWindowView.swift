@@ -11,16 +11,15 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
-        ZStack {
-            AppWindowGlassBackground()
-            HStack(spacing: 0) {
-                SidebarView(model: model)
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(minWidth: 900, minHeight: 640)
+        HStack(spacing: 0) {
+            SidebarView(model: model)
+                .padding(GlassDesign.sidebarInset)
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 900, minHeight: 640)
+        .ignoresSafeArea()
+        .background { AppWindowGlassBackground() }
     }
 
     @ViewBuilder
