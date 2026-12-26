@@ -596,17 +596,17 @@ public final class CalendarEventProvider {
         let windowEnd = date.addingTimeInterval(300)
         let predicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil)
         let events = store.events(matching: predicate).filter { event in
-            guard !event.isAllDay else { return false }
-            guard event.startDate <= date, let end = event.endDate, end >= date else { return false }
-            guard event.availability != .free else { return false }
-            // Exclude events the current user declined.
-            if let attendees = event.attendees {
-                let declinedSelf = attendees.contains { participant in
-                    participant.isCurrentUser && participant.participantStatus == .declined
-                }
-                if declinedSelf { return false }
+            let declinedSelf = (event.attendees ?? []).contains { participant in
+                participant.isCurrentUser && participant.participantStatus == .declined
             }
-            return true
+            return Self.shouldInclude(
+                isAllDay: event.isAllDay,
+                isFree: event.availability == .free,
+                start: event.startDate,
+                end: event.endDate,
+                at: date,
+                declinedByCurrentUser: declinedSelf
+            )
         }
         guard let event = events.first else { return nil }
         let attendees = (event.attendees ?? [])
@@ -617,5 +617,20 @@ public final class CalendarEventProvider {
             eventID: event.eventIdentifier ?? UUID().uuidString,
             attendees: Array(Set(attendees)).sorted()
         )
+    }
+
+    /// Pure filter: excludes all-day events, declined events, free events, and
+    /// events that do not cover `at` (REQ-011).
+    nonisolated public static func shouldInclude(
+        isAllDay: Bool,
+        isFree: Bool,
+        start: Date,
+        end: Date?,
+        at date: Date,
+        declinedByCurrentUser: Bool
+    ) -> Bool {
+        guard !isAllDay, !isFree, !declinedByCurrentUser else { return false }
+        guard start <= date, let end, end >= date else { return false }
+        return true
     }
 }

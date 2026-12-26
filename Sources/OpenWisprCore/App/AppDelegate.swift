@@ -33,6 +33,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var dualEngine: DualChannelAudioEngine!
     private var meetingDetector: MeetingDetector!
     private var meetingBanner: MeetingBannerController!
+    private var diarizer: FluidAudioDiarizer?
+    private var postMeetingDiarizer: PostMeetingDiarizer?
+    private var pendingPostProcessing: Set<String> = []
 
     private let logger = PrivacyLogger(category: .app)
 
@@ -266,6 +269,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.handleRecoveryAction = { [weak self] action in
             self?.handleRecovery(action)
         }
+        actions.setRoomDiarize = { [weak self] meetingID, enabled in
+            self?.setRoomDiarize(meetingID: meetingID, enabled: enabled)
+        }
+        actions.applySpeakerRename = { [weak self] meetingID, from, to, rememberVoice in
+            self?.applySpeakerChange(meetingID: meetingID, from: from, to: to, merge: false, rememberVoice: rememberVoice)
+        }
+        actions.applySpeakerMerge = { [weak self] meetingID, source, target, rememberVoice in
+            self?.applySpeakerChange(meetingID: meetingID, from: source, to: target, merge: true, rememberVoice: rememberVoice)
+        }
         return actions
     }
 
@@ -385,6 +397,102 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             Task { @MainActor [weak self] in self?.handleDidWake() }
         }
         workspaceObservers.append(contentsOf: [sleepToken, wakeToken])
+
+        // STEP-06: post-meeting PyAnnote + WeSpeaker diarization (ANE).
+        let modelsRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)
+        let diarizerInstance: FluidAudioDiarizer? = FluidAudioDiarizer.modelsInstalled(modelsRoot: modelsRoot)
+            ? FluidAudioDiarizer(modelsRoot: modelsRoot)
+            : nil
+        diarizer = diarizerInstance
+        postMeetingDiarizer = PostMeetingDiarizer(database: database, diarizer: diarizerInstance)
+    }
+
+    // MARK: - STEP-06 diarization, rename & voiceprints
+
+    private func schedulePostMeetingDiarization(meetingID: String) {
+        guard let post = postMeetingDiarizer, post.diarizer != nil else { return }
+        guard !pendingPostProcessing.contains(meetingID) else { return }
+        pendingPostProcessing.insert(meetingID)
+        let controller = meetingCapture
+        let database = database
+        Task { @MainActor [weak self] in
+            defer { self?.pendingPostProcessing.remove(meetingID) }
+            guard let self, let post = self.postMeetingDiarizer else { return }
+            var changed = false
+            let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
+            if !remoteSamples.isEmpty {
+                changed = await post.processMeeting(meetingID: meetingID, remoteSamples: remoteSamples)
+            }
+            if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize {
+                let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
+                if !micSamples.isEmpty {
+                    let roomChanged = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
+                    changed = changed || roomChanged
+                }
+            }
+            if changed {
+                self.model.bumpDataRevision()
+                self.model.reloadMeetings()
+                self.logger.log(.inference, detail: "post-meeting diarization applied")
+            }
+        }
+    }
+
+    private func setRoomDiarize(meetingID: String, enabled: Bool) {
+        guard let database else { return }
+        try? database.setRoomDiarize(meetingID: meetingID, enabled: enabled)
+        model.reloadMeetings()
+        model.bumpDataRevision()
+        guard enabled, let post = postMeetingDiarizer, post.diarizer != nil else { return }
+        let controller = meetingCapture
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
+            guard !micSamples.isEmpty else { return }
+            let applied = await post.applyRoomDiarization(meetingID: meetingID, micSamples: micSamples)
+            if applied {
+                self.model.bumpDataRevision()
+                self.model.reloadMeetings()
+                self.logger.log(.inference, detail: "room mic diarization applied")
+            }
+        }
+    }
+
+    private func applySpeakerChange(meetingID: String, from: String, to: String, merge: Bool, rememberVoice: Bool) {
+        guard let database else { return }
+        let embedding = postMeetingDiarizer?.cachedEmbedding(meetingID: meetingID, speakerName: from)
+            ?? postMeetingDiarizer?.cachedEmbedding(meetingID: meetingID, speakerName: to)
+        do {
+            let outcome: SpeakerRenameOutcome
+            if merge {
+                outcome = try SpeakerIdentificationService.mergeSpeaker(
+                    meetingID: meetingID,
+                    source: from,
+                    into: to,
+                    rememberVoice: rememberVoice,
+                    embedding: embedding,
+                    database: database
+                )
+            } else {
+                outcome = try SpeakerIdentificationService.renameSpeaker(
+                    meetingID: meetingID,
+                    from: from,
+                    to: to,
+                    rememberVoice: rememberVoice,
+                    embedding: embedding,
+                    database: database
+                )
+            }
+            if rememberVoice, let embedding {
+                postMeetingDiarizer?.embeddingCache.store(meetingID: meetingID, speakerName: to, embedding: embedding)
+            }
+            model.reloadVoiceprints()
+            model.reloadMeetings()
+            model.bumpDataRevision()
+            logger.log(.meeting, detail: "speaker updated turns=\(outcome.updatedTurns) voiceprint=\(outcome.voiceprintSaved)")
+        } catch {
+            showFlowBarToast("Couldn't update speaker name")
+        }
     }
 
     private func wireMeetingPrivateDictation() {
@@ -489,6 +597,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.reloadMeetings()
         if let meeting {
             model.selectedMeetingID = meeting.id
+            schedulePostMeetingDiarization(meetingID: meeting.id)
         }
         if let toast {
             showFlowBarToast(toast)
@@ -508,6 +617,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             meetingDetector?.notifyRecordingStopped()
             model.reloadMeetings()
             model.flowBarState = .error("Recording stopped — low disk space. Transcript saved.")
+            if let meetingID = meetingCapture?.activeMeetingID {
+                schedulePostMeetingDiarization(meetingID: meetingID)
+            }
         case .silentZeroDetected:
             model.meetingAlert = "System audio is silent — check System Audio Recording permission. Your mic channel is still recording."
             model.flowBarState = .error("System audio is silent — check System Audio Recording")
@@ -553,6 +665,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
                 model.reloadMeetings()
                 model.selectedMeetingID = recovered.id
+                schedulePostMeetingDiarization(meetingID: recovered.id)
                 showFlowBarToast("Meeting recovered — audio and transcript kept locally")
             } else {
                 let now = EpochClock.nowMs()

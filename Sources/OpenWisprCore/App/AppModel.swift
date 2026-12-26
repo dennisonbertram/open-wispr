@@ -51,6 +51,8 @@ public final class AppModel: ObservableObject {
     @Published public var recoveryBanners: [RecoveryBannerSpec] = []
     @Published public var meetingAlert: String?
     @Published public var onboardingPresented: Bool = false
+    /// Bumped whenever turns, speakers, summaries, or search results change.
+    @Published public var dataRevision: Int = 0
 
     // Search / filter (VIEW-04)
     @Published public var searchQuery: String = ""
@@ -117,6 +119,10 @@ public final class AppModel: ObservableObject {
 
     public func requestSearchFocus() {
         searchFocusRequest += 1
+    }
+
+    public func bumpDataRevision() {
+        dataRevision &+= 1
     }
 
     /// Meetings shown in the list after applying the platform chip and (in this
@@ -204,6 +210,9 @@ public struct AppActions {
     public var requestSearchFocus: () -> Void = {}
     public var deleteMeeting: (String) -> Void = { _ in }
     public var handleRecoveryAction: (RecoveryAction) -> Void = { _ in }
+    public var setRoomDiarize: (String, Bool) -> Void = { _, _ in }
+    public var applySpeakerRename: (String, String, String, Bool) -> Void = { _, _, _, _ in }
+    public var applySpeakerMerge: (String, String, String, Bool) -> Void = { _, _, _, _ in }
 
     public init() {}
 }
