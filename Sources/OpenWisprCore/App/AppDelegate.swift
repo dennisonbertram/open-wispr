@@ -3,7 +3,8 @@ import Combine
 import SwiftUI
 
 /// AppKit lifecycle owner: opens the database, builds the shell (Flow Bar, menu bar,
-/// main window), wires `AppActions`, and runs the launch preflight (TCC + WAL recovery).
+/// main window), wires `AppActions`, runs launch preflight, and owns the dictation +
+/// meeting capture coordinators.
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var database: DatabaseManager?
@@ -12,17 +13,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var flowBar: FlowBarController!
     private var menuBar: MenuBarController!
     private var mainWindow: MainWindowController!
-    private var hotkeyCoordinator: HotkeyCoordinator!
-    private var dictationAudioCapture: DictationAudioCapture!
-    private var dictationPipeline: DictationPipeline!
-    private var parakeetTranscriber: FluidAudioParakeetTranscriber!
-    private var qwenCleaner: MLXQwenCleaner?
     private var cancellables = Set<AnyCancellable>()
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     // STEP-02: onboarding & launch preflight
     private let permissionsService: SystemPermissionsService = SystemPermissionsService()
     private var onboardingModel: OnboardingFlowModel?
     private var onboardingWindow: NSWindow?
+
+    // STEP-03/04: hotkey + local dictation ML
+    private var hotkeyCoordinator: HotkeyCoordinator!
+    private var dictationAudioCapture: DictationAudioCapture!
+    private var dictationPipeline: DictationPipeline!
+    private var parakeetTranscriber: FluidAudioParakeetTranscriber!
+    private var qwenCleaner: MLXQwenCleaner?
+
+    // STEP-05: meetings
+    private var meetingCapture: MeetingCaptureController!
+    private var dualEngine: DualChannelAudioEngine!
+    private var meetingDetector: MeetingDetector!
+    private var meetingBanner: MeetingBannerController!
+
     private let logger = PrivacyLogger(category: .app)
 
     public override init() {
@@ -63,18 +74,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         logger.log(.appLaunched, detail: "schema v\(openedDatabase?.appliedSchemaVersion ?? 0)")
 
-        // STEP-03/04: global fn / dual-key hotkey watchdog + clipboard-safe insertion + local ML pipeline.
         configureDictationPipeline(database: openedDatabase)
+        configureMeetingCapture(database: openedDatabase)
         hotkeyCoordinator = HotkeyCoordinator(model: model)
         wireDictation()
+        wireMeetingPrivateDictation()
 
-        // Launch preflight (REQ-018) & first-run onboarding (REQ-001).
         refreshLaunchPreflight()
         mainWindow.show()
         if !OnboardingStateStore().isComplete {
             showOnboarding()
         } else {
             hotkeyCoordinator.start()
+            meetingDetector.startMonitoring()
         }
     }
 
@@ -88,8 +100,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        meetingDetector?.stopMonitoring()
+        dualEngine?.stop()
         hotkeyCoordinator?.stop()
         menuBar?.invalidate()
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        workspaceObservers.removeAll()
         try? database?.close()
     }
 
@@ -110,7 +128,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 : .reset(affected: tcc.brokenPermissions.map(\.title))
         } else {
             model.tccHealth = .unknown
-            // On a fresh install, first-run onboarding owns TCC guidance; only orphan banners show.
             model.recoveryBanners.removeAll { $0.kind == .tccReset }
         }
         if !model.recoveryBanners.isEmpty {
@@ -149,64 +166,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // MARK: - STEP-04 local dictation pipeline
-
-    private func configureDictationPipeline(database: DatabaseManager?) {
-        let modelsRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)
-        let transcriber = FluidAudioParakeetTranscriber(modelsRoot: modelsRoot)
-        parakeetTranscriber = transcriber
-        let qwenDirectory = MLXQwenCleaner.modelDirectory(modelsRoot: modelsRoot)
-        let cleaner: MLXQwenCleaner? = MLXQwenCleaner.modelsInstalled(modelDirectory: qwenDirectory)
-            ? MLXQwenCleaner(modelDirectory: qwenDirectory)
-            : nil
-        qwenCleaner = cleaner
-        dictationPipeline = DictationPipeline(
-            transcriber: transcriber,
-            cleaner: cleaner,
-            dictionaryProvider: { (try? database?.activeDictionaryEntries()) ?? [] }
-        )
-        dictationAudioCapture = DictationAudioCapture()
-    }
-
-    private func wireDictation() {
-        let capture = dictationAudioCapture!
-        let pipeline = dictationPipeline!
-        let transcriber = parakeetTranscriber!
-        let qwen = qwenCleaner
-        hotkeyCoordinator.beginAudioCapture = { [weak self] in
-            capture.start()
-            self?.logger.log(.audioEngine, detail: "ptt capture started")
-        }
-        hotkeyCoordinator.cancelAudioCapture = {
-            capture.cancel()
-        }
-        hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
-            guard let self else { return nil }
-            let samples = capture.stopAndDrain()
-            self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
-            guard !samples.isEmpty else { return nil }
-            let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
-            let modelReady = await transcriber.isModelLoaded()
-            if !rawOnly, !modelReady {
-                self.model.flowBarState = .warming
-            }
-            do {
-                let result = try await pipeline.process(samples: samples, rawOnly: rawOnly)
-                self.model.flowBarState = .processing
-                self.logger.log(.inference, detail: "dictation llm=\(result.usedLLM) fallback=\(result.guardrailFallback)")
-                // Qwen idles unload themselves after 15 minutes; give the scheduler a nudge.
-                await qwen?.unloadIfIdle()
-                return result.cleanedText
-            } catch {
-                self.logger.log(.inference, detail: "dictation pipeline failed")
-                return nil
-            }
-        }
-    }
-
     private func onboardingFinished() {
         if let onboarding = onboardingModel {
-            // Apply the onboarding keyboard choice to the live hotkey configuration.
             let primary = Self.mapPTTKey(onboarding.primaryPTTKey)
             let secondary = Self.mapPTTKey(onboarding.externalKeyboardFallback)
             hotkeyCoordinator.updateConfiguration(
@@ -227,6 +188,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.onboardingPresented = false
         refreshLaunchPreflight()
         hotkeyCoordinator.start()
+        meetingDetector.startMonitoring()
         mainWindow.show()
     }
 
@@ -277,11 +239,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func makeActions() -> AppActions {
         var actions = AppActions()
         actions.startRecording = { [weak self] in
-            guard let self, let model = self.model else { return }
-            _ = model.startManualRecording()
+            self?.startManualMeeting()
         }
         actions.stopRecording = { [weak self] in
-            self?.model?.stopRecording()
+            self?.stopActiveMeeting(reason: .userStopped, toast: nil)
         }
         actions.openMainWindow = { [weak self] section in
             guard let self, let model = self.model else { return }
@@ -308,21 +269,313 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         return actions
     }
 
+    // MARK: - STEP-04 local dictation pipeline
+
+    private func configureDictationPipeline(database: DatabaseManager?) {
+        let modelsRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("models", isDirectory: true)
+        let transcriber = FluidAudioParakeetTranscriber(modelsRoot: modelsRoot)
+        parakeetTranscriber = transcriber
+        let qwenDirectory = MLXQwenCleaner.modelDirectory(modelsRoot: modelsRoot)
+        let cleaner: MLXQwenCleaner? = MLXQwenCleaner.modelsInstalled(modelDirectory: qwenDirectory)
+            ? MLXQwenCleaner(modelDirectory: qwenDirectory)
+            : nil
+        qwenCleaner = cleaner
+        dictationPipeline = DictationPipeline(
+            transcriber: transcriber,
+            cleaner: cleaner,
+            dictionaryProvider: { (try? database?.activeDictionaryEntries()) ?? [] }
+        )
+        dictationAudioCapture = DictationAudioCapture()
+    }
+
+    private func wireDictation() {
+        let capture = dictationAudioCapture!
+        let pipeline = dictationPipeline!
+        let transcriber = parakeetTranscriber!
+        let qwen = qwenCleaner
+        hotkeyCoordinator.beginAudioCapture = { [weak self] in
+            capture.start()
+            self?.logger.log(.audioEngine, detail: "ptt capture started")
+        }
+        hotkeyCoordinator.cancelAudioCapture = {
+            capture.cancel()
+        }
+        hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
+            guard let self else { return nil }
+            let samples = capture.stopAndDrain()
+            self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
+            guard !samples.isEmpty else { return nil }
+            let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
+            let modelReady = await transcriber.isModelLoaded()
+            if !rawOnly, !modelReady {
+                self.model.flowBarState = .warming
+            }
+            do {
+                let result = try await pipeline.process(samples: samples, rawOnly: rawOnly)
+                self.model.flowBarState = .processing
+                self.logger.log(.inference, detail: "dictation llm=\(result.usedLLM) fallback=\(result.guardrailFallback)")
+                await qwen?.unloadIfIdle()
+                return result.cleanedText
+            } catch {
+                self.logger.log(.inference, detail: "dictation pipeline failed")
+                return nil
+            }
+        }
+    }
+
+    // MARK: - STEP-05 meeting capture & auto-detection
+
+    private func configureMeetingCapture(database: DatabaseManager?) {
+        guard let database else { return }
+        let controller = MeetingCaptureController(database: database)
+        meetingCapture = controller
+        let engine = DualChannelAudioEngine(controller: controller)
+        engine.onNotice = { [weak self] message in
+            self?.model.meetingAlert = message
+            self?.showFlowBarToast(message)
+        }
+        dualEngine = engine
+
+        controller.setEventHandler { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handleMeetingEvent(event)
+            }
+        }
+
+        let detector = MeetingDetector(database: database)
+        meetingDetector = detector
+        detector.onStartRequested = { [weak self] candidate, _ in
+            self?.startAutoDetectedMeeting(candidate: candidate)
+        }
+        detector.onAutoStopRequested = { [weak self] in
+            self?.stopActiveMeeting(reason: .autoStopped, toast: "Meeting saved locally after the call ended")
+        }
+        detector.isRecordingActive = { [weak self] in
+            self?.model?.isRecordingMeeting ?? false
+        }
+        meetingBanner = MeetingBannerController(
+            onStart: { [weak self] in self?.meetingDetector?.startPendingMeeting() },
+            onCopyNotice: { [weak self] in
+                self?.meetingDetector?.copyNoticeToPasteboard()
+                self?.showFlowBarToast("Copied meeting notice")
+            },
+            onIgnoreApp: { [weak self] in self?.meetingDetector?.ignorePendingApp() },
+            onDismiss: { [weak self] in self?.meetingDetector?.dismissBanner() }
+        )
+
+        Publishers.CombineLatest(detector.$pendingCandidate, detector.$countdownRemainingMs)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] candidate, remaining in
+                self?.meetingBanner.update(candidate: candidate, countdownRemainingMs: remaining)
+            }
+            .store(in: &cancellables)
+
+        let sleepToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleWillSleep() }
+        }
+        let wakeToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.handleDidWake() }
+        }
+        workspaceObservers.append(contentsOf: [sleepToken, wakeToken])
+    }
+
+    private func wireMeetingPrivateDictation() {
+        hotkeyCoordinator.beginMeetingPrivateDictation = { [weak self] in
+            guard let self, let controller = self.meetingCapture,
+                  controller.isRecording, self.model.isRecordingMeeting else { return false }
+            self.dualEngine?.pauseMicForPrivateDictation()
+            controller.beginPrivateDictation()
+            return true
+        }
+        hotkeyCoordinator.endMeetingPrivateDictation = { [weak self] in
+            guard let self, let controller = self.meetingCapture, controller.isRecording else { return }
+            controller.endPrivateDictation()
+            self.dualEngine?.resumeMicAfterPrivateDictation()
+        }
+    }
+
+    private func startManualMeeting() {
+        guard let controller = meetingCapture, !controller.isRecording else { return }
+        meetingDetector?.notifyManualRecordingStarted()
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, h:mm a"
+        let title = "Manual Recording — \(formatter.string(from: Date()))"
+        beginRecording(
+            platform: .manual,
+            title: title,
+            calendarEventID: nil,
+            attendeesJSON: nil,
+            targetProcessRunningOutput: false
+        )
+    }
+
+    private func startAutoDetectedMeeting(candidate: MeetingCandidate) {
+        guard let controller = meetingCapture, !controller.isRecording else { return }
+        let attendeesJSON = candidate.attendees.isEmpty
+            ? nil
+            : (try? JSONEncoder().encode(candidate.attendees)).flatMap { String(data: $0, encoding: .utf8) }
+        let started = beginRecording(
+            platform: candidate.platform,
+            title: candidate.title,
+            calendarEventID: candidate.calendarEventID,
+            attendeesJSON: attendeesJSON,
+            targetProcessRunningOutput: true
+        )
+        if started {
+            showFlowBarToast("Recording \(candidate.platform.rawValue) locally")
+        }
+    }
+
+    @discardableResult
+    private func beginRecording(
+        platform: MeetingPlatform,
+        title: String,
+        calendarEventID: String?,
+        attendeesJSON: String?,
+        targetProcessRunningOutput: Bool
+    ) -> Bool {
+        guard let controller = meetingCapture, !controller.isRecording else { return false }
+        do {
+            let meeting = try controller.startMeeting(
+                platform: platform,
+                title: title,
+                calendarEventID: calendarEventID,
+                attendeesJSON: attendeesJSON
+            )
+            model.reloadMeetings()
+            model.selectedMeetingID = meeting.id
+            if controller.isRecording {
+                dualEngine.start()
+                if targetProcessRunningOutput {
+                    controller.setTargetProcessRunningOutput(true)
+                }
+                model.isRecordingMeeting = true
+                model.recordingStartedAt = Date(timeIntervalSince1970: Double(meeting.startedAt) / 1000)
+                model.meetingAlert = nil
+                return true
+            } else {
+                model.isRecordingMeeting = false
+                model.recordingStartedAt = nil
+                model.reloadMeetings()
+                let message = controller.diskWarning ?? "Recording could not start."
+                model.meetingAlert = message
+                model.flowBarState = .error(message)
+                return false
+            }
+        } catch {
+            model.flowBarState = .error("Couldn't start recording: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func stopActiveMeeting(reason: MeetingCaptureStopReason, toast: String?) {
+        guard let controller = meetingCapture else { return }
+        dualEngine?.stop()
+        let meeting = (controller.isRecording || model.isRecordingMeeting)
+            ? controller.stopMeeting(reason: reason)
+            : nil
+        meetingDetector?.notifyRecordingStopped()
+        model.isRecordingMeeting = false
+        model.recordingStartedAt = nil
+        model.meetingAlert = nil
+        model.reloadMeetings()
+        if let meeting {
+            model.selectedMeetingID = meeting.id
+        }
+        if let toast {
+            showFlowBarToast(toast)
+        }
+    }
+
+    private func handleMeetingEvent(_ event: MeetingCaptureEvent) {
+        switch event {
+        case .lowDiskWarning:
+            model.meetingAlert = meetingCapture?.diskWarning ?? "Low disk space"
+            showFlowBarToast("Low disk space — recording stops below 100 MB")
+        case .stoppedLowDisk:
+            dualEngine?.stop()
+            model.isRecordingMeeting = false
+            model.recordingStartedAt = nil
+            model.meetingAlert = meetingCapture?.diskWarning
+            meetingDetector?.notifyRecordingStopped()
+            model.reloadMeetings()
+            model.flowBarState = .error("Recording stopped — low disk space. Transcript saved.")
+        case .silentZeroDetected:
+            model.meetingAlert = "System audio is silent — check System Audio Recording permission. Your mic channel is still recording."
+            model.flowBarState = .error("System audio is silent — check System Audio Recording")
+        case .silentZeroCleared:
+            if model.meetingAlert?.contains("System audio is silent") == true {
+                model.meetingAlert = nil
+            }
+        case .interruptedForSleep:
+            model.isRecordingMeeting = false
+            model.recordingStartedAt = nil
+            model.reloadMeetings()
+            refreshLaunchPreflight()
+        case .started, .draftTurnsFlushed, .privateDictationBegan, .privateDictationEnded:
+            break
+        }
+    }
+
+    private func handleWillSleep() {
+        guard let controller = meetingCapture, controller.isRecording else { return }
+        dualEngine?.stop()
+        _ = controller.handleWillSleep()
+        meetingDetector?.notifyRecordingStopped()
+        model.isRecordingMeeting = false
+        model.recordingStartedAt = nil
+        model.reloadMeetings()
+        refreshLaunchPreflight()
+    }
+
+    private func handleDidWake() {
+        refreshLaunchPreflight()
+        if let controller = meetingCapture, case let .interrupted(meetingID) = controller.state {
+            model.meetingAlert = "Recording interrupted by sleep. Choose Resume or Finalize & Transcribe in the banner above."
+            model.selectedMeetingID = meetingID
+        }
+    }
+
+    // MARK: - Recovery actions
+
     private func handleRecovery(_ action: RecoveryAction) {
         switch action {
         case let .finalizeMeeting(id):
-            // STEP-05 upgrades this with CAF chunk re-transcription; status/endedAt are
-            // recovered immediately so the meeting is never lost.
-            let now = EpochClock.nowMs()
-            let turns = (try? database?.turns(meetingID: id)) ?? []
-            let lastTurnEnd = turns.map(\.endMs).max() ?? 0
-            let meeting = try? database?.meeting(id: id)
-            let endedAt = max(now, (meeting?.startedAt ?? now) + lastTurnEnd)
-            try? database?.setMeetingStatus(id: id, status: .completed, endedAt: endedAt)
-            model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
-            model.reloadMeetings()
-            model.selectedMeetingID = id
-            showFlowBarToast("Meeting recovered — transcript kept locally")
+            if let controller = meetingCapture, let recovered = try? controller.recoverOrphanedMeeting(meetingID: id) {
+                model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+                model.reloadMeetings()
+                model.selectedMeetingID = recovered.id
+                showFlowBarToast("Meeting recovered — audio and transcript kept locally")
+            } else {
+                let now = EpochClock.nowMs()
+                try? database?.setMeetingStatus(id: id, status: .completed, endedAt: now)
+                model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+                model.reloadMeetings()
+                model.selectedMeetingID = id
+            }
+        case let .resumeMeeting(id):
+            guard let controller = meetingCapture else { return }
+            do {
+                let meeting = try controller.resumeInterruptedMeeting(meetingID: id)
+                model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+                model.reloadMeetings()
+                model.selectedMeetingID = meeting.id
+                dualEngine?.start()
+                model.isRecordingMeeting = true
+                model.recordingStartedAt = Date()
+                model.meetingAlert = nil
+                showFlowBarToast("Resumed meeting recording")
+            } catch {
+                showFlowBarToast("Couldn't resume that meeting")
+            }
         case let .discardMeeting(id):
             model.deleteMeeting(id: id)
         case .reverifyPermissions:

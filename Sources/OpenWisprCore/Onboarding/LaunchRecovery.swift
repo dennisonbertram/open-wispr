@@ -3,6 +3,7 @@ import Foundation
 /// Actions attached to launch recovery banners (REQ-018 / VIEW-04).
 public enum RecoveryAction: Equatable, Sendable {
     case finalizeMeeting(String)
+    case resumeMeeting(String)
     case discardMeeting(String)
     case reverifyPermissions
     case openSettings(PermissionKind)
@@ -109,26 +110,34 @@ public enum LaunchRecovery {
             let effectiveEnd = meeting.endedAt ?? now
             let durationMs = max(0, effectiveEnd - meeting.startedAt)
             let label = DurationFormatter.shortDuration(durationMs)
+            var actions: [RecoveryBannerAction] = []
+            if meeting.statusValue == .interrupted {
+                actions.append(RecoveryBannerAction(
+                    id: "orphan-resume-\(meeting.id)",
+                    title: "Resume",
+                    style: .primary,
+                    action: .resumeMeeting(meeting.id)
+                ))
+            }
+            actions.append(RecoveryBannerAction(
+                id: "orphan-finalize-\(meeting.id)",
+                title: "Finalize & Transcribe",
+                style: meeting.statusValue == .interrupted ? .secondary : .primary,
+                action: .finalizeMeeting(meeting.id)
+            ))
+            actions.append(RecoveryBannerAction(
+                id: "orphan-discard-\(meeting.id)",
+                title: "Discard",
+                style: .danger,
+                action: .discardMeeting(meeting.id)
+            ))
             banners.append(RecoveryBannerSpec(
                 id: "orphan-\(meeting.id)",
                 kind: .orphanedMeeting,
                 title: "Interrupted meeting recovered (\(label))",
-                message: "“\(meeting.title)” was still recording when Open Wispr closed. The saved audio chunks and SQLite transcript are intact.",
+                message: "“\(meeting.title)” was still recording when Open Wispr stopped. The saved audio chunks and SQLite transcript are intact.",
                 tccutilHint: nil,
-                actions: [
-                    RecoveryBannerAction(
-                        id: "orphan-finalize-\(meeting.id)",
-                        title: "Finalize & Transcribe",
-                        style: .primary,
-                        action: .finalizeMeeting(meeting.id)
-                    ),
-                    RecoveryBannerAction(
-                        id: "orphan-discard-\(meeting.id)",
-                        title: "Discard",
-                        style: .danger,
-                        action: .discardMeeting(meeting.id)
-                    )
-                ]
+                actions: actions
             ))
         }
         return banners

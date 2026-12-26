@@ -13,6 +13,7 @@ public enum PrivacyEvent: String, Sendable {
     case hotkeyState = "hotkey_state"
     case insertionOutcome = "insertion_outcome"
     case audioEngine = "audio_engine"
+    case meeting = "meeting"
     case meetingDetection = "meeting_detection"
     case inference = "inference"
     case byoRequest = "byo_request"

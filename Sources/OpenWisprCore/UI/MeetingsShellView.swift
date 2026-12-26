@@ -17,6 +17,22 @@ public struct MeetingsShellView: View {
             RecoveryBannersView(banners: model.recoveryBanners) { action in
                 actions.handleRecoveryAction(action)
             }
+            if let alert = model.meetingAlert {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                    Text(alert)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .background(EditorialPaper.accentAmberTint)
+                .accessibilityLabel("Warning: \(alert)")
+            }
             header
             searchBar
             Divider().overlay(EditorialPaper.borderHairline)

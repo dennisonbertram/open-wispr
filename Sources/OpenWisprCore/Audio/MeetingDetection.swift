@@ -1,0 +1,621 @@
+import AppKit
+import CoreAudio
+import EventKit
+import Foundation
+
+// MARK: - Pure detection model
+
+public enum BrowserTabCheckResult: Equatable, Sendable {
+    case meetURL(url: String, title: String?)
+    case nonMeeting(url: String, title: String?)
+    case unavailable
+}
+
+public struct AudioProcessSnapshot: Equatable, Sendable {
+    public let pid: pid_t
+    public let audioObjectID: UInt32?
+    public let bundleID: String?
+    public let name: String?
+    public let isRunningInput: Bool
+    public let isRunningOutput: Bool
+    public let parentPID: pid_t?
+
+    public init(
+        pid: pid_t,
+        audioObjectID: UInt32? = nil,
+        bundleID: String? = nil,
+        name: String? = nil,
+        isRunningInput: Bool = false,
+        isRunningOutput: Bool = false,
+        parentPID: pid_t? = nil
+    ) {
+        self.pid = pid
+        self.audioObjectID = audioObjectID
+        self.bundleID = bundleID
+        self.name = name
+        self.isRunningInput = isRunningInput
+        self.isRunningOutput = isRunningOutput
+        self.parentPID = parentPID
+    }
+}
+
+public struct MeetingCandidate: Equatable, Sendable {
+    public let platform: MeetingPlatform
+    public let bundleID: String
+    public let displayName: String
+    public let title: String
+    public let processIDs: [pid_t]
+    public let processObjectIDs: [UInt32]
+    public let calendarEventID: String?
+    public let attendees: [String]
+
+    public init(
+        platform: MeetingPlatform,
+        bundleID: String,
+        displayName: String,
+        title: String,
+        processIDs: [pid_t],
+        processObjectIDs: [UInt32] = [],
+        calendarEventID: String? = nil,
+        attendees: [String] = []
+    ) {
+        self.platform = platform
+        self.bundleID = bundleID
+        self.displayName = displayName
+        self.title = title
+        self.processIDs = processIDs
+        self.processObjectIDs = processObjectIDs
+        self.calendarEventID = calendarEventID
+        self.attendees = attendees
+    }
+}
+
+public enum MeetingDetectionDecision: Equatable, Sendable {
+    case showBanner(MeetingCandidate)
+    case autoStart(MeetingCandidate)
+    case dismissBanner
+    case autoStop
+}
+
+/// CoreAudio per-process mic-input detection rules (REQ-007 / TEST-006).
+///
+/// Only processes with `kAudioProcessPropertyIsRunningInput == 1` can ever produce
+/// a candidate, so output-only media apps (YouTube, Spotify) trigger 0 banners.
+public enum MeetingCandidateResolver {
+    public static let zoomRootBundleID = "us.zoom.xos"
+    public static let slackRootBundleID = "com.tinyspeck.slackmacgap"
+    public static let browserBundleIDs: Set<String> = [
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "com.brave.Browser",
+        "com.microsoft.edgemac",
+        "company.thebrowser.dia"
+    ]
+    public static let zoomBundleIDs: Set<String> = [zoomRootBundleID]
+    public static let slackBundleIDs: Set<String> = [slackRootBundleID]
+    public static let neverMeetingBundleIDs: Set<String> = [
+        "com.spotify.client",
+        "com.apple.Music",
+        "com.apple.TV",
+        "com.apple.QuickTimePlayerX",
+        "com.openwispr.app"
+    ]
+
+    /// Known root bundle IDs (including helper bundles like `com.google.Chrome.helper`).
+    public static func knownRoots() -> Set<String> {
+        zoomBundleIDs.union(slackBundleIDs).union(browserBundleIDs)
+    }
+
+    public static func matchingRoot(forBundleID bundleID: String) -> String? {
+        let lowered = bundleID.lowercased()
+        if let exact = knownRoots().first(where: { $0.lowercased() == lowered }) {
+            return exact
+        }
+        return knownRoots().first { root in
+            lowered.hasPrefix(root.lowercased() + ".") || lowered.hasPrefix(root.lowercased() + "-")
+        }
+    }
+
+    public static func isBrowserBundle(_ bundleID: String) -> Bool {
+        guard let root = matchingRoot(forBundleID: bundleID) else { return false }
+        return browserBundleIDs.contains(root)
+    }
+
+    /// Resolves helper/child PIDs up to parent bundle IDs (Zoom `CptHost`, Slack Helper, browser helpers).
+    public static func rootBundleID(for process: AudioProcessSnapshot, allByPID: [pid_t: AudioProcessSnapshot]) -> String? {
+        var current: AudioProcessSnapshot? = process
+        var depth = 0
+        while let candidate = current, depth < 5 {
+            if let bundle = candidate.bundleID, !bundle.isEmpty {
+                if let root = matchingRoot(forBundleID: bundle) {
+                    return root
+                }
+            }
+            if let name = candidate.name {
+                let lowered = name.lowercased()
+                if lowered.contains("cpthost") || lowered.contains("zoom") { return zoomRootBundleID }
+                if lowered.contains("slack helper") { return slackRootBundleID }
+                if lowered.contains("google chrome") { return "com.google.Chrome" }
+                if lowered.contains("safari") { return "com.apple.Safari" }
+                if lowered.contains("brave") { return "com.brave.Browser" }
+                if lowered.contains("microsoft edge") { return "com.microsoft.edgemac" }
+                if lowered.contains("dia") { return "company.thebrowser.dia" }
+            }
+            current = candidate.parentPID.flatMap { allByPID[$0] }
+            depth += 1
+        }
+        return nil
+    }
+
+    private static func displayName(for root: String) -> String {
+        switch root {
+        case zoomRootBundleID: return "Zoom"
+        case slackRootBundleID: return "Slack Huddle"
+        case "com.google.Chrome": return "Google Chrome"
+        case "com.apple.Safari": return "Safari"
+        case "com.brave.Browser": return "Brave"
+        case "com.microsoft.edgemac": return "Microsoft Edge"
+        case "company.thebrowser.dia": return "Dia"
+        default: return root
+        }
+    }
+
+    public static func resolve(
+        processes: [AudioProcessSnapshot],
+        ignoredBundleIDs: Set<String> = [],
+        selfPID: pid_t = getpid(),
+        browserTab: BrowserTabCheckResult = .unavailable,
+        calendarTitle: String? = nil,
+        calendarEventID: String? = nil,
+        attendees: [String] = []
+    ) -> MeetingCandidate? {
+        let byPID = Dictionary(uniqueKeysWithValues: processes.map { ($0.pid, $0) })
+        var zoomMatches: [(AudioProcessSnapshot, String)] = []
+        var slackMatches: [(AudioProcessSnapshot, String)] = []
+        var browserMatches: [(AudioProcessSnapshot, String)] = []
+
+        for process in processes {
+            guard process.isRunningInput else { continue }
+            guard process.pid != selfPID else { continue }
+            if let bundle = process.bundleID, neverMeetingBundleIDs.contains(bundle) { continue }
+            guard let root = rootBundleID(for: process, allByPID: byPID) else { continue }
+            if ignoredBundleIDs.contains(root) { continue }
+            if let bundle = process.bundleID, ignoredBundleIDs.contains(bundle) { continue }
+            if zoomBundleIDs.contains(root) {
+                zoomMatches.append((process, root))
+            } else if slackBundleIDs.contains(root) {
+                slackMatches.append((process, root))
+            } else if browserBundleIDs.contains(root) {
+                browserMatches.append((process, root))
+            }
+        }
+
+        func makeCandidate(platform: MeetingPlatform, root: String, matches: [(AudioProcessSnapshot, String)], defaultTitle: String) -> MeetingCandidate {
+            let title = calendarTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? calendarTitle! : defaultTitle
+            return MeetingCandidate(
+                platform: platform,
+                bundleID: root,
+                displayName: displayName(for: root),
+                title: title,
+                processIDs: matches.map { $0.0.pid },
+                processObjectIDs: matches.compactMap { $0.0.audioObjectID },
+                calendarEventID: calendarEventID,
+                attendees: attendees
+            )
+        }
+
+        if !zoomMatches.isEmpty {
+            return makeCandidate(platform: .zoom, root: zoomRootBundleID, matches: zoomMatches, defaultTitle: "Zoom Meeting")
+        }
+        if !slackMatches.isEmpty {
+            return makeCandidate(platform: .slackHuddle, root: slackRootBundleID, matches: slackMatches, defaultTitle: "Slack Huddle")
+        }
+        if let browser = browserMatches.first {
+            let root = browser.1
+            switch browserTab {
+            case let .meetURL(_, title):
+                let tabTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let fallback = (tabTitle?.isEmpty == false ? tabTitle! : "Google Meet")
+                return makeCandidate(platform: .googleMeet, root: root, matches: browserMatches, defaultTitle: fallback)
+            case .nonMeeting:
+                return nil
+            case .unavailable:
+                // Automation permission declined: gracefully fall back to mic-input detection.
+                return makeCandidate(platform: .googleMeet, root: root, matches: browserMatches, defaultTitle: "Browser meeting")
+            }
+        }
+        return nil
+    }
+}
+
+public struct MeetingEmission: Equatable, Sendable {
+    public let candidateBecameActive: MeetingCandidate?
+    public let candidateCleared: Bool
+
+    public init(candidateBecameActive: MeetingCandidate? = nil, candidateCleared: Bool = false) {
+        self.candidateBecameActive = candidateBecameActive
+        self.candidateCleared = candidateCleared
+    }
+}
+
+/// Requires a candidate to be continuously present for `debounceMs` (Slack Huddles
+/// are debounced `>= 2 s`).
+public struct MeetingDebouncer: Sendable {
+    public let debounceMs: Int64
+    public private(set) var pendingKey: String?
+    public private(set) var firstSeenAtMs: Int64 = 0
+    public private(set) var emittedKey: String?
+
+    public init(debounceMs: Int64 = 2000) {
+        self.debounceMs = max(0, debounceMs)
+    }
+
+    public static func key(for candidate: MeetingCandidate) -> String {
+        "\(candidate.platform.rawValue)|\(candidate.bundleID)"
+    }
+
+    public mutating func ingest(candidate: MeetingCandidate?, atMs: Int64) -> MeetingEmission {
+        guard let candidate else {
+            let hadAnything = pendingKey != nil || emittedKey != nil
+            pendingKey = nil
+            firstSeenAtMs = 0
+            emittedKey = nil
+            return MeetingEmission(candidateBecameActive: nil, candidateCleared: hadAnything)
+        }
+        let key = Self.key(for: candidate)
+        if pendingKey != key {
+            pendingKey = key
+            firstSeenAtMs = atMs
+            emittedKey = nil
+        }
+        if emittedKey == key {
+            return MeetingEmission()
+        }
+        if atMs - firstSeenAtMs >= debounceMs {
+            emittedKey = key
+            return MeetingEmission(candidateBecameActive: candidate)
+        }
+        return MeetingEmission()
+    }
+}
+
+/// Auto-detected meetings stop 15 s after the call process releases mic input (`REQ-008`).
+public struct MeetingAutoStopTracker: Sendable {
+    public let stopDelayMs: Int64
+    public private(set) var inputActive: Bool
+    private var releasedAtMs: Int64?
+
+    public init(stopDelayMs: Int64 = 15_000, inputActive: Bool = true) {
+        self.stopDelayMs = stopDelayMs
+        self.inputActive = inputActive
+    }
+
+    public mutating func reset(inputActive: Bool) {
+        self.inputActive = inputActive
+        releasedAtMs = inputActive ? nil : releasedAtMs
+    }
+
+    /// Returns `true` once mic input has been inactive for `stopDelayMs`.
+    public mutating func update(inputActive: Bool, atMs: Int64) -> Bool {
+        self.inputActive = inputActive
+        if inputActive {
+            releasedAtMs = nil
+            return false
+        }
+        if releasedAtMs == nil {
+            releasedAtMs = atMs
+        }
+        guard let releasedAtMs else { return false }
+        return atMs - releasedAtMs >= stopDelayMs
+    }
+}
+
+/// Pure decision engine combining resolver + 2 s debounce + 10 s banner/instant
+/// auto-start + 15 s auto-stop. Tested without CoreAudio hardware.
+public struct MeetingDetectionEngine: Sendable {
+    public var debounceMs: Int64
+    public var autoStopDelayMs: Int64
+    private var debouncer: MeetingDebouncer
+    private var autoStopTracker: MeetingAutoStopTracker
+    public private(set) var bannerCandidate: MeetingCandidate?
+    public private(set) var autoStartedCandidate: MeetingCandidate?
+
+    public init(debounceMs: Int64 = 2000, autoStopDelayMs: Int64 = 15_000) {
+        self.debounceMs = debounceMs
+        self.autoStopDelayMs = autoStopDelayMs
+        self.debouncer = MeetingDebouncer(debounceMs: debounceMs)
+        self.autoStopTracker = MeetingAutoStopTracker(stopDelayMs: autoStopDelayMs)
+    }
+
+    public mutating func ingest(
+        processes: [AudioProcessSnapshot],
+        ignoredBundleIDs: Set<String> = [],
+        selfPID: pid_t = getpid(),
+        browserTab: BrowserTabCheckResult = .unavailable,
+        calendarTitle: String? = nil,
+        calendarEventID: String? = nil,
+        attendees: [String] = [],
+        atMs: Int64,
+        instantAutoStart: Bool = false,
+        recordingActive: Bool = false
+    ) -> [MeetingDetectionDecision] {
+        let resolved = MeetingCandidateResolver.resolve(
+            processes: processes,
+            ignoredBundleIDs: ignoredBundleIDs,
+            selfPID: selfPID,
+            browserTab: browserTab,
+            calendarTitle: calendarTitle,
+            calendarEventID: calendarEventID,
+            attendees: attendees
+        )
+        let emission = debouncer.ingest(candidate: resolved, atMs: atMs)
+        var decisions: [MeetingDetectionDecision] = []
+
+        if let candidate = emission.candidateBecameActive, !recordingActive, bannerCandidate == nil, autoStartedCandidate == nil {
+            if instantAutoStart {
+                autoStartedCandidate = candidate
+                autoStopTracker.reset(inputActive: true)
+                decisions.append(.autoStart(candidate))
+            } else {
+                bannerCandidate = candidate
+                decisions.append(.showBanner(candidate))
+            }
+        }
+        if emission.candidateCleared, bannerCandidate != nil {
+            bannerCandidate = nil
+            decisions.append(.dismissBanner)
+        }
+
+        if let active = autoStartedCandidate {
+            let stillActive = processes.contains { process in
+                guard process.isRunningInput else { return false }
+                if process.bundleID == active.bundleID { return true }
+                if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
+                if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
+                if active.platform == .slackHuddle, let name = process.name?.lowercased(), name.contains("slack") { return true }
+                if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
+                return false
+            }
+            if autoStopTracker.update(inputActive: stillActive, atMs: atMs) {
+                autoStartedCandidate = nil
+                decisions.append(.autoStop)
+            }
+        }
+        return decisions
+    }
+
+    public mutating func clearBanner() {
+        bannerCandidate = nil
+    }
+
+    /// Marks a recording started from the banner/auto-start (subject to 15 s auto-stop).
+    public mutating func markRecordingStarted(candidate: MeetingCandidate, autoDetected: Bool) {
+        bannerCandidate = nil
+        if autoDetected {
+            autoStartedCandidate = candidate
+            autoStopTracker.reset(inputActive: true)
+        } else {
+            autoStartedCandidate = nil
+        }
+    }
+
+    /// Manual recordings never auto-stop.
+    public mutating func markManualRecordingStarted() {
+        bannerCandidate = nil
+        autoStartedCandidate = nil
+    }
+
+    public mutating func markRecordingStopped() {
+        autoStartedCandidate = nil
+        autoStopTracker.reset(inputActive: false)
+    }
+}
+
+// MARK: - Live CoreAudio process scanner
+
+public enum CoreAudioProcessScanner {
+    /// Reads `kAudioHardwarePropertyProcessObjectList` and per-process pid/bundle/
+    /// `IsRunningInput`/`IsRunningOutput` flags.
+    public static func snapshot() -> [AudioProcessSnapshot] {
+        let systemObject = AudioObjectID(kAudioObjectSystemObject)
+        var listAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var dataSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(systemObject, &listAddress, 0, nil, &dataSize) == noErr,
+              dataSize > 0 else {
+            return []
+        }
+        let count = Int(dataSize) / MemoryLayout<AudioObjectID>.size
+        var objectIDs = [AudioObjectID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(systemObject, &listAddress, 0, nil, &dataSize, &objectIDs) == noErr else {
+            return []
+        }
+        var results: [AudioProcessSnapshot] = []
+        for objectID in objectIDs {
+            var pid: pid_t = 0
+            var pidAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyPID,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var pidSize = UInt32(MemoryLayout<pid_t>.size)
+            guard AudioObjectGetPropertyData(objectID, &pidAddress, 0, nil, &pidSize, &pid) == noErr else { continue }
+            let bundleID = readString(objectID, selector: kAudioProcessPropertyBundleID)
+            let runningInput = readUInt32(objectID, selector: kAudioProcessPropertyIsRunningInput) == 1
+            let runningOutput = readUInt32(objectID, selector: kAudioProcessPropertyIsRunningOutput) == 1
+            let name = NSRunningApplication(processIdentifier: pid)?.localizedName
+            results.append(AudioProcessSnapshot(
+                pid: pid,
+                audioObjectID: objectID,
+                bundleID: bundleID,
+                name: name,
+                isRunningInput: runningInput,
+                isRunningOutput: runningOutput,
+                parentPID: nil
+            ))
+        }
+        return results
+    }
+
+    public static func selfProcessObjectID() -> AudioObjectID? {
+        var pid = getpid()
+        var objectID = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyTranslatePIDToProcessObject,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            UInt32(MemoryLayout<pid_t>.size),
+            &pid,
+            &size,
+            &objectID
+        )
+        guard status == noErr, objectID != AudioObjectID(kAudioObjectUnknown) else { return nil }
+        return objectID
+    }
+
+    private static func readUInt32(_ objectID: AudioObjectID, selector: AudioObjectPropertySelector) -> UInt32 {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        _ = AudioObjectGetPropertyData(objectID, &address, 0, nil, &size, &value)
+        return value
+    }
+
+    private static func readString(_ objectID: AudioObjectID, selector: AudioObjectPropertySelector) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var value: CFString?
+        var size = UInt32(MemoryLayout<CFString?>.size)
+        let status = withUnsafeMutablePointer(to: &value) { pointer -> OSStatus in
+            AudioObjectGetPropertyData(objectID, &address, 0, nil, &size, pointer)
+        }
+        guard status == noErr, let value else { return nil }
+        return (value as String).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+// MARK: - Optional AppleScript browser tab check
+
+@MainActor
+public final class BrowserTabChecker {
+    public init() {}
+
+    public struct CheckedTab: Equatable, Sendable {
+        public let bundleID: String
+        public let url: String
+        public let title: String?
+    }
+
+    /// Runs the optional `NSAppleScript` check for browsers currently holding mic input.
+    /// Returns `.unavailable` when Automation permission is declined (graceful fallback).
+    public func check(browsers: [(bundleID: String, name: String)]) -> BrowserTabCheckResult {
+        guard !browsers.isEmpty else { return .nonMeeting(url: "", title: nil) }
+        var unavailable = false
+        var sawNonMeeting = false
+        for browser in browsers {
+            guard let script = Self.script(for: browser.bundleID, appName: browser.name) else {
+                unavailable = true
+                continue
+            }
+            guard let output = Self.run(script) else {
+                unavailable = true
+                continue
+            }
+            let lines = output.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let url = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let title = lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            if url.lowercased().contains("meet.google.com") {
+                return .meetURL(url: url, title: title)
+            }
+            sawNonMeeting = true
+        }
+        if sawNonMeeting { return .nonMeeting(url: "", title: nil) }
+        return unavailable ? .unavailable : .nonMeeting(url: "", title: nil)
+    }
+
+    static func script(for bundleID: String, appName: String) -> String? {
+        let escapedName = appName.replacingOccurrences(of: "\"", with: "\\\"")
+        switch bundleID {
+        case "com.apple.Safari":
+            return "tell application \"Safari\" to return (URL of current tab of front window) & linefeed & (name of current tab of front window)"
+        case "com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.dia":
+            return "tell application \"\(escapedName)\" to return (URL of active tab of front window) & linefeed & (title of active tab of front window)"
+        default:
+            return nil
+        }
+    }
+
+    private static func run(_ source: String) -> String? {
+        guard let script = NSAppleScript(source: source) else { return nil }
+        var errorInfo: NSDictionary?
+        let result = script.executeAndReturnError(&errorInfo)
+        if errorInfo != nil { return nil }
+        return result.stringValue
+    }
+}
+
+// MARK: - Optional Calendar current event
+
+public struct CalendarMeetingInfo: Equatable, Sendable {
+    public let title: String
+    public let eventID: String
+    public let attendees: [String]
+
+    public init(title: String, eventID: String, attendees: [String]) {
+        self.title = title
+        self.eventID = eventID
+        self.attendees = attendees
+    }
+}
+
+/// Reads the active Calendar event when Calendar access has been granted (never prompts).
+@MainActor
+public final class CalendarEventProvider {
+    public init() {}
+
+    public func currentEvent(at date: Date = Date()) -> CalendarMeetingInfo? {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        guard status == .fullAccess else { return nil }
+        let store = EKEventStore()
+        let windowStart = date.addingTimeInterval(-300)
+        let windowEnd = date.addingTimeInterval(300)
+        let predicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil)
+        let events = store.events(matching: predicate).filter { event in
+            guard !event.isAllDay else { return false }
+            guard event.startDate <= date, let end = event.endDate, end >= date else { return false }
+            guard event.availability != .free else { return false }
+            // Exclude events the current user declined.
+            if let attendees = event.attendees {
+                let declinedSelf = attendees.contains { participant in
+                    participant.isCurrentUser && participant.participantStatus == .declined
+                }
+                if declinedSelf { return false }
+            }
+            return true
+        }
+        guard let event = events.first else { return nil }
+        let attendees = (event.attendees ?? [])
+            .compactMap { $0.name }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return CalendarMeetingInfo(
+            title: event.title ?? "Meeting",
+            eventID: event.eventIdentifier ?? UUID().uuidString,
+            attendees: Array(Set(attendees)).sorted()
+        )
+    }
+}

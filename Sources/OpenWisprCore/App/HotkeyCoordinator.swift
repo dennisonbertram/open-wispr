@@ -15,6 +15,10 @@ public final class HotkeyCoordinator {
     /// Cold-start audio capture hooks wired to `DictationAudioCapture` in STEP-04.
     public var beginAudioCapture: @MainActor () -> Void = {}
     public var cancelAudioCapture: @MainActor () -> Void = {}
+    /// Mid-meeting private dictation hooks (STEP-05): return `true` when a meeting
+    /// is recording so the Flow Bar shows "Meeting mic paused" (D-06).
+    public var beginMeetingPrivateDictation: @MainActor () -> Bool = { false }
+    public var endMeetingPrivateDictation: @MainActor () -> Void = {}
     private var processingTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .hotkey)
 
@@ -77,10 +81,12 @@ public final class HotkeyCoordinator {
             processingTask?.cancel()
             logger.log(.hotkeyState, detail: "start \(trigger.rawValue)")
             // Capture begins immediately, before the ANE model wakes (REQ-004).
+            let privateDuringMeeting = beginMeetingPrivateDictation()
             beginAudioCapture()
-            model.flowBarState = .listening(levels: [])
+            model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening(levels: [])
 
         case let .stopDictation(heldMs):
+            endMeetingPrivateDictation()
             logger.log(.hotkeyState, detail: "stop heldMs=\(heldMs)")
             model.flowBarState = .processing
             processingTask?.cancel()
@@ -111,12 +117,15 @@ public final class HotkeyCoordinator {
             }
 
         case let .shortTapIgnored(heldMs):
+            endMeetingPrivateDictation()
+            cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
             model.flowBarState = .toast("Hold fn while speaking")
 
         case let .cancelDictation(reason):
             processingTask?.cancel()
             cancelAudioCapture()
+            endMeetingPrivateDictation()
             logger.log(.hotkeyState, detail: "cancel \(reason.rawValue)")
             model.flowBarState = .idle
 

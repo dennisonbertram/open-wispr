@@ -1,0 +1,582 @@
+import Foundation
+import os
+
+public enum MeetingCaptureStopReason: Equatable, Sendable {
+    case userStopped
+    case lowDisk(availableBytes: Int64)
+    case sleepInterrupted
+    case autoStopped
+}
+
+public enum MeetingCaptureState: Equatable, Sendable {
+    case idle
+    case recording(meetingID: String)
+    case stopped(meetingID: String, reason: MeetingCaptureStopReason)
+    case interrupted(meetingID: String)
+
+    public var activeMeetingID: String? {
+        switch self {
+        case .idle: return nil
+        case let .recording(id): return id
+        case let .stopped(id, _): return id
+        case let .interrupted(id): return id
+        }
+    }
+
+    public var isRecording: Bool {
+        if case .recording = self { return true }
+        return false
+    }
+}
+
+public enum MeetingCaptureEvent: Equatable, Sendable {
+    case started(meetingID: String)
+    case draftTurnsFlushed(count: Int, atMs: Int64)
+    case lowDiskWarning(availableBytes: Int64)
+    case stoppedLowDisk(availableBytes: Int64)
+    case silentZeroDetected
+    case silentZeroCleared
+    case privateDictationBegan(atMs: Int64)
+    case privateDictationEnded(pauseMs: Int64, markerInserted: Bool)
+    case interruptedForSleep
+}
+
+public enum MeetingCaptureError: Error, Equatable, LocalizedError, Sendable {
+    case alreadyRecording
+    case meetingNotFound(String)
+    case audioStoreFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .alreadyRecording: return "A meeting recording is already in progress."
+        case let .meetingNotFound(id): return "Meeting \(id) was not found in the local database."
+        case let .audioStoreFailed(reason): return "Could not open the meeting audio store: \(reason)"
+        }
+    }
+}
+
+/// Core meeting-capture coordinator (`REQ-008`–`REQ-010`):
+/// incremental 16 kHz CAF chunking, 5-second SQLite WAL draft-turn flushes,
+/// 30-second disk-space polling (`ENOSPC` protection), bit-exact silent-zero TCC
+/// detection, sleep/wake interruption, SIGKILL recovery, and mid-meeting private
+/// `fn` dictation that mutes the `You` channel and logs `[Dictation pause — Xs]`.
+public final class MeetingCaptureController: @unchecked Sendable {
+    public static let draftFlushIntervalMs: Int64 = 5000
+    public static let diskCheckIntervalMs: Int64 = 30_000
+    public static let lowDiskWarnBytes: Int64 = 300_000_000
+    public static let lowDiskStopBytes: Int64 = 100_000_000
+    public static let silentZeroThresholdMs: Int64 = 10_000
+    public static let privateMarkerThresholdMs: Int64 = 400
+    public static let cafChunkRotationMs: Int64 = 5000
+
+    private struct State: Sendable {
+        var state: MeetingCaptureState = .idle
+        var meeting: Meeting?
+        var store: AudioChunkStore?
+        var lastFlushAtMs: Int64 = 0
+        var lastDiskCheckAtMs: Int64 = 0
+        var lastDraftTurnAtMs: Int64 = 0
+        var youFramesSinceFlush: Int64 = 0
+        var remoteFramesSinceFlush: Int64 = 0
+        var micMuted = false
+        var privateDictationStartMs: Int64?
+        var silentZeroStartMs: Int64?
+        var silentZeroWarning = false
+        var targetRunningOutput = false
+        var diskWarning: String?
+        var eventHandler: (@Sendable (MeetingCaptureEvent) -> Void)?
+        var events: [MeetingCaptureEvent] = []
+    }
+
+    public let database: DatabaseManager
+    public let dataRoot: URL
+    public let audioRoot: URL
+    private let clock: @Sendable () -> Int64
+    private let diskProvider: any DiskSpaceProviding
+    private let stateLock = OSAllocatedUnfairLock(initialState: State())
+    private let logger = PrivacyLogger(category: .meeting)
+
+    public init(
+        database: DatabaseManager,
+        dataRoot: URL = DatabaseManager.defaultDataDirectory(),
+        clock: @escaping @Sendable () -> Int64 = { EpochClock.nowMs() },
+        diskProvider: any DiskSpaceProviding = SystemDiskSpaceProvider()
+    ) {
+        self.database = database
+        self.dataRoot = dataRoot
+        self.audioRoot = dataRoot.appendingPathComponent("audio", isDirectory: true)
+        self.clock = clock
+        self.diskProvider = diskProvider
+    }
+
+    public func setEventHandler(_ handler: (@Sendable (MeetingCaptureEvent) -> Void)?) {
+        stateLock.withLock { $0.eventHandler = handler }
+    }
+
+    /// Drains queued events and invokes the handler outside the lock.
+    private func flushEvents() {
+        let (events, handler) = stateLock.withLock { state -> ([MeetingCaptureEvent], (@Sendable (MeetingCaptureEvent) -> Void)?) in
+            let drained = state.events
+            state.events.removeAll()
+            return (drained, state.eventHandler)
+        }
+        if let handler {
+            for event in events {
+                handler(event)
+            }
+        }
+    }
+
+    // MARK: - Observable snapshot
+
+    public var state: MeetingCaptureState { stateLock.withLock { $0.state } }
+    public var isRecording: Bool { stateLock.withLock { $0.state.isRecording } }
+    public var activeMeetingID: String? { stateLock.withLock { $0.meeting?.id } }
+    public var isMicMutedForPrivateDictation: Bool { stateLock.withLock { $0.micMuted } }
+    public var silentZeroWarning: Bool { stateLock.withLock { $0.silentZeroWarning } }
+    public var diskWarning: String? { stateLock.withLock { $0.diskWarning } }
+    public var activeAudioDirectory: URL? {
+        stateLock.withLock { $0.meeting?.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) } }
+    }
+
+    public static func pauseMarkerText(seconds: Int) -> String {
+        "[Dictation pause — \(seconds)s]"
+    }
+
+    private static func megabytes(_ bytes: Int64) -> Int {
+        Int(bytes / 1_000_000)
+    }
+
+    // MARK: - Start / stop
+
+    @discardableResult
+    public func startMeeting(
+        platform: MeetingPlatform,
+        title: String,
+        calendarEventID: String? = nil,
+        attendeesJSON: String? = nil,
+        atMs: Int64? = nil
+    ) throws -> Meeting {
+        let now = atMs ?? clock()
+        let meeting: Meeting = try stateLock.withLock { state in
+            guard !state.state.isRecording else { throw MeetingCaptureError.alreadyRecording }
+            let id = UUID().uuidString
+            let directory = audioRoot.appendingPathComponent(id, isDirectory: true)
+            let store: AudioChunkStore
+            do {
+                store = try AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs)
+            } catch {
+                throw MeetingCaptureError.audioStoreFailed(String(describing: error))
+            }
+            var created = Meeting(
+                id: id,
+                title: title,
+                platform: platform,
+                calendarEventID: calendarEventID,
+                attendeesJSON: attendeesJSON,
+                startedAt: now,
+                endedAt: nil,
+                status: .recording,
+                audioDir: directory.path
+            )
+            created = try database.insertMeeting(created)
+            state.state = .recording(meetingID: id)
+            state.meeting = created
+            state.store = store
+            state.lastFlushAtMs = now
+            state.lastDiskCheckAtMs = now
+            state.lastDraftTurnAtMs = now
+            state.youFramesSinceFlush = 0
+            state.remoteFramesSinceFlush = 0
+            state.micMuted = false
+            state.privateDictationStartMs = nil
+            state.silentZeroStartMs = nil
+            state.silentZeroWarning = false
+            state.targetRunningOutput = false
+            state.diskWarning = nil
+            state.events.append(.started(meetingID: id))
+            return created
+        }
+        flushEvents()
+        // Immediate low-disk evaluation at start (< 100 MB stops gracefully before audio starts).
+        if checkDisk(atMs: now) {
+            return (try? database.meeting(id: meeting.id)) ?? meeting
+        }
+        return meeting
+    }
+
+    @discardableResult
+    public func stopMeeting(reason: MeetingCaptureStopReason = .userStopped, atMs: Int64? = nil) -> Meeting? {
+        let now = atMs ?? clock()
+        let updated: Meeting? = stateLock.withLock { state in
+            guard case .recording = state.state, let meeting = state.meeting else { return nil }
+            flushDraftTurnsLocked(state: &state, atMs: now, force: true)
+            try? state.store?.closeAll()
+            let isSleep = reason == .sleepInterrupted
+            let status: MeetingStatus = isSleep ? .interrupted : .completed
+            let endedAt: Int64? = isSleep ? nil : now
+            try? database.setMeetingStatus(id: meeting.id, status: status, endedAt: endedAt)
+            let result = (try? database.meeting(id: meeting.id)) ?? meeting
+            state.state = isSleep ? .interrupted(meetingID: meeting.id) : .stopped(meetingID: meeting.id, reason: reason)
+            state.meeting = result
+            state.store = nil
+            state.micMuted = false
+            state.privateDictationStartMs = nil
+            state.silentZeroStartMs = nil
+            state.silentZeroWarning = false
+            state.lastDraftTurnAtMs = now
+            state.youFramesSinceFlush = 0
+            state.remoteFramesSinceFlush = 0
+            return result
+        }
+        flushEvents()
+        return updated
+    }
+
+    /// Low-disk graceful stop: closes CAF chunks cleanly, keeps SQLite WAL transcript intact.
+    private func checkDisk(atMs now: Int64) -> Bool {
+        let stopped: Bool = stateLock.withLock { state in
+            guard case .recording = state.state else { return false }
+            let available = diskProvider.availableBytes(at: audioRoot)
+            state.lastDiskCheckAtMs = now
+            if available < Self.lowDiskStopBytes {
+                flushDraftTurnsLocked(state: &state, atMs: now, force: true)
+                try? state.store?.closeAll()
+                if let meeting = state.meeting {
+                    try? database.setMeetingStatus(id: meeting.id, status: .completed, endedAt: now)
+                    state.meeting = (try? database.meeting(id: meeting.id)) ?? meeting
+                }
+                let meetingID = state.meeting?.id ?? ""
+                state.state = .stopped(meetingID: meetingID, reason: .lowDisk(availableBytes: available))
+                state.store = nil
+                state.micMuted = false
+                state.privateDictationStartMs = nil
+                state.diskWarning = "Recording stopped: only \(Self.megabytes(available)) MB free. Your transcript is intact."
+                state.events.append(.stoppedLowDisk(availableBytes: available))
+                logger.log(.meeting, detail: "stopped low disk")
+                return true
+            }
+            if available < Self.lowDiskWarnBytes {
+                let message = "Low disk space: \(Self.megabytes(available)) MB free. Recording stops automatically below 100 MB."
+                if state.diskWarning != message {
+                    state.diskWarning = message
+                    state.events.append(.lowDiskWarning(availableBytes: available))
+                    logger.log(.meeting, detail: "low disk warning")
+                }
+            } else {
+                state.diskWarning = nil
+            }
+            return false
+        }
+        flushEvents()
+        return stopped
+    }
+
+    // MARK: - Audio ingestion
+
+    /// Appends `You` channel samples. While private dictation is active the meeting
+    /// `You` channel is muted and these frames are dropped (D-06).
+    public func appendYou(_ samples: [Float], atMs: Int64? = nil) {
+        guard !samples.isEmpty else { return }
+        let now = atMs ?? clock()
+        stateLock.withLock { state in
+            guard case .recording = state.state, let store = state.store else { return }
+            if !state.micMuted {
+                try? store.append(samples, channel: .you, atMs: now)
+                state.youFramesSinceFlush += Int64(samples.count)
+            }
+            tickLocked(state: &state, atMs: now)
+        }
+        flushEvents()
+    }
+
+    /// Appends `Remote` Process Tap samples and watches for bit-exact `0.0` buffers
+    /// while the target process is still playing output (silent TCC denial, REQ-008).
+    public func appendRemote(_ samples: [Float], atMs: Int64? = nil) {
+        guard !samples.isEmpty else { return }
+        let now = atMs ?? clock()
+        stateLock.withLock { state in
+            guard case .recording = state.state, let store = state.store else { return }
+            try? store.append(samples, channel: .remote, atMs: now)
+            state.remoteFramesSinceFlush += Int64(samples.count)
+
+            let bitExactZero = samples.allSatisfy { $0 == 0 }
+            if state.targetRunningOutput && bitExactZero {
+                if state.silentZeroStartMs == nil {
+                    state.silentZeroStartMs = now
+                }
+                if !state.silentZeroWarning,
+                   let start = state.silentZeroStartMs,
+                   now - start >= Self.silentZeroThresholdMs {
+                    state.silentZeroWarning = true
+                    state.events.append(.silentZeroDetected)
+                    logger.log(.meeting, detail: "silent zero detected")
+                }
+            } else if state.silentZeroWarning || state.silentZeroStartMs != nil {
+                let hadWarning = state.silentZeroWarning
+                state.silentZeroStartMs = nil
+                state.silentZeroWarning = false
+                if hadWarning {
+                    state.events.append(.silentZeroCleared)
+                }
+            }
+            tickLocked(state: &state, atMs: now)
+        }
+        flushEvents()
+    }
+
+    /// Reflects `kAudioProcessPropertyIsRunningOutput` for the detected call process.
+    public func setTargetProcessRunningOutput(_ running: Bool) {
+        stateLock.withLock { state in
+            state.targetRunningOutput = running
+            if !running {
+                state.silentZeroStartMs = nil
+                state.silentZeroWarning = false
+            }
+        }
+    }
+
+    private func tickLocked(state: inout State, atMs now: Int64) {
+        if now - state.lastFlushAtMs >= Self.draftFlushIntervalMs {
+            flushDraftTurnsLocked(state: &state, atMs: now, force: false)
+        }
+        if now - state.lastDiskCheckAtMs >= Self.diskCheckIntervalMs {
+            state.lastDiskCheckAtMs = now
+            let available = diskProvider.availableBytes(at: audioRoot)
+            if available < Self.lowDiskStopBytes {
+                flushDraftTurnsLocked(state: &state, atMs: now, force: true)
+                try? state.store?.closeAll()
+                if let meeting = state.meeting {
+                    try? database.setMeetingStatus(id: meeting.id, status: .completed, endedAt: now)
+                    state.meeting = (try? database.meeting(id: meeting.id)) ?? meeting
+                }
+                let meetingID = state.meeting?.id ?? ""
+                state.state = .stopped(meetingID: meetingID, reason: .lowDisk(availableBytes: available))
+                state.store = nil
+                state.micMuted = false
+                state.privateDictationStartMs = nil
+                state.diskWarning = "Recording stopped: only \(Self.megabytes(available)) MB free. Your transcript is intact."
+                state.events.append(.stoppedLowDisk(availableBytes: available))
+                logger.log(.meeting, detail: "stopped low disk")
+                return
+            } else if available < Self.lowDiskWarnBytes {
+                let message = "Low disk space: \(Self.megabytes(available)) MB free. Recording stops automatically below 100 MB."
+                if state.diskWarning != message {
+                    state.diskWarning = message
+                    state.events.append(.lowDiskWarning(availableBytes: available))
+                    logger.log(.meeting, detail: "low disk warning")
+                }
+            } else {
+                state.diskWarning = nil
+            }
+        }
+    }
+
+    /// Commits draft turns for elapsed 5-second windows into SQLite WAL + flushes CAF headers.
+    private func flushDraftTurnsLocked(state: inout State, atMs now: Int64, force: Bool) {
+        guard case .recording = state.state, let meeting = state.meeting, let store = state.store else { return }
+        let windowStart = state.lastDraftTurnAtMs
+        let elapsed = now - windowStart
+        guard elapsed > 0, (force || elapsed >= Self.draftFlushIntervalMs) else {
+            state.lastFlushAtMs = now
+            return
+        }
+        _ = try? store.rotateIfNeeded(channel: .you, atMs: now)
+        _ = try? store.rotateIfNeeded(channel: .remote, atMs: now)
+        try? store.flushOpenChunks()
+
+        var inserted = 0
+        let relativeStart = max(0, windowStart - meeting.startedAt)
+        let relativeEnd = max(relativeStart + 1, now - meeting.startedAt)
+        if state.youFramesSinceFlush > 0, !state.micMuted {
+            let turn = Turn(
+                meetingID: meeting.id,
+                channel: .you,
+                speakerName: "You",
+                startMs: relativeStart,
+                endMs: relativeEnd,
+                text: ""
+            )
+            if (try? database.insertTurn(turn)) != nil { inserted += 1 }
+        }
+        if state.remoteFramesSinceFlush > 0 {
+            let turn = Turn(
+                meetingID: meeting.id,
+                channel: .remote,
+                speakerName: "Remote",
+                startMs: relativeStart,
+                endMs: relativeEnd,
+                text: ""
+            )
+            if (try? database.insertTurn(turn)) != nil { inserted += 1 }
+        }
+        state.lastDraftTurnAtMs = now
+        state.lastFlushAtMs = now
+        state.youFramesSinceFlush = 0
+        state.remoteFramesSinceFlush = 0
+        if inserted > 0 {
+            state.events.append(.draftTurnsFlushed(count: inserted, atMs: now))
+        }
+    }
+
+    // MARK: - Mid-meeting private dictation (REQ-010 / D-06)
+
+    /// Mutes the meeting `You` channel while dictation audio routes to the private buffer.
+    public func beginPrivateDictation(atMs: Int64? = nil) {
+        let now = atMs ?? clock()
+        stateLock.withLock { state in
+            guard case .recording = state.state, !state.micMuted else { return }
+            flushDraftTurnsLocked(state: &state, atMs: now, force: true)
+            state.micMuted = true
+            state.privateDictationStartMs = now
+            state.events.append(.privateDictationBegan(atMs: now))
+            logger.log(.meeting, detail: "private dictation began")
+        }
+        flushEvents()
+    }
+
+    /// Resumes the meeting `You` channel and logs `[Dictation pause — Xs]` when the
+    /// private dictation lasted at least 400 ms (private words are never added).
+    public func endPrivateDictation(atMs: Int64? = nil) {
+        let now = atMs ?? clock()
+        stateLock.withLock { state in
+            guard case .recording = state.state, state.micMuted else { return }
+            let startedAt = state.privateDictationStartMs ?? now
+            let elapsed = max(0, now - startedAt)
+            state.micMuted = false
+            state.privateDictationStartMs = nil
+            var markerInserted = false
+            if elapsed >= Self.privateMarkerThresholdMs, let meeting = state.meeting {
+                let seconds = max(1, Int((Double(elapsed) / 1000.0).rounded()))
+                let turn = Turn(
+                    meetingID: meeting.id,
+                    channel: .pause,
+                    speakerName: "You",
+                    startMs: max(0, startedAt - meeting.startedAt),
+                    endMs: max(0, now - meeting.startedAt),
+                    text: Self.pauseMarkerText(seconds: seconds)
+                )
+                markerInserted = (try? database.insertTurn(turn)) != nil
+            }
+            state.lastDraftTurnAtMs = now
+            state.youFramesSinceFlush = 0
+            state.events.append(.privateDictationEnded(pauseMs: elapsed, markerInserted: markerInserted))
+            logger.log(.meeting, detail: "private dictation ended marker=\(markerInserted)")
+        }
+        flushEvents()
+    }
+
+    // MARK: - Sleep / wake (REQ-009)
+
+    /// Marks the meeting `interrupted`, flushes draft turns + fsyncs CAF chunks.
+    @discardableResult
+    public func handleWillSleep(atMs: Int64? = nil) -> Meeting? {
+        let now = atMs ?? clock()
+        let updated: Meeting? = stateLock.withLock { state in
+            guard case .recording = state.state, let meeting = state.meeting else { return nil }
+            flushDraftTurnsLocked(state: &state, atMs: now, force: true)
+            try? state.store?.flushOpenChunks()
+            try? state.store?.closeAll()
+            try? database.setMeetingStatus(id: meeting.id, status: .interrupted, endedAt: nil)
+            let result = (try? database.meeting(id: meeting.id)) ?? meeting
+            state.meeting = result
+            state.store = nil
+            state.state = .interrupted(meetingID: meeting.id)
+            state.micMuted = false
+            state.privateDictationStartMs = nil
+            state.events.append(.interruptedForSleep)
+            logger.log(.meeting, detail: "interrupted for sleep")
+            return result
+        }
+        flushEvents()
+        return updated
+    }
+
+    /// Resumes an interrupted recording after wake into the same audio directory.
+    @discardableResult
+    public func resumeInterruptedMeeting(meetingID: String, atMs: Int64? = nil) throws -> Meeting {
+        let now = atMs ?? clock()
+        let updated: Meeting = try stateLock.withLock { state in
+            guard !state.state.isRecording else { throw MeetingCaptureError.alreadyRecording }
+            guard let meeting = try database.meeting(id: meetingID) else {
+                throw MeetingCaptureError.meetingNotFound(meetingID)
+            }
+            let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
+            let store: AudioChunkStore
+            do {
+                store = try AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs)
+            } catch {
+                throw MeetingCaptureError.audioStoreFailed(String(describing: error))
+            }
+            try database.setMeetingStatus(id: meetingID, status: .recording, endedAt: nil)
+            let result = (try? database.meeting(id: meetingID)) ?? meeting
+            state.state = .recording(meetingID: meetingID)
+            state.meeting = result
+            state.store = store
+            state.lastFlushAtMs = now
+            state.lastDiskCheckAtMs = now
+            state.lastDraftTurnAtMs = now
+            state.youFramesSinceFlush = 0
+            state.remoteFramesSinceFlush = 0
+            state.micMuted = false
+            state.privateDictationStartMs = nil
+            state.silentZeroStartMs = nil
+            state.silentZeroWarning = false
+            state.events.append(.started(meetingID: meetingID))
+            logger.log(.meeting, detail: "resumed interrupted meeting")
+            return result
+        }
+        flushEvents()
+        return updated
+    }
+
+    // MARK: - Crash / SIGKILL recovery (REQ-018 / TEST-014)
+
+    /// Finalizes an orphaned `recording`/`interrupted` meeting from its chunked CAF
+    /// files + SQLite WAL rows without losing any captured audio or draft turns.
+    @discardableResult
+    public func recoverOrphanedMeeting(meetingID: String) throws -> Meeting {
+        try stateLock.withLock { state in
+            guard let meeting = try database.meeting(id: meetingID) else {
+                throw MeetingCaptureError.meetingNotFound(meetingID)
+            }
+            let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
+            var longestMs: Int64 = 0
+            if let store = try? AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs) {
+                longestMs = max(longestMs, store.durationMs(for: .you))
+                longestMs = max(longestMs, store.durationMs(for: .remote))
+            }
+            let turns = (try? database.turns(meetingID: meetingID)) ?? []
+            longestMs = max(longestMs, turns.map(\.endMs).max() ?? 0)
+            if let existingEnd = meeting.endedAt {
+                longestMs = max(longestMs, existingEnd - meeting.startedAt)
+            }
+            let endedAt = max(meeting.startedAt + longestMs, meeting.startedAt)
+            try database.setMeetingStatus(id: meetingID, status: .completed, endedAt: endedAt)
+            let result = (try? database.meeting(id: meetingID)) ?? meeting
+            if case let .interrupted(currentID) = state.state, currentID == meetingID {
+                state.state = .stopped(meetingID: meetingID, reason: .sleepInterrupted)
+            }
+            logger.log(.meeting, detail: "recovered orphaned meeting")
+            return result
+        }
+    }
+
+    /// Concatenates all chunked CAF audio for a channel (used by finalize + transcription).
+    public func readAudio(meetingID: String, channel: TurnChannel) throws -> [Float] {
+        let meeting = stateLock.withLock { state -> Meeting? in
+            if let active = state.meeting, active.id == meetingID { return active }
+            return try? database.meeting(id: meetingID)
+        }
+        guard let meeting else { throw MeetingCaptureError.meetingNotFound(meetingID) }
+        let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
+        var samples: [Float] = []
+        for file in AudioChunkStore.chunkFiles(in: directory, channel: channel) {
+            samples.append(contentsOf: try CAFWriter.readSamples(from: file))
+        }
+        return samples
+    }
+}

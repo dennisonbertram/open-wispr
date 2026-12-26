@@ -1,0 +1,617 @@
+import AVFoundation
+import XCTest
+import os
+@testable import OpenWisprCore
+
+// MARK: - Helpers
+
+final class MutableDiskSpace: DiskSpaceProviding, @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock<Int64>(initialState: 0)
+    var bytes: Int64 {
+        get { lock.withLock { $0 } }
+        set { lock.withLock { $0 = newValue } }
+    }
+
+    init(bytes: Int64) {
+        lock.withLock { $0 = bytes }
+    }
+
+    func availableBytes(at url: URL) -> Int64 { bytes }
+}
+
+final class ClockBox: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock<Int64>(initialState: 0)
+    var now: Int64 {
+        get { lock.withLock { $0 } }
+        set { lock.withLock { $0 = newValue } }
+    }
+
+    init(now: Int64 = 0) {
+        lock.withLock { $0 = now }
+    }
+}
+
+final class EventRecorder: @unchecked Sendable {
+    private let storage = OSAllocatedUnfairLock<[MeetingCaptureEvent]>(initialState: [])
+
+    var events: [MeetingCaptureEvent] { storage.withLock { $0 } }
+    var handler: @Sendable (MeetingCaptureEvent) -> Void {
+        { [storage] event in storage.withLock { $0.append(event) } }
+    }
+
+    func contains(_ event: MeetingCaptureEvent) -> Bool {
+        events.contains(event)
+    }
+}
+
+final class MeetingCaptureTests: XCTestCase {
+    private var tempDirectories: [URL] = []
+
+    override func tearDown() {
+        super.tearDown()
+        for url in tempDirectories {
+            try? FileManager.default.removeItem(at: url)
+        }
+        tempDirectories.removeAll()
+    }
+
+    private func makeTempDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("openwispr-meeting-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        tempDirectories.append(url)
+        return url
+    }
+
+    private func makeDatabase(in root: URL) throws -> DatabaseManager {
+        try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
+    }
+
+    private func makeController(
+        database: DatabaseManager,
+        root: URL,
+        clock: ClockBox,
+        disk: MutableDiskSpace
+    ) -> MeetingCaptureController {
+        MeetingCaptureController(
+            database: database,
+            dataRoot: root,
+            clock: { clock.now },
+            diskProvider: disk
+        )
+    }
+
+    /// Deterministic non-silent test samples.
+    private func tone(_ count: Int, amplitude: Float = 0.25) -> [Float] {
+        (0..<count).map { index in
+            amplitude * Float(sin(2.0 * Double.pi * 440.0 * Double(index) / 16_000.0))
+        }
+    }
+
+    // MARK: - CAF writer / chunk store
+
+    func testCAFWriterProducesReadable16kMonoCAFAndChunksRotate() throws {
+        let root = try makeTempDirectory()
+        let fileURL = root.appendingPathComponent("sample.caf")
+        let writer = try CAFWriter(url: fileURL)
+        let samples = tone(1600)
+        try writer.append(samples)
+        XCTAssertEqual(writer.framesWritten, 1600)
+        XCTAssertEqual(writer.bytesWritten, 3200)
+        XCTAssertEqual(writer.durationMs, 100)
+        try writer.close()
+
+        // Header sanity + AVAudioFile can open the CAF container.
+        let data = try Data(contentsOf: fileURL)
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "caff")
+        let audioFile = try AVAudioFile(forReading: fileURL)
+        XCTAssertEqual(audioFile.fileFormat.sampleRate, 16_000, accuracy: 0.1)
+        XCTAssertEqual(audioFile.fileFormat.channelCount, 1)
+        XCTAssertEqual(audioFile.length, 1600)
+
+        let decoded = try CAFWriter.readSamples(from: fileURL)
+        XCTAssertEqual(decoded.count, 1600)
+        for index in stride(from: 0, to: 1600, by: 97) {
+            XCTAssertEqual(decoded[index], samples[index], accuracy: 0.001)
+        }
+
+        // Chunk rotation + resume numbering.
+        let chunkDir = root.appendingPathComponent("chunks", isDirectory: true)
+        let store = try AudioChunkStore(directory: chunkDir, rotationMs: 100)
+        try store.append([0.1, 0.2], channel: .you, atMs: 0)
+        try store.append([0.3, 0.4], channel: .you, atMs: 50)
+        XCTAssertEqual(store.chunkFiles(for: .you).count, 1)
+        try store.append([0.5, 0.6], channel: .you, atMs: 120)
+        XCTAssertEqual(store.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf"])
+        try store.append([0.7], channel: .remote, atMs: 120)
+        XCTAssertEqual(store.chunkFiles(for: .remote).map(\.lastPathComponent), ["remote-00001.caf"])
+        XCTAssertEqual(try store.readSamples(channel: .you).count, 6)
+        XCTAssertEqual(try store.totalFrames(for: .you), 6)
+        try store.closeAll()
+
+        let resumed = try AudioChunkStore(directory: chunkDir, rotationMs: 100)
+        try resumed.append([0.9], channel: .you, atMs: 200)
+        XCTAssertEqual(resumed.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf", "you-00003.caf"])
+        XCTAssertEqual(try resumed.readSamples(channel: .you).count, 7)
+        try resumed.closeAll()
+    }
+
+    // MARK: - 5 s WAL draft-turn flush (REQ-009)
+
+    func testDraftTurnsFlushToSQLiteEveryFiveSecondsWithAudioChunks() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let clock = ClockBox(now: 1000)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let controller = makeController(database: db, root: root, clock: clock, disk: disk)
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Sprint planning")
+        XCTAssertTrue(controller.isRecording)
+        XCTAssertEqual(controller.state, .recording(meetingID: meeting.id))
+        XCTAssertEqual(try db.meeting(id: meeting.id)?.statusValue, .recording)
+        XCTAssertTrue(recorder.contains(.started(meetingID: meeting.id)))
+
+        // Before 5 s nothing is committed as a draft turn.
+        controller.appendYou([0.5, 0.4], atMs: 1500)
+        controller.appendRemote([0.2, 0.2], atMs: 1500)
+        XCTAssertTrue(try db.turns(meetingID: meeting.id).isEmpty)
+
+        // At 6.5 s (5.5 s elapsed) the window flushes both channels to SQLite WAL.
+        controller.appendRemote([0.1], atMs: 6500)
+        let flushed = try db.turns(meetingID: meeting.id)
+        XCTAssertEqual(flushed.count, 2)
+        XCTAssertEqual(Set(flushed.map(\.channelValue)), [.you, .remote])
+        XCTAssertEqual(flushed.first?.startMs, 0)
+        XCTAssertEqual(flushed.first?.endMs, 5500)
+        XCTAssertEqual(flushed.first(where: { $0.channelValue == .you })?.speakerName, "You")
+        XCTAssertEqual(flushed.first(where: { $0.channelValue == .remote })?.speakerName, "Remote")
+        XCTAssertTrue(recorder.events.contains { if case .draftTurnsFlushed(2, 6500) = $0 { return true }; return false })
+
+        // Audio chunks exist on disk incrementally.
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 3)
+
+        // Stopping finalizes the meeting and closes CAF files cleanly.
+        let stopped = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 8000))
+        XCTAssertEqual(stopped.statusValue, .completed)
+        XCTAssertEqual(stopped.endedAt, 8000)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 3)
+    }
+
+    // MARK: - SIGKILL WAL + CAF recovery (TEST-014)
+
+    func testSIGKILLRecoveryRestores42MinuteMeetingFromChunkedCAFAndWAL() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let clock = ClockBox(now: 0)
+        let disk = MutableDiskSpace(bytes: 50_000_000_000)
+        let durationMs: Int64 = 42 * 60 * 1000 // 2,520,000 ms
+
+        let meetingID: String
+        do {
+            let controller = makeController(database: db, root: root, clock: clock, disk: disk)
+            let meeting = try controller.startMeeting(platform: .zoom, title: "Design review", atMs: 0)
+            meetingID = meeting.id
+            // Simulate a 42-minute call in 30-second steps: audio chunks + 5 s WAL flushes.
+            var timestamp: Int64 = 30_000
+            while timestamp <= durationMs {
+                let chunk = tone(1600, amplitude: 0.2)
+                controller.appendYou(chunk, atMs: timestamp)
+                controller.appendRemote(chunk, atMs: timestamp)
+                timestamp += 30_000
+            }
+            // SIGKILL: no stopMeeting(), no closeAll(), no handleWillSleep().
+        }
+
+        // Relaunch: orphaned session is still `recording` with WAL rows and audio intact.
+        let orphaned = try db.orphanedMeetings()
+        XCTAssertEqual(orphaned.map(\.id), [meetingID])
+        let walTurns = try db.turns(meetingID: meetingID)
+        XCTAssertFalse(walTurns.isEmpty, "Draft turns must already be committed to SQLite WAL")
+        XCTAssertEqual(walTurns.map(\.endMs).max(), durationMs)
+
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: durationMs + 60_000), disk: disk)
+        let audioBeforeRecovery = try relaunched.readAudio(meetingID: meetingID, channel: .remote)
+        XCTAssertEqual(audioBeforeRecovery.count, 84 * 1600, "84 chunks × 1600 frames must survive SIGKILL")
+        let youAudio = try relaunched.readAudio(meetingID: meetingID, channel: .you)
+        XCTAssertEqual(youAudio.count, 84 * 1600)
+
+        let recovered = try relaunched.recoverOrphanedMeeting(meetingID: meetingID)
+        XCTAssertEqual(recovered.statusValue, .completed)
+        XCTAssertEqual(recovered.endedAt, durationMs)
+        XCTAssertEqual(recovered.durationMs, durationMs)
+        XCTAssertTrue(try db.orphanedMeetings().isEmpty)
+        XCTAssertEqual(try db.turns(meetingID: meetingID).count, walTurns.count, "Recovery must not lose draft turns")
+        // Audio chunks are still readable for final transcription after recovery.
+        XCTAssertEqual(try relaunched.readAudio(meetingID: meetingID, channel: .remote).count, 84 * 1600)
+        XCTAssertEqual(DurationFormatter.shortDuration(recovered.durationMs ?? 0), "42m")
+    }
+
+    // MARK: - ENOSPC graceful stop (REQ-009)
+
+    func testENOSPCWarnsAt300MBAndStopsGracefullyAt100MBKeepingTranscript() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let clock = ClockBox(now: 0)
+        let disk = MutableDiskSpace(bytes: 500_000_000)
+        let controller = makeController(database: db, root: root, clock: clock, disk: disk)
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+
+        let meeting = try controller.startMeeting(platform: .googleMeet, title: "Weekly sync", atMs: 0)
+        XCTAssertTrue(controller.isRecording)
+
+        // 30 s poll: 250 MB free -> warn at < 300 MB but keep recording.
+        disk.bytes = 250_000_000
+        controller.appendYou([0.5], atMs: 30_000)
+        XCTAssertTrue(controller.isRecording)
+        XCTAssertEqual(controller.diskWarning, "Low disk space: 250 MB free. Recording stops automatically below 100 MB.")
+        XCTAssertTrue(recorder.events.contains { if case .lowDiskWarning(250_000_000) = $0 { return true }; return false })
+        XCTAssertEqual(controller.state, .recording(meetingID: meeting.id))
+
+        // 60 s poll: 50 MB free -> graceful stop, CAF closed, transcript intact.
+        disk.bytes = 50_000_000
+        controller.appendRemote([0.2], atMs: 60_000)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(controller.state, .stopped(meetingID: meeting.id, reason: .lowDisk(availableBytes: 50_000_000)))
+        XCTAssertTrue(recorder.events.contains { if case .stoppedLowDisk(50_000_000) = $0 { return true }; return false })
+        XCTAssertEqual(controller.diskWarning, "Recording stopped: only 50 MB free. Your transcript is intact.")
+
+        let stored = try XCTUnwrap(try db.meeting(id: meeting.id))
+        XCTAssertEqual(stored.statusValue, .completed)
+        XCTAssertEqual(stored.endedAt, 60_000)
+        let turns = try db.turns(meetingID: meeting.id)
+        XCTAssertFalse(turns.isEmpty, "SQLite WAL transcript text must remain intact after ENOSPC stop")
+        XCTAssertFalse(recorder.events.contains(.stoppedLowDisk(availableBytes: 100_000_000)))
+
+        // Closed CAF files stay cleanly readable, and further audio appends are ignored without crashing.
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 1)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 1)
+        controller.appendYou([0.4], atMs: 70_000)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 1)
+
+        // Starting with < 100 MB free stops gracefully before any audio is written.
+        let lowRoot = try makeTempDirectory()
+        let lowDB = try makeDatabase(in: lowRoot)
+        let lowController = makeController(database: lowDB, root: lowRoot, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 40_000_000))
+        let lowMeeting = try lowController.startMeeting(platform: .manual, title: "Low disk call", atMs: 0)
+        XCTAssertFalse(lowController.isRecording)
+        XCTAssertEqual(lowMeeting.statusValue, .completed)
+        XCTAssertTrue(lowController.diskWarning?.contains("transcript is intact") == true)
+    }
+
+    // MARK: - Silent-zero TCC detection (REQ-008)
+
+    func testSilentZeroTCCDetectionPreservesYouChannelAndClearsOnAudio() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0)
+        controller.setTargetProcessRunningOutput(true)
+
+        controller.appendRemote([0, 0, 0], atMs: 0)
+        XCTAssertFalse(controller.silentZeroWarning)
+        controller.appendRemote([0, 0], atMs: 9000)
+        XCTAssertFalse(controller.silentZeroWarning, "Under 10 s of bit-exact zeros must not raise the warning")
+        controller.appendYou([0.5], atMs: 9500)
+        controller.appendRemote([0, 0], atMs: 10_000)
+        XCTAssertTrue(controller.silentZeroWarning)
+        XCTAssertTrue(recorder.contains(.silentZeroDetected))
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 1, "You capture must be preserved")
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 7)
+
+        // Non-zero remote audio clears the warning and resets the timer.
+        controller.appendRemote([0.1], atMs: 11_000)
+        XCTAssertFalse(controller.silentZeroWarning)
+        XCTAssertTrue(recorder.contains(.silentZeroCleared))
+        controller.appendRemote([0], atMs: 12_000)
+        controller.appendRemote([0], atMs: 21_999)
+        XCTAssertFalse(controller.silentZeroWarning)
+        controller.appendRemote([0], atMs: 22_000)
+        XCTAssertTrue(controller.silentZeroWarning)
+
+        // Without RunningOutput == 1, zeros never trigger the silent-zero warning.
+        let root2 = try makeTempDirectory()
+        let db2 = try makeDatabase(in: root2)
+        let controller2 = makeController(database: db2, root: root2, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        _ = try controller2.startMeeting(platform: .zoom, title: "Output off", atMs: 0)
+        controller2.appendRemote([0], atMs: 0)
+        controller2.appendRemote([0], atMs: 20_000)
+        XCTAssertFalse(controller2.silentZeroWarning)
+    }
+
+    // MARK: - Mid-meeting private fn dictation (REQ-010 / D-06)
+
+    func testMidMeetingPrivateDictationMutesYouAndLogsPauseMarkerWithoutPrivateWords() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+
+        let meeting = try controller.startMeeting(platform: .googleMeet, title: "Standup", atMs: 0)
+        controller.appendYou([0.5, 0.5], atMs: 1000)
+        controller.appendRemote([0.2], atMs: 1000)
+
+        // User holds fn for 4 seconds: meeting You channel is muted, Remote continues.
+        controller.beginPrivateDictation(atMs: 5000)
+        XCTAssertTrue(controller.isMicMutedForPrivateDictation)
+        XCTAssertTrue(recorder.contains(.privateDictationBegan(atMs: 5000)))
+        controller.appendYou([0.9, 0.9, 0.9], atMs: 6000) // private words -> must be dropped
+        controller.appendRemote([0.3], atMs: 7000) // remote keeps recording
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2, "Private audio must not enter the meeting You channel")
+        controller.endPrivateDictation(atMs: 9000)
+        XCTAssertFalse(controller.isMicMutedForPrivateDictation)
+        XCTAssertTrue(recorder.events.contains { if case .privateDictationEnded(4000, true) = $0 { return true }; return false })
+
+        let turns = try db.turns(meetingID: meeting.id)
+        let pauseTurns = turns.filter { $0.channelValue == .pause }
+        XCTAssertEqual(pauseTurns.count, 1)
+        XCTAssertEqual(pauseTurns.first?.text, "[Dictation pause — 4s]")
+        XCTAssertEqual(pauseTurns.first?.speakerName, "You")
+        XCTAssertEqual(pauseTurns.first?.startMs, 5000)
+        XCTAssertEqual(pauseTurns.first?.endMs, 9000)
+        XCTAssertFalse(turns.contains { $0.text.contains("private") || $0.text.contains("pings") }, "Private words never reach the transcript")
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 2, "Remote capture continues uninterrupted")
+
+        // Accidental < 400 ms tap resumes immediately without a pause marker.
+        controller.beginPrivateDictation(atMs: 10_000)
+        controller.appendYou([0.8], atMs: 10_200)
+        controller.endPrivateDictation(atMs: 10_300)
+        XCTAssertFalse(controller.isMicMutedForPrivateDictation)
+        XCTAssertEqual(try db.turns(meetingID: meeting.id).filter { $0.channelValue == .pause }.count, 1)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 2)
+        XCTAssertTrue(recorder.events.contains { if case .privateDictationEnded(300, false) = $0 { return true }; return false })
+
+        // Mic resumes feeding the You channel afterwards.
+        controller.appendYou([0.6], atMs: 11_000)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 3)
+
+        // 2.4 s pause rounds to 2 s in the marker text.
+        controller.beginPrivateDictation(atMs: 12_000)
+        controller.endPrivateDictation(atMs: 14_400)
+        let pauseTexts = try db.turns(meetingID: meeting.id).filter { $0.channelValue == .pause }.compactMap(\.text)
+        XCTAssertEqual(pauseTexts.last, "[Dictation pause — 2s]")
+        XCTAssertEqual(MeetingCaptureController.pauseMarkerText(seconds: 4), "[Dictation pause — 4s]")
+    }
+
+    // MARK: - Sleep / wake (REQ-009)
+
+    func testSleepMarksInterruptedAndResumeContinuesSameChunks() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let recorder = EventRecorder()
+        controller.setEventHandler(recorder.handler)
+
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Night call", atMs: 0)
+        controller.appendYou([0.1, 0.2], atMs: 1000)
+        controller.appendRemote([0.3], atMs: 1000)
+
+        let interrupted = try XCTUnwrap(controller.handleWillSleep(atMs: 6000))
+        XCTAssertEqual(interrupted.statusValue, .interrupted)
+        XCTAssertNil(interrupted.endedAt)
+        XCTAssertEqual(controller.state, .interrupted(meetingID: meeting.id))
+        XCTAssertTrue(recorder.contains(.interruptedForSleep))
+        XCTAssertEqual(try db.orphanedMeetings().map(\.id), [meeting.id])
+
+        let resumed = try controller.resumeInterruptedMeeting(meetingID: meeting.id, atMs: 20_000)
+        XCTAssertEqual(resumed.statusValue, .recording)
+        XCTAssertTrue(controller.isRecording)
+        controller.appendYou([0.4, 0.5], atMs: 21_000)
+        controller.appendRemote([0.6], atMs: 21_000)
+        let finished = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 26_000))
+        XCTAssertEqual(finished.statusValue, .completed)
+        XCTAssertEqual(finished.endedAt, 26_000)
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 4, "Both pre-sleep and post-wake audio are kept")
+        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 2)
+        let youFiles = AudioChunkStore.chunkFiles(in: root.appendingPathComponent("audio/\(meeting.id)"), channel: .you)
+        XCTAssertGreaterThanOrEqual(youFiles.count, 2, "Resume must continue chunk numbering without overwriting")
+        let uniqueNames = Set(youFiles.map(\.lastPathComponent))
+        XCTAssertEqual(uniqueNames.count, youFiles.count)
+    }
+
+    // MARK: - Meeting auto-detection (REQ-007 / TEST-006)
+
+    func testResolverZeroFalsePositivesOnOutputOnlyMediaAndSelfIgnored() {
+        // YouTube in Chrome + Spotify: output only, never running input.
+        let youtubeAndSpotify = [
+            AudioProcessSnapshot(pid: 100, audioObjectID: 1, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 200, audioObjectID: 2, bundleID: "com.spotify.client", name: "Spotify", isRunningInput: false, isRunningOutput: true)
+        ]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: youtubeAndSpotify, browserTab: .nonMeeting(url: "https://youtube.com/watch?v=1", title: "YouTube")))
+
+        // Even if Spotify somehow holds input, the media deny list excludes it.
+        let spotifyInput = [AudioProcessSnapshot(pid: 200, audioObjectID: 2, bundleID: "com.spotify.client", name: "Spotify", isRunningInput: true, isRunningOutput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: spotifyInput))
+
+        // Open Wispr's own PID is always excluded.
+        let selfProcess = [AudioProcessSnapshot(pid: 999, audioObjectID: 3, bundleID: "com.openwispr.app", name: "OpenWispr", isRunningInput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: selfProcess, selfPID: 999))
+
+        // Ignored apps never trigger.
+        let zoom = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: zoom, ignoredBundleIDs: ["us.zoom.xos"]))
+    }
+
+    func testResolverDetectsZoomCptHostSlackHelperAndBrowserMeet() {
+        // Zoom helper CptHost resolves to the Zoom root bundle ID.
+        let zoomProcesses = [
+            AudioProcessSnapshot(pid: 100, audioObjectID: 1, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 200, audioObjectID: 2, bundleID: "us.zoom.xos.Helper", name: "CptHost", isRunningInput: true, isRunningOutput: false, parentPID: 100)
+        ]
+        let zoomCandidate = MeetingCandidateResolver.resolve(processes: zoomProcesses, calendarTitle: "Design review")
+        XCTAssertEqual(zoomCandidate?.platform, .zoom)
+        XCTAssertEqual(zoomCandidate?.bundleID, "us.zoom.xos")
+        XCTAssertEqual(zoomCandidate?.title, "Design review")
+        XCTAssertEqual(zoomCandidate?.processIDs, [200])
+        XCTAssertEqual(zoomCandidate?.processObjectIDs, [2])
+
+        // Zoom helper by process name alone (no matching bundle ID).
+        let namedHelper = [AudioProcessSnapshot(pid: 201, audioObjectID: 3, bundleID: nil, name: "CptHost", isRunningInput: true)]
+        XCTAssertEqual(MeetingCandidateResolver.resolve(processes: namedHelper)?.platform, .zoom)
+
+        // Slack Huddle helper.
+        let slackProcesses = [
+            AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "com.tinyspeck.slackmacgap", name: "Slack", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap.helper", name: "Slack Helper", isRunningInput: true, parentPID: 300)
+        ]
+        let slackCandidate = MeetingCandidateResolver.resolve(processes: slackProcesses)
+        XCTAssertEqual(slackCandidate?.platform, .slackHuddle)
+        XCTAssertEqual(slackCandidate?.bundleID, "com.tinyspeck.slackmacgap")
+        XCTAssertEqual(slackCandidate?.processIDs, [301])
+
+        // Browser helper with Google Meet tab verified by AppleScript.
+        let chromeProcesses = [
+            AudioProcessSnapshot(pid: 400, audioObjectID: 6, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningInput: false, isRunningOutput: true),
+            AudioProcessSnapshot(pid: 401, audioObjectID: 7, bundleID: "com.google.Chrome.helper", name: "Google Chrome Helper", isRunningInput: true, parentPID: 400)
+        ]
+        let meetCandidate = MeetingCandidateResolver.resolve(
+            processes: chromeProcesses,
+            browserTab: .meetURL(url: "https://meet.google.com/abc-defg-hij", title: "Weekly sync")
+        )
+        XCTAssertEqual(meetCandidate?.platform, .googleMeet)
+        XCTAssertEqual(meetCandidate?.bundleID, "com.google.Chrome")
+        XCTAssertEqual(meetCandidate?.title, "Weekly sync")
+
+        // Chrome on YouTube (non-meeting URL) = zero candidates.
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: chromeProcesses, browserTab: .nonMeeting(url: "https://youtube.com", title: "YouTube")))
+
+        // Automation permission declined -> graceful browser fallback candidate.
+        let fallback = MeetingCandidateResolver.resolve(processes: chromeProcesses, browserTab: .unavailable)
+        XCTAssertEqual(fallback?.platform, .googleMeet)
+        XCTAssertEqual(fallback?.title, "Browser meeting")
+
+        // Safari Meet detection works too.
+        let safari = [AudioProcessSnapshot(pid: 500, audioObjectID: 8, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: true)]
+        XCTAssertEqual(MeetingCandidateResolver.resolve(processes: safari, browserTab: .meetURL(url: "https://meet.google.com/xyz", title: "Safari Meet"))?.platform, .googleMeet)
+
+        // Unrelated app with mic input (e.g. Voice Memos) is not a meeting.
+        let voiceMemos = [AudioProcessSnapshot(pid: 600, audioObjectID: 9, bundleID: "com.apple.VoiceMemos", name: "Voice Memos", isRunningInput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: voiceMemos))
+    }
+
+    func testSlackDebounce2SecondsBannerLifecycleAndInstantAutoStartAutoStop() {
+        let slackInput = [AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap.helper", name: "Slack Helper", isRunningInput: true)]
+        var engine = MeetingDetectionEngine(debounceMs: 2000, autoStopDelayMs: 15_000)
+
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 0).isEmpty)
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 1000).isEmpty)
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 1999).isEmpty)
+        let bannerDecisions = engine.ingest(processes: slackInput, atMs: 2000)
+        XCTAssertEqual(bannerDecisions.count, 1)
+        guard case let .showBanner(candidate) = bannerDecisions[0] else {
+            return XCTFail("Expected showBanner, got \(bannerDecisions)")
+        }
+        XCTAssertEqual(candidate.platform, .slackHuddle)
+        XCTAssertEqual(engine.bannerCandidate, candidate)
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 2600).isEmpty, "Banner must not re-emit while already shown")
+
+        // Input stops -> banner dismisses and debounce resets.
+        XCTAssertEqual(engine.ingest(processes: [], atMs: 3000), [.dismissBanner])
+        XCTAssertNil(engine.bannerCandidate)
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 4000).isEmpty)
+        XCTAssertTrue(engine.ingest(processes: slackInput, atMs: 5999).isEmpty)
+        XCTAssertEqual(engine.ingest(processes: slackInput, atMs: 6000).count, 1)
+
+        // Recording-active suppresses new banners.
+        var busyEngine = MeetingDetectionEngine(debounceMs: 2000, autoStopDelayMs: 15_000)
+        XCTAssertTrue(busyEngine.ingest(processes: slackInput, atMs: 0, recordingActive: true).isEmpty)
+        XCTAssertTrue(busyEngine.ingest(processes: slackInput, atMs: 2000, recordingActive: true).isEmpty)
+        XCTAssertNil(busyEngine.bannerCandidate)
+
+        // Ignored app never triggers.
+        var ignoredEngine = MeetingDetectionEngine(debounceMs: 2000, autoStopDelayMs: 15_000)
+        XCTAssertTrue(ignoredEngine.ingest(processes: slackInput, ignoredBundleIDs: ["com.tinyspeck.slackmacgap"], atMs: 0).isEmpty)
+        XCTAssertTrue(ignoredEngine.ingest(processes: slackInput, ignoredBundleIDs: ["com.tinyspeck.slackmacgap"], atMs: 3000).isEmpty)
+        XCTAssertNil(ignoredEngine.bannerCandidate)
+
+        // Instant zero-click auto-start (D-05) + 15 s auto-stop after input released.
+        let zoomInput = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)]
+        var autoEngine = MeetingDetectionEngine(debounceMs: 2000, autoStopDelayMs: 15_000)
+        XCTAssertTrue(autoEngine.ingest(processes: zoomInput, atMs: 0, instantAutoStart: true).isEmpty)
+        let autoDecisions = autoEngine.ingest(processes: zoomInput, atMs: 2000, instantAutoStart: true)
+        XCTAssertEqual(autoDecisions.count, 1)
+        guard case let .autoStart(autoCandidate) = autoDecisions[0] else {
+            return XCTFail("Expected autoStart, got \(autoDecisions)")
+        }
+        XCTAssertEqual(autoCandidate.platform, .zoom)
+        XCTAssertNil(autoEngine.bannerCandidate)
+        XCTAssertEqual(autoEngine.autoStartedCandidate, autoCandidate)
+
+        // Still in call: no auto-stop.
+        XCTAssertTrue(autoEngine.ingest(processes: zoomInput, atMs: 30_000, instantAutoStart: true).isEmpty)
+        // Call process releases mic input: auto-stop only after 15 s.
+        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 54_999, instantAutoStart: true).isEmpty)
+        XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 55_000, instantAutoStart: true), [.autoStop])
+        XCTAssertNil(autoEngine.autoStartedCandidate)
+
+        // Manual recording start clears auto-stop tracking permanently.
+        var manualEngine = MeetingDetectionEngine(debounceMs: 2000, autoStopDelayMs: 15_000)
+        manualEngine.markManualRecordingStarted()
+        XCTAssertNil(manualEngine.autoStartedCandidate)
+        XCTAssertTrue(manualEngine.ingest(processes: [], atMs: 1000).isEmpty)
+    }
+
+    @MainActor
+    func testLiveDetectorShowsBannerAfterDebounceAndDismisses() {
+        let slackInput = [AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap.helper", name: "Slack Helper", isRunningInput: true)]
+        var currentProcesses: [AudioProcessSnapshot] = slackInput
+        let detector = MeetingDetector(database: nil, scanner: { currentProcesses })
+        XCTAssertEqual(MeetingDetector.copyNoticeText, "I am taking local private meeting notes with Open Wispr (no bot, stays on my Mac).")
+        XCTAssertEqual(MeetingDetector.countdownDurationMs, 10_000)
+
+        detector.pollTick(atMs: 0)
+        XCTAssertNil(detector.pendingCandidate)
+        detector.pollTick(atMs: 1000)
+        XCTAssertNil(detector.pendingCandidate)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .slackHuddle)
+        XCTAssertNil(detector.pendingCandidate?.calendarEventID)
+        XCTAssertEqual(detector.countdownRemainingMs, 10_000)
+
+        detector.dismissBanner()
+        XCTAssertNil(detector.pendingCandidate)
+        XCTAssertEqual(detector.countdownRemainingMs, 0)
+
+        // 10 s countdown banner path: the call ends, then a new call debounces and triggers again.
+        currentProcesses = []
+        detector.pollTick(atMs: 3000)
+        currentProcesses = slackInput
+        detector.pollTick(atMs: 10_000)
+        detector.pollTick(atMs: 12_000)
+        XCTAssertNotNil(detector.pendingCandidate)
+        final class CallbackBox: @unchecked Sendable {
+            var candidate: MeetingCandidate?
+            var autoDetected = false
+        }
+        let box = CallbackBox()
+        detector.onStartRequested = { candidate, autoDetected in
+            box.candidate = candidate
+            box.autoDetected = autoDetected
+        }
+        detector.startPendingMeeting()
+        XCTAssertEqual(box.candidate?.platform, .slackHuddle)
+        XCTAssertTrue(box.autoDetected)
+        XCTAssertNil(detector.pendingCandidate)
+    }
+
+    // MARK: - Resampling helper
+
+    func testProcessTapResamplesTo16kHz() {
+        let input = tone(4800, amplitude: 0.3) // 100 ms at 48 kHz
+        let resampled = ProcessTapCapture.resampleTo16k(input, inputRate: 48_000)
+        XCTAssertEqual(resampled.count, 1600, "48 kHz → 16 kHz must produce 1/3 the frames")
+        XCTAssertGreaterThan(resampled.map { abs($0) }.max() ?? 0, 0.05)
+        XCTAssertEqual(ProcessTapCapture.resampleTo16k([0.1, 0.2], inputRate: 16_000), [0.1, 0.2])
+        XCTAssertTrue(ProcessTapCapture.resampleTo16k([], inputRate: 48_000).isEmpty)
+    }
+}

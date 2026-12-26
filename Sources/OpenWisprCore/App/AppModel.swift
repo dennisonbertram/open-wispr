@@ -47,8 +47,9 @@ public final class AppModel: ObservableObject {
     @Published public var lastDictation: String?
     @Published public var activeMicrophoneName: String = "System Default"
 
-    // Launch recovery banners (REQ-018)
+    // Launch recovery banners (REQ-018) & live meeting warnings
     @Published public var recoveryBanners: [RecoveryBannerSpec] = []
+    @Published public var meetingAlert: String?
     @Published public var onboardingPresented: Bool = false
 
     // Search / filter (VIEW-04)
