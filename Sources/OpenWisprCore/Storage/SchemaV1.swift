@@ -1,0 +1,199 @@
+import Foundation
+import GRDB
+
+/// A single versioned schema migration. `version` maps to `PRAGMA user_version`
+/// and the pre-migration backup suffix `.bak-<oldSchemaVersion>`.
+public struct SchemaMigration: Sendable {
+    public let version: Int
+    public let name: String
+    public let migrate: @Sendable (Database) throws -> Void
+
+    public init(version: Int, name: String, migrate: @escaping @Sendable (Database) throws -> Void) {
+        self.version = version
+        self.name = name
+        self.migrate = migrate
+    }
+}
+
+/// Schema v1 (architecture.md §3).
+///
+/// Tables: `meetings`, `turns`, `voiceprints`, `dictionary_entries`, `ignored_apps`,
+/// plus the `meetings_fts` FTS5 virtual table kept in sync by triggers.
+public enum SchemaV1 {
+    public static let version = 1
+
+    public static func migrate(_ db: Database) throws {
+        for statement in tableStatements {
+            try db.execute(sql: statement)
+        }
+        for statement in indexStatements {
+            try db.execute(sql: statement)
+        }
+        for statement in triggerStatements {
+            try db.execute(sql: statement)
+        }
+    }
+
+    static let tableStatements: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS meetings (
+            id TEXT PRIMARY KEY NOT NULL,
+            title TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            calendar_event_id TEXT,
+            attendees_json TEXT,
+            started_at INTEGER NOT NULL,
+            ended_at INTEGER,
+            status TEXT NOT NULL,
+            room_diarize INTEGER NOT NULL DEFAULT 0,
+            summary_json TEXT,
+            summary_text TEXT,
+            summary_source TEXT,
+            audio_dir TEXT,
+            audio_deleted_at INTEGER
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS voiceprints (
+            id TEXT PRIMARY KEY NOT NULL,
+            display_name TEXT NOT NULL,
+            embedding BLOB NOT NULL,
+            sample_count INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS turns (
+            id TEXT PRIMARY KEY NOT NULL,
+            meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+            channel TEXT NOT NULL,
+            cluster_id TEXT,
+            speaker_name TEXT NOT NULL,
+            voiceprint_id TEXT REFERENCES voiceprints(id) ON DELETE SET NULL,
+            match_confidence REAL,
+            start_ms INTEGER NOT NULL,
+            end_ms INTEGER NOT NULL,
+            text TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS dictionary_entries (
+            id TEXT PRIMARY KEY NOT NULL,
+            misspelling TEXT NOT NULL DEFAULT '' CHECK(length(misspelling) <= 60),
+            replacement TEXT NOT NULL CHECK(length(replacement) BETWEEN 1 AND 60),
+            updated_at INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS ignored_apps (
+            bundle_id TEXT PRIMARY KEY NOT NULL,
+            created_at INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS meetings_fts USING fts5(
+            meeting_id UNINDEXED,
+            title,
+            summary_text,
+            speaker_names,
+            transcript_text,
+            tokenize = 'unicode61'
+        )
+        """
+    ]
+
+    static let indexStatements: [String] = [
+        "CREATE INDEX IF NOT EXISTS idx_meetings_started_at ON meetings(started_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_meetings_status ON meetings(status)",
+        "CREATE INDEX IF NOT EXISTS idx_turns_meeting_start ON turns(meeting_id, start_ms)",
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_dictionary_unique
+        ON dictionary_entries(lower(misspelling), lower(replacement))
+        """
+    ]
+
+    /// Rebuilds the FTS row for a meeting from `meetings` + aggregated `turns`.
+    /// The `speaker_names` / `transcript_text` subqueries intentionally use
+    /// deterministic ordering so snippets remain stable.
+    private static func rebuildFTSRowSQL(meetingIDExpression: String) -> String {
+        """
+        DELETE FROM meetings_fts WHERE meeting_id = \(meetingIDExpression);
+        INSERT INTO meetings_fts(meeting_id, title, summary_text, speaker_names, transcript_text)
+        SELECT
+            m.id,
+            m.title,
+            COALESCE(m.summary_text, ''),
+            COALESCE((
+                SELECT group_concat(speaker_name, ' ')
+                FROM (SELECT DISTINCT speaker_name FROM turns WHERE meeting_id = m.id ORDER BY speaker_name)
+            ), ''),
+            COALESCE((
+                SELECT group_concat(text, ' ')
+                FROM (SELECT text FROM turns WHERE meeting_id = m.id ORDER BY start_ms, id)
+            ), '')
+        FROM meetings m
+        WHERE m.id = \(meetingIDExpression);
+        """
+    }
+
+    static let triggerStatements: [String] = [
+        """
+        CREATE TRIGGER IF NOT EXISTS meetings_ai AFTER INSERT ON meetings BEGIN
+            \(rebuildFTSRowSQL(meetingIDExpression: "NEW.id"))
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS meetings_au AFTER UPDATE ON meetings BEGIN
+            \(rebuildFTSRowSQL(meetingIDExpression: "NEW.id"))
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS meetings_ad AFTER DELETE ON meetings BEGIN
+            DELETE FROM meetings_fts WHERE meeting_id = OLD.id;
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS turns_ai AFTER INSERT ON turns BEGIN
+            \(rebuildFTSRowSQL(meetingIDExpression: "NEW.meeting_id"))
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS turns_au AFTER UPDATE ON turns BEGIN
+            \(rebuildFTSRowSQL(meetingIDExpression: "NEW.meeting_id"))
+            DELETE FROM meetings_fts WHERE meeting_id = OLD.meeting_id AND OLD.meeting_id <> NEW.meeting_id;
+            INSERT INTO meetings_fts(meeting_id, title, summary_text, speaker_names, transcript_text)
+            SELECT
+                m.id,
+                m.title,
+                COALESCE(m.summary_text, ''),
+                COALESCE((
+                    SELECT group_concat(speaker_name, ' ')
+                    FROM (SELECT DISTINCT speaker_name FROM turns WHERE meeting_id = m.id ORDER BY speaker_name)
+                ), ''),
+                COALESCE((
+                    SELECT group_concat(text, ' ')
+                    FROM (SELECT text FROM turns WHERE meeting_id = m.id ORDER BY start_ms, id)
+                ), '')
+            FROM meetings m
+            WHERE m.id = OLD.meeting_id AND OLD.meeting_id <> NEW.meeting_id;
+        END
+        """,
+        """
+        CREATE TRIGGER IF NOT EXISTS turns_ad AFTER DELETE ON turns BEGIN
+            \(rebuildFTSRowSQL(meetingIDExpression: "OLD.meeting_id"))
+        END
+        """
+    ]
+}
+
+public enum SchemaMigrations {
+    /// Latest schema version shipped by this build.
+    public static let currentVersion = SchemaV1.version
+
+    public static let all: [SchemaMigration] = [
+        SchemaMigration(version: SchemaV1.version, name: "v1_initial") { db in
+            try SchemaV1.migrate(db)
+        }
+    ]
+}

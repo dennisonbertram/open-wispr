@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>OpenWispr</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.openwispr.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>OpenWispr</string>
+    <key>CFBundleDisplayName</key>
+    <string>Open Wispr</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.2</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticTermination</key>
+    <false/>
+    <key>NSSupportsSuddenTermination</key>
+    <false/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Open Wispr — free, open-source, local-first voice dictation and meeting notes.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Open Wispr records your microphone only while you hold the push-to-talk key or record a meeting. Audio stays on this Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Open Wispr captures meeting audio from Zoom, Google Meet, and Slack Huddles using a CoreAudio process tap. Audio stays on this Mac and no Screen Recording permission is requested.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Open Wispr can read the current calendar event to suggest a meeting title and attendee names. Calendar data stays on this Mac.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Open Wispr can read your calendar events to suggest meeting titles and attendee names for speaker identification. Calendar data stays on this Mac.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Open Wispr checks the active browser tab URL to confirm you are in a Google Meet call. Only the URL and tab title are read, and nothing leaves your Mac.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>

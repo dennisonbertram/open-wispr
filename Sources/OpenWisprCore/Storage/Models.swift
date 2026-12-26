@@ -1,0 +1,317 @@
+import Foundation
+import GRDB
+
+// MARK: - Enumerations
+
+/// Supported meeting platforms (architecture.md §3: `meetings.platform`).
+public enum MeetingPlatform: String, Codable, CaseIterable, Sendable {
+    case googleMeet = "Google Meet"
+    case zoom = "Zoom"
+    case slackHuddle = "Slack Huddle"
+    case manual = "Manual"
+}
+
+public enum MeetingStatus: String, Codable, Sendable {
+    case recording
+    case finalizing
+    case completed
+    case interrupted
+}
+
+/// Architecture.md §3: `turns.channel` (`you` | `remote` | `pause`).
+public enum TurnChannel: String, Codable, Sendable {
+    case you
+    case remote
+    case pause
+}
+
+/// Summary source persisted in `meetings.summary_source` (REQ-012).
+public enum SummarySource: String, Codable, Sendable {
+    case localQwen = "Local Qwen3-4B"
+    case byoAnthropic = "BYO Anthropic"
+    case byoOpenAICompatible = "BYO OpenAI-Compatible"
+    case byoOllama = "BYO Ollama"
+}
+
+public struct MeetingSummary: Codable, Equatable, Sendable {
+    public var topics: [String]
+    public var decisions: [String]
+    public var actions: [String]
+
+    public init(topics: [String] = [], decisions: [String] = [], actions: [String] = []) {
+        self.topics = topics
+        self.decisions = decisions
+        self.actions = actions
+    }
+
+    /// Flattened plain text used for the `meetings.summary_text` FTS5 column.
+    public var flattenedText: String {
+        let sections: [(String, [String])] = [
+            ("Key Topics", topics),
+            ("Decisions", decisions),
+            ("Action Items", actions)
+        ]
+        return sections
+            .filter { !$0.1.isEmpty }
+            .map { title, items in
+                "\(title)\n" + items.map { "- \($0)" }.joined(separator: "\n")
+            }
+            .joined(separator: "\n\n")
+    }
+
+    public var isEmpty: Bool {
+        topics.isEmpty && decisions.isEmpty && actions.isEmpty
+    }
+}
+
+// MARK: - Records
+
+/// SQLite row for `meetings`. All timestamps are Unix epoch milliseconds (`Int64`).
+public struct Meeting: Codable, FetchableRecord, MutablePersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "meetings"
+
+    public var id: String
+    public var title: String
+    public var platform: String
+    public var calendarEventID: String?
+    public var attendeesJSON: String?
+    public var startedAt: Int64
+    public var endedAt: Int64?
+    public var status: String
+    public var roomDiarize: Bool
+    public var summaryJSON: String?
+    public var summaryText: String?
+    public var summarySource: String?
+    public var audioDir: String?
+    public var audioDeletedAt: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case platform
+        case calendarEventID = "calendar_event_id"
+        case attendeesJSON = "attendees_json"
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+        case status
+        case roomDiarize = "room_diarize"
+        case summaryJSON = "summary_json"
+        case summaryText = "summary_text"
+        case summarySource = "summary_source"
+        case audioDir = "audio_dir"
+        case audioDeletedAt = "audio_deleted_at"
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        platform: MeetingPlatform,
+        calendarEventID: String? = nil,
+        attendeesJSON: String? = nil,
+        startedAt: Int64,
+        endedAt: Int64? = nil,
+        status: MeetingStatus = .recording,
+        roomDiarize: Bool = false,
+        summaryJSON: String? = nil,
+        summaryText: String? = nil,
+        summarySource: String? = nil,
+        audioDir: String? = nil,
+        audioDeletedAt: Int64? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.platform = platform.rawValue
+        self.calendarEventID = calendarEventID
+        self.attendeesJSON = attendeesJSON
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.status = status.rawValue
+        self.roomDiarize = roomDiarize
+        self.summaryJSON = summaryJSON
+        self.summaryText = summaryText
+        self.summarySource = summarySource
+        self.audioDir = audioDir
+        self.audioDeletedAt = audioDeletedAt
+    }
+
+    public var platformValue: MeetingPlatform {
+        MeetingPlatform(rawValue: platform) ?? .manual
+    }
+
+    public var statusValue: MeetingStatus {
+        MeetingStatus(rawValue: status) ?? .completed
+    }
+
+    public var durationMs: Int64? {
+        guard let endedAt else { return nil }
+        return max(0, endedAt - startedAt)
+    }
+}
+
+/// SQLite row for `turns`.
+public struct Turn: Codable, FetchableRecord, MutablePersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "turns"
+
+    public var id: String
+    public var meetingID: String
+    public var channel: String
+    public var clusterID: String?
+    public var speakerName: String
+    public var voiceprintID: String?
+    public var matchConfidence: Double?
+    public var startMs: Int64
+    public var endMs: Int64
+    public var text: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case meetingID = "meeting_id"
+        case channel
+        case clusterID = "cluster_id"
+        case speakerName = "speaker_name"
+        case voiceprintID = "voiceprint_id"
+        case matchConfidence = "match_confidence"
+        case startMs = "start_ms"
+        case endMs = "end_ms"
+        case text
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        meetingID: String,
+        channel: TurnChannel,
+        clusterID: String? = nil,
+        speakerName: String,
+        voiceprintID: String? = nil,
+        matchConfidence: Double? = nil,
+        startMs: Int64,
+        endMs: Int64,
+        text: String
+    ) {
+        self.id = id
+        self.meetingID = meetingID
+        self.channel = channel.rawValue
+        self.clusterID = clusterID
+        self.speakerName = speakerName
+        self.voiceprintID = voiceprintID
+        self.matchConfidence = matchConfidence
+        self.startMs = startMs
+        self.endMs = endMs
+        self.text = text
+    }
+
+    public var channelValue: TurnChannel {
+        TurnChannel(rawValue: channel) ?? .remote
+    }
+}
+
+/// SQLite row for `voiceprints`. `embedding` holds an L2-normalized Float32 vector blob.
+public struct Voiceprint: Codable, FetchableRecord, MutablePersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "voiceprints"
+
+    public var id: String
+    public var displayName: String
+    public var embedding: Data
+    public var sampleCount: Int
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case displayName = "display_name"
+        case embedding
+        case sampleCount = "sample_count"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        displayName: String,
+        embedding: Data,
+        sampleCount: Int = 1,
+        createdAt: Int64,
+        updatedAt: Int64
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.embedding = embedding
+        self.sampleCount = sampleCount
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    /// Decodes the stored little-endian Float32 vector.
+    public var vector: [Float] {
+        embedding.withUnsafeBytes { raw in
+            let count = raw.count / MemoryLayout<Float>.size
+            guard count > 0 else { return [] }
+            let bound = raw.bindMemory(to: Float.self)
+            return Array(bound.prefix(count))
+        }
+    }
+
+    public static func encode(vector: [Float]) -> Data {
+        vector.withUnsafeBufferPointer { buffer in
+            Data(buffer: buffer)
+        }
+    }
+}
+
+/// SQLite row for `dictionary_entries` (REQ-015).
+public struct DictionaryEntry: Codable, FetchableRecord, MutablePersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "dictionary_entries"
+
+    public var id: String
+    public var misspelling: String
+    public var replacement: String
+    public var updatedAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case misspelling
+        case replacement
+        case updatedAt = "updated_at"
+    }
+
+    public init(
+        id: String = UUID().uuidString,
+        misspelling: String = "",
+        replacement: String,
+        updatedAt: Int64
+    ) {
+        self.id = id
+        self.misspelling = misspelling
+        self.replacement = replacement
+        self.updatedAt = updatedAt
+    }
+}
+
+/// SQLite row for `ignored_apps` (persists `"Ignore App"` dismissals from VIEW-02).
+public struct IgnoredApp: Codable, FetchableRecord, MutablePersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "ignored_apps"
+
+    public var bundleID: String
+    public var createdAt: Int64
+
+    public var id: String { bundleID }
+
+    enum CodingKeys: String, CodingKey {
+        case bundleID = "bundle_id"
+        case createdAt = "created_at"
+    }
+
+    public init(bundleID: String, createdAt: Int64) {
+        self.bundleID = bundleID
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - Clock
+
+public enum EpochClock {
+    /// Current Unix epoch time in milliseconds.
+    public static func nowMs() -> Int64 {
+        Int64((Date().timeIntervalSince1970 * 1000).rounded())
+    }
+}

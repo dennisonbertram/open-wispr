@@ -1,0 +1,202 @@
+import Combine
+import Foundation
+import SwiftUI
+
+/// Observable UI state shared by the main window, menu bar popover, and Flow Bar.
+@MainActor
+public final class AppModel: ObservableObject {
+    public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
+        case meetings
+        case dictionary
+        case settings
+
+        public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .meetings: return "Meetings"
+            case .dictionary: return "Dictionary"
+            case .settings: return "Settings"
+            }
+        }
+
+        public var symbol: String {
+            switch self {
+            case .meetings: return "waveform"
+            case .dictionary: return "character.book.closed"
+            case .settings: return "gearshape"
+            }
+        }
+    }
+
+    // Navigation
+    @Published public var selectedSection: SidebarSection = .meetings
+
+    // Meetings data (SQLite-backed)
+    @Published public var meetings: [Meeting] = []
+    @Published public var selectedMeetingID: String?
+    @Published public var dictionaryEntries: [DictionaryEntry] = []
+    @Published public var voiceprints: [Voiceprint] = []
+
+    // Shell state
+    @Published public var flowBarState: FlowBarState = .idle
+    @Published public var privacyStatus: PrivacyStatus = .localOnly
+    @Published public var tccHealth: TCCHealthStatus = .unknown
+    @Published public var isRecordingMeeting = false
+    @Published public var recordingStartedAt: Date?
+    @Published public var lastDictation: String?
+    @Published public var activeMicrophoneName: String = "System Default"
+
+    // Search / filter (VIEW-04)
+    @Published public var searchQuery: String = ""
+    @Published public var platformFilter: MeetingPlatform?
+    @Published public var searchFocusRequest: Int = 0
+
+    // Connection
+    public let database: DatabaseManager?
+    private let logger = PrivacyLogger(category: .app)
+
+    public init(database: DatabaseManager?) {
+        self.database = database
+        reloadAll()
+    }
+
+    // MARK: - Data loading
+
+    public func reloadAll() {
+        reloadMeetings()
+        reloadDictionary()
+        reloadVoiceprints()
+    }
+
+    public func reloadMeetings() {
+        guard let database else {
+            meetings = []
+            return
+        }
+        do {
+            meetings = try database.allMeetings()
+            if let selectedMeetingID, !meetings.contains(where: { $0.id == selectedMeetingID }) {
+                self.selectedMeetingID = nil
+            }
+        } catch {
+            logger.log(.databaseOpened, detail: "reloadMeetings failed")
+            meetings = []
+        }
+    }
+
+    public func reloadDictionary() {
+        guard let database else {
+            dictionaryEntries = []
+            return
+        }
+        dictionaryEntries = (try? database.dictionaryEntries()) ?? []
+    }
+
+    public func reloadVoiceprints() {
+        guard let database else {
+            voiceprints = []
+            return
+        }
+        voiceprints = (try? database.voiceprints()) ?? []
+    }
+
+    public var selectedMeeting: Meeting? {
+        guard let selectedMeetingID else { return nil }
+        return meetings.first { $0.id == selectedMeetingID }
+    }
+
+    public func selectMeeting(_ id: String?) {
+        selectedMeetingID = id
+    }
+
+    public func requestSearchFocus() {
+        searchFocusRequest += 1
+    }
+
+    /// Meetings shown in the list after applying the platform chip and (in this
+    /// shell) a simple title substring filter. STEP-07 upgrades this to FTS5.
+    public func visibleMeetings() -> [Meeting] {
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return meetings.filter { meeting in
+            if let platformFilter, meeting.platformValue != platformFilter { return false }
+            if trimmed.isEmpty { return true }
+            return meeting.title.localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    // MARK: - Manual meeting shell (wired to the audio engine in STEP-05)
+
+    @discardableResult
+    public func startManualRecording(now: Date = Date()) -> Meeting? {
+        guard let database else { return nil }
+        let startedAt = Int64(now.timeIntervalSince1970 * 1000)
+        let id = UUID().uuidString
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d, h:mm a"
+        let title = "Manual Recording — \(formatter.string(from: now))"
+        let audioDir = DatabaseManager.defaultDataDirectory()
+            .appendingPathComponent("audio", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
+        try? FileManager.default.createDirectory(at: audioDir, withIntermediateDirectories: true)
+        var meeting = Meeting(
+            id: id,
+            title: title,
+            platform: .manual,
+            startedAt: startedAt,
+            status: .recording,
+            audioDir: audioDir.path
+        )
+        do {
+            meeting = try database.insertMeeting(meeting)
+        } catch {
+            return nil
+        }
+        reloadMeetings()
+        selectedMeetingID = meeting.id
+        isRecordingMeeting = true
+        recordingStartedAt = now
+        return meeting
+    }
+
+    public func stopRecording(now: Date = Date()) {
+        guard let database, let id = selectedMeetingID ?? meetings.first(where: { $0.statusValue == .recording })?.id else {
+            isRecordingMeeting = false
+            recordingStartedAt = nil
+            return
+        }
+        let endedAt = Int64(now.timeIntervalSince1970 * 1000)
+        try? database.setMeetingStatus(id: id, status: .completed, endedAt: endedAt)
+        isRecordingMeeting = false
+        recordingStartedAt = nil
+        reloadMeetings()
+    }
+
+    // MARK: - Shared helpers
+
+    public func setLastDictation(_ text: String) {
+        lastDictation = text
+    }
+
+    public func deleteMeeting(id: String) {
+        guard let database else { return }
+        let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
+        try? database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
+        if selectedMeetingID == id { selectedMeetingID = nil }
+        reloadMeetings()
+    }
+}
+
+/// Shell actions wired by `AppDelegate`. Later steps extend this with real services.
+@MainActor
+public struct AppActions {
+    public var startRecording: () -> Void = {}
+    public var stopRecording: () -> Void = {}
+    public var copyLastDictation: () -> Void = {}
+    public var openMainWindow: (AppModel.SidebarSection?) -> Void = { _ in }
+    public var closePopover: () -> Void = {}
+    public var requestSearchFocus: () -> Void = {}
+    public var deleteMeeting: (String) -> Void = { _ in }
+
+    public init() {}
+}

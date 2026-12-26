@@ -1,0 +1,84 @@
+import AppKit
+import SwiftUI
+
+/// Owns the Flow Bar `NSPanel` and animates it between `FlowBarState` values.
+@MainActor
+public final class FlowBarController {
+    public let panel: FlowBarPanel
+    public private(set) var currentState: FlowBarState
+    /// Called after an auto-dismissing toast/error returns to idle.
+    public var onAutoDismiss: (() -> Void)?
+
+    private var dismissTask: Task<Void, Never>?
+
+    public init(initialState: FlowBarState = .idle) {
+        self.currentState = initialState
+        self.panel = FlowBarPanel(size: FlowBarMetrics.size(for: initialState))
+        let hosting = NSHostingView(rootView: FlowBarView(state: initialState))
+        hosting.autoresizingMask = [.width, .height]
+        panel.contentView = hosting
+        panel.setFrame(frame(for: initialState), display: false)
+    }
+
+    /// Renders a new state, resizing and repositioning the panel on the focused display.
+    public func render(_ state: FlowBarState) {
+        dismissTask?.cancel()
+        dismissTask = nil
+        currentState = state
+
+        guard state.isVisible else {
+            panel.orderOut(nil)
+            return
+        }
+
+        let targetFrame = frame(for: state)
+        if let hosting = panel.contentView as? NSHostingView<FlowBarView> {
+            hosting.rootView = FlowBarView(state: state)
+        }
+
+        if panel.isVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+        } else {
+            panel.setFrame(targetFrame, display: true)
+            panel.orderFrontRegardless()
+        }
+
+        switch state {
+        case .toast, .error:
+            dismissTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self, self.currentState == state else { return }
+                    self.render(.idle)
+                    self.onAutoDismiss?()
+                }
+            }
+        default:
+            break
+        }
+    }
+
+    public func hide() {
+        render(.hidden)
+    }
+
+    private func frame(for state: FlowBarState) -> CGRect {
+        let size = FlowBarMetrics.size(for: state)
+        let screen = screenForFocus() ?? NSScreen.screens.first
+        let visibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let origin = FlowBarMetrics.origin(for: size, in: visibleFrame)
+        return CGRect(origin: origin, size: size)
+    }
+
+    private func screenForFocus() -> NSScreen? {
+        // Prefer the screen containing the mouse pointer (closest approximation of the
+        // active focus display without requiring Accessibility APIs).
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+    }
+}
