@@ -265,12 +265,12 @@ private struct MeetingRow: View {
                 }
             } else {
                 Text(details)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.72))
                     .lineLimit(1)
             }
             if let matchedText, !matchedText.isEmpty {
                 Text(matchedText)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.72))
                     .lineLimit(2)
             }
             if meeting.statusValue == .recording {
@@ -306,13 +306,14 @@ private struct VoiceStrip: View {
 
     var body: some View {
         Canvas { context, size in
-            let pitch = size.width / CGFloat(Self.bars)
+            // The first and last bars touch the edges, in line with the title above.
+            let pitch = (size.width - 2.8) / CGFloat(Self.bars - 1)
             for bar in 0..<Self.bars {
                 let voices = map.voices[(bar * 2 + 1) * VoiceMap.steps / (Self.bars * 2)]
                 let person = voices.indices.max { voices[$0] < voices[$1] }!
-                let width = 1 + 1.8 * CGFloat(bar) / CGFloat(Self.bars)
+                let width = 1 + 1.8 * CGFloat(bar) / CGFloat(Self.bars - 1)
                 let height = max(width, size.height * CGFloat(voices[person]))
-                let rect = CGRect(x: (CGFloat(bar) + 0.5) * pitch - width / 2, y: (size.height - height) / 2, width: width, height: height)
+                let rect = CGRect(x: CGFloat(bar) * pitch, y: (size.height - height) / 2, width: width, height: height)
                 context.fill(Capsule().path(in: rect), with: .color(EditorialPaper.voices[person]))
             }
         }

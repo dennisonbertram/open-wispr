@@ -60,7 +60,7 @@ public struct DictionaryView: View {
                     LandscapeSpace(state: landscape, height: 124)
                     columns(write: Text("Write"), say: Text("When you say"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(EditorialPaper.textSecondary)
                         .padding(.bottom, 4)
                     ForEach(filteredEntries) { entry in
                         if entry.id != filteredEntries.first?.id { Divider() }
@@ -85,17 +85,17 @@ public struct DictionaryView: View {
 
     private func row(_ entry: DictionaryEntry) -> some View {
         columns(
-            write: Text(entry.replacement).font(.system(size: 16, weight: .semibold)),
+            write: Text(entry.replacement).font(.system(size: 16, weight: .semibold)).foregroundStyle(EditorialPaper.textPrimary),
             say: Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
                 .font(.system(size: 14))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EditorialPaper.textSecondary)
         )
         .textSelection(.enabled)
         .overlay(alignment: .trailing) {
             Button("Remove \(entry.replacement)", systemImage: "trash") { removeEntry(entry) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EditorialPaper.textSecondary)
                 .help("Remove \(entry.replacement)")
         }
         .padding(.vertical, 12)

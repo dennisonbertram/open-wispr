@@ -155,6 +155,9 @@ public extension DesignTokens {
     // Window ground: First Light in light appearance, Night in dark.
     static let ground = RGBColor(hex: "#FBFAFE")!
     static let darkGround = RGBColor(hex: "#071613")!
+    /// Selected tab. Teal is for the main action.
+    static let selectedSegment = RGBColor(hex: "#38504C")!
+    static let darkSelectedSegment = RGBColor(hex: "#C3D2CF")!
     // Voices, in `VoiceMap` order: you, then the people who speak most.
     static let voices = ["#08806F", "#8A6FE0", "#3E93B8", "#C76A9C"].map { RGBColor(hex: $0)! }
     static let darkVoices = ["#5FD4C4", "#B39CFC", "#6BBDED", "#F09CC4"].map { RGBColor(hex: $0)! }
@@ -217,6 +220,7 @@ public enum EditorialPaper {
     public static let namedBg = AdaptiveColor.hex(light: DesignTokens.namedBg, dark: DesignTokens.darkNamedBg)
     public static let namedFg = AdaptiveColor.hex(light: DesignTokens.namedFg, dark: DesignTokens.darkNamedFg)
     public static let ground = AdaptiveColor.hex(light: DesignTokens.ground, dark: DesignTokens.darkGround)
+    static let selectedSegment = AdaptiveColor.hex(light: DesignTokens.selectedSegment, dark: DesignTokens.darkSelectedSegment)
     /// One colour per person, in `VoiceMap` order.
     static let voices = zip(DesignTokens.voices, DesignTokens.darkVoices).map { AdaptiveColor.hex(light: $0, dark: $1) }
     /// Fills for prominent buttons; the system draws a white label on them.

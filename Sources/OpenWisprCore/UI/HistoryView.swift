@@ -59,7 +59,7 @@ struct HistoryView: View {
                         ForEach(Self.days(latest == nil ? visible : Array(visible.dropFirst())), id: \.day) { group in
                             Text(latest != nil && Calendar.current.isDateInToday(group.day) ? "Earlier today" : Self.heading(group.day))
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(EditorialPaper.textSecondary)
                                 .padding(.top, 28)
                                 .padding(.bottom, 4)
                                 .accessibilityAddTraits(.isHeader)
@@ -82,7 +82,7 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("\(Self.heading(dictation.date)), \(dictation.date.formatted(date: .omitted, time: .shortened))")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(EditorialPaper.textSecondary)
                 if !dictation.wasInserted {
                     Text("Not pasted").foregroundStyle(EditorialPaper.accentAmber)
                 }
@@ -122,7 +122,7 @@ struct HistoryView: View {
     private func row(_ dictation: Dictation) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             Text(dictation.date.formatted(date: .omitted, time: .shortened))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EditorialPaper.textSecondary)
                 .monospacedDigit()
                 .frame(width: 72, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {

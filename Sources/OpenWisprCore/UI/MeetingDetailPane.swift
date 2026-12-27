@@ -202,11 +202,14 @@ struct MeetingDetailPane: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(displayedMeeting.title)
-                .font(.system(size: 38, weight: .bold))
-                .tracking(-0.8)
-                .foregroundStyle(EditorialPaper.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+            // Steps down a size before it wraps.
+            ViewThatFits(in: .horizontal) {
+                Text(displayedMeeting.title).font(.system(size: 38, weight: .bold)).lineLimit(1)
+                Text(displayedMeeting.title).font(.system(size: 30, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .tracking(-0.8)
+            .foregroundStyle(EditorialPaper.textPrimary)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { details; people }
                 VStack(alignment: .leading, spacing: 6) {
@@ -216,7 +219,7 @@ struct MeetingDetailPane: View {
             }
             .font(.callout)
             .lineLimit(1)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(EditorialPaper.textSecondary)
         }
     }
 
@@ -286,7 +289,7 @@ struct MeetingDetailPane: View {
         }
         .pickerStyle(.segmented)
         .controlSize(.large)
-        .tint(EditorialPaper.textSecondary) // Teal is for the main action.
+        .tint(EditorialPaper.selectedSegment) // Teal is for the main action.
         .labelsHidden()
         .fixedSize()
     }
