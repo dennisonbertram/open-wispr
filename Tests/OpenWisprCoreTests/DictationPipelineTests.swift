@@ -102,7 +102,7 @@ final class DictationPipelineTests: XCTestCase {
         let calls = await cleaner.callCount
         XCTAssertEqual(calls, 1)
         let seenRaw = await cleaner.lastRawText
-        XCTAssertEqual(seenRaw, "um testing whisper flow with core audio")
+        XCTAssertEqual(seenRaw, "Testing whisper flow with core audio", "The model gets the text after the fixed rules")
         let seenDictionary = await cleaner.lastDictionary
         XCTAssertEqual(seenDictionary.map(\.replacement), ["Wispr Flow", "CoreAudio"])
     }
@@ -487,5 +487,113 @@ final class DictationPipelineTests: XCTestCase {
             try Data([1]).write(to: qwenDir.appendingPathComponent(name))
         }
         XCTAssertTrue(MLXQwenCleaner.modelsInstalled(modelDirectory: qwenDir))
+    }
+
+    func testWaveformFollowsTheMicrophone() {
+        let slice = DictationAudioCapture.levelSlice
+        let quiet = [Float](repeating: 0, count: slice), loud = [Float](repeating: 0.3, count: slice)
+        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + quiet, count: 2), [0, 0], "Silence must stay flat")
+        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + loud, count: 2), [0, 1], "The newest sound is last")
+        XCTAssertEqual(DictationAudioCapture.levels(of: loud, count: 3), [0, 0, 1], "Bars without sound yet are flat")
+        let middle = DictationAudioCapture.levels(of: [Float](repeating: 0.01, count: slice), count: 1)[0]
+        XCTAssertTrue(middle > 0.3 && middle < 0.6, "Softer speech gives a shorter bar, got \(middle)")
+    }
+
+    func testLatestReturnsTheNewestSamplesAcrossTheWrap() {
+        let ring = AudioRingBuffer(capacity: 4)
+        ring.write([1, 2])
+        XCTAssertEqual(ring.latest(3), [1, 2])
+        ring.write([3, 4, 5, 6])
+        XCTAssertEqual(ring.latest(3), [4, 5, 6])
+        XCTAssertEqual(ring.count, 4, "Looking must not remove anything")
+    }
+
+    // MARK: - Rules that run instead of the model
+
+    func testFillersAndRepeatsAreFixedWithoutTheModel() {
+        for (raw, expected) in [
+            ("Um, can you send me the the report?", "Can you send me the report?"),
+            ("I think, uh, we should ship it on Friday.", "I think we should ship it on Friday."),
+            ("If you say no, um, nothing works.", "If you say no, nothing works."),
+            ("That is the plan, um.", "That is the plan."),
+            ("I want to I want to book a table.", "I want to book a table."),
+            ("She said that that the package arrived.", "She said that the package arrived.")
+        ] {
+            let tidied = DictationTidier.tidy(raw)
+            XCTAssertEqual(tidied.text, expected)
+            XCTAssertFalse(tidied.needsModel, raw)
+        }
+    }
+
+    func testWordsSaidOnPurposeStay() {
+        for text in [
+            "It was very, very cold last night.", "She had had enough of the noise.", "I think that that is fine.",
+            "We drove over and over and over the same bridge.", "The umbrella is in the hall.",
+            "What is the capital of France?", "Write a poem about the sea.", "Please send me the ERM report.",
+            "When you get to the station, wait to board the train.", "She said uh-huh and left."
+        ] {
+            let tidied = DictationTidier.tidy(text)
+            XCTAssertEqual(tidied.text, text)
+            XCTAssertFalse(tidied.needsModel, text)
+        }
+        // Only the model can tell what these mean.
+        for text in [
+            "It is not the red one, no, the blue one.", "I told the boss, no, the deadline is Friday.",
+            "Will Will come to dinner?", "Please log in in the morning."
+        ] {
+            XCTAssertEqual(DictationTidier.tidy(text).text, text)
+            XCTAssertTrue(DictationTidier.tidy(text).needsModel, text)
+        }
+    }
+
+    func testModelRunsForOtherCorrectionsAndOtherLanguages() {
+        for text in [
+            "Let's meet on Tuesday, no wait, Wednesday.", "We have three, I mean four, open positions.",
+            "Send it to Karen. Sorry. To David.", "ship it tomorrow",
+            // "um" is a word in German.
+            "Wir treffen uns morgen um acht Uhr vor dem Bahnhof."
+        ] {
+            let tidied = DictationTidier.tidy(text)
+            XCTAssertEqual(tidied.text, text)
+            XCTAssertTrue(tidied.needsModel, text)
+        }
+    }
+
+    func testCleanSpeechNeverReachesTheModel() async throws {
+        let cleaner = FakeCleaner(response: "The capital of France is Paris.")
+        let pipeline = DictationPipeline(transcriber: FixedTranscriber(text: "What is the capital of France?"), cleaner: cleaner)
+        let result = try await pipeline.process(samples: [0], rawOnly: false)
+        XCTAssertEqual(result.cleanedText, "What is the capital of France?")
+        XCTAssertFalse(result.guardrailFallback)
+        let calls = await cleaner.callCount
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testShortRecordingsArePaddedToOneSecond() {
+        XCTAssertEqual(FluidAudioParakeetTranscriber.padded([1, 2]).count, 16_000)
+        XCTAssertEqual(FluidAudioParakeetTranscriber.padded([1, 2]).prefix(3), [1, 2, 0])
+        XCTAssertEqual(FluidAudioParakeetTranscriber.padded([Float](repeating: 1, count: 20_000)).count, 20_000)
+    }
+
+    func testMisheardDictionaryTermsStillReachTheModel() {
+        let terms = [entry("", "Kubernetes")]
+        XCTAssertTrue(DictationTidier.tidy("We run it on cooper netties.", dictionary: terms).needsModel)
+        XCTAssertFalse(DictationTidier.tidy("We run it on Kubernetes.", dictionary: terms).needsModel)
+        XCTAssertFalse(DictationTidier.tidy("Please leave the box by the front door.", dictionary: terms).needsModel)
+    }
+
+    func testPunctuationIsNotCountedAsNewWords() {
+        XCTAssertNil(PromptInjectionGuardrail.newWords(raw: "we cant and wont wait", cleaned: "We can't and won’t wait.", dictionary: []))
+    }
+
+    func testTranslationsAreRejected() async throws {
+        let raw = "Wir treffen uns morgen um acht Uhr vor dem Bahnhof."
+        let pipeline = DictationPipeline(
+            transcriber: FixedTranscriber(text: raw),
+            cleaner: FakeCleaner(response: "We meet tomorrow at eight o'clock at the train station.")
+        )
+        let result = try await pipeline.process(samples: [0], rawOnly: false)
+        XCTAssertEqual(result.cleanedText, raw)
+        XCTAssertTrue(result.guardrailFallback)
     }
 }

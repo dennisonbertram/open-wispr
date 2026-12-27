@@ -126,22 +126,24 @@ public final class DictationPipeline: Sendable {
         }
         let entries = await dictionaryProvider()
         let activeEntries = Array(entries.prefix(PersonalDictionaryEngine.maxActiveEntries))
-        let rawCorrected = PersonalDictionaryEngine.apply(to: raw, entries: activeEntries)
+        // "Skip AI cleanup" means the words exactly as heard.
+        let tidied = rawOnly ? (text: raw, needsModel: false) : DictationTidier.tidy(raw, dictionary: activeEntries)
+        let rawCorrected = PersonalDictionaryEngine.apply(to: tidied.text, entries: activeEntries)
 
-        guard !rawOnly, let cleaner else {
+        guard tidied.needsModel, let cleaner else {
             return DictationResult(
                 rawText: raw,
                 cleanedText: rawCorrected,
                 usedLLM: false,
                 guardrailFallback: false,
                 guardrailReason: nil,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
 
         let cleanedRaw: String
         do {
-            let cleaned = try await cleaner.clean(rawText: raw, dictionary: activeEntries)
+            let cleaned = try await cleaner.clean(rawText: tidied.text, dictionary: activeEntries)
             // Eject echoed `<dictionary>` / `<dictation>` wrapper blocks so tag
             // garbage can never be inserted; empty results hit `.emptyOutput`.
             cleanedRaw = MLXQwenCleaner.stripPromptWrapperTags(cleaned)
@@ -153,11 +155,16 @@ public final class DictationPipeline: Sendable {
                 usedLLM: false,
                 guardrailFallback: true,
                 guardrailReason: nil,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
 
-        switch PromptInjectionGuardrail.evaluate(raw: raw, cleaned: cleanedRaw) {
+        var decision = PromptInjectionGuardrail.evaluate(raw: raw, cleaned: cleanedRaw)
+        if case let .accept(accepted) = decision,
+           let count = PromptInjectionGuardrail.newWords(raw: raw, cleaned: accepted, dictionary: activeEntries) {
+            decision = .fallbackToRaw(.newWords(count))
+        }
+        switch decision {
         case let .accept(accepted):
             let final = PersonalDictionaryEngine.apply(to: accepted, entries: activeEntries)
             logger.log(.inference, detail: "llm cleanup accepted")
@@ -167,7 +174,7 @@ public final class DictationPipeline: Sendable {
                 usedLLM: true,
                 guardrailFallback: false,
                 guardrailReason: nil,
-                dictionaryApplied: final != accepted || rawCorrected != raw
+                dictionaryApplied: final != accepted || rawCorrected != tidied.text
             )
         case let .fallbackToRaw(reason):
             logger.log(.inference, detail: "guardrail fallback -> raw")
@@ -177,7 +184,7 @@ public final class DictationPipeline: Sendable {
                 usedLLM: false,
                 guardrailFallback: true,
                 guardrailReason: reason,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
     }

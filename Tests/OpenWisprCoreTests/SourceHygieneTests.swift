@@ -48,6 +48,8 @@ final class SourceHygieneTests: XCTestCase {
             }
             let printPattern = "(^|[^A-Za-z_.])print\\("
             let hasPrint = code.range(of: printPattern, options: .regularExpression) != nil
+            // The benchmark is a developer tool that is not part of the app. It prints made-up sentences.
+            if url.pathComponents.contains("DictationBench") { continue }
             XCTAssertFalse(hasPrint, "\(url.lastPathComponent) writes to stdout via print(")
             if text.contains("Logger(subsystem:") {
                 loggerFiles.append(url.lastPathComponent)
@@ -138,7 +140,7 @@ final class SourceHygieneTests: XCTestCase {
         defer { controller.hide() }
         var clicks = 0
         controller.panel.onClick = { clicks += 1 }
-        controller.render(.listening(levels: []))
+        controller.render(.listening)
         XCTAssertTrue(controller.panel.ignoresMouseEvents)
         controller.render(.idle)
         XCTAssertFalse(controller.panel.ignoresMouseEvents)
@@ -168,7 +170,7 @@ final class SourceHygieneTests: XCTestCase {
 
         // Deterministic Flow Bar metrics from design.md / VIEW-02.
         XCTAssertEqual(FlowBarMetrics.size(for: .idle), CGSize(width: 56, height: 8))
-        XCTAssertEqual(FlowBarMetrics.size(for: .listening(levels: [])), CGSize(width: 160, height: 36))
+        XCTAssertEqual(FlowBarMetrics.size(for: .listening), CGSize(width: 160, height: 36))
         XCTAssertEqual(FlowBarMetrics.size(for: .toast(String(repeating: "x", count: 100))).width, FlowBarMetrics.maxWidth)
         XCTAssertEqual(FlowBarMetrics.maxWidth, 340)
         let origin = FlowBarMetrics.origin(
@@ -177,7 +179,7 @@ final class SourceHygieneTests: XCTestCase {
         )
         XCTAssertEqual(origin.x, 640)
         XCTAssertEqual(origin.y, 24)
-        XCTAssertEqual(FlowBarState.listening(levels: []).accessibilityLabel, "Listening")
+        XCTAssertEqual(FlowBarState.listening.accessibilityLabel, "Listening")
         XCTAssertTrue(FlowBarState.hidden.accessibilityLabel.contains("hidden"))
         XCTAssertTrue(FlowBarState.midMeetingPaused.accessibilityLabel.contains("paused"))
     }
@@ -260,7 +262,7 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: true, hideDuringScreenShare: true), .hidden)
         XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: true, hideDuringScreenShare: false), .idle)
         XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.idle, isMeetingRecording: false, hideDuringScreenShare: true), .idle)
-        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.listening(levels: []), isMeetingRecording: true, hideDuringScreenShare: true), .listening(levels: []))
+        XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.listening, isMeetingRecording: true, hideDuringScreenShare: true), .listening)
         XCTAssertEqual(FlowBarVisibilityPolicy.effectiveState(.toast("saved"), isMeetingRecording: true, hideDuringScreenShare: true), .toast("saved"))
         XCTAssertTrue(FlowBarVisibilityPolicy.shouldHide(.idle, isMeetingRecording: true, hideDuringScreenShare: true))
         XCTAssertFalse(FlowBarVisibilityPolicy.shouldHide(.processing, isMeetingRecording: true, hideDuringScreenShare: true))
@@ -269,7 +271,7 @@ final class SourceHygieneTests: XCTestCase {
     func testSetupNavigationAndShortcutPickerAreDiscoverable() throws {
         let root = repoRoot()
         let settings = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/SettingsView.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains("Setup & Permissions…"))
+        XCTAssertTrue(settings.contains("Setup & Permissions"))
         XCTAssertTrue(settings.contains("actions.openOnboarding()"))
         let popover = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/MenuBarPopoverView.swift"), encoding: .utf8)
         XCTAssertTrue(popover.contains("actions.openMainWindow(.settings)"), "Setup is one step away, in Settings")
@@ -277,7 +279,7 @@ final class SourceHygieneTests: XCTestCase {
         let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/OnboardingView.swift"), encoding: .utf8)
         XCTAssertTrue(onboarding.contains("Push-to-talk key"))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
-        XCTAssertTrue(appMenu.contains("Onboarding & Permissions…"))
+        XCTAssertTrue(appMenu.contains("Onboarding & Permissions"))
     }
 
     // MARK: - TEST-001/HEM: clipboard & prompt-injection guards in source

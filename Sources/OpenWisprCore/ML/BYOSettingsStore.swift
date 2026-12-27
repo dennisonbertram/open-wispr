@@ -143,7 +143,7 @@ public final class BYODictationCleaner: DictationCleaning, @unchecked Sendable {
         let prompt = MLXQwenCleaner.cleanupPrompt(rawText: rawText, dictionary: dictionary)
         let fallback = localFallback
         let outcome = try await client.completeOrFallback(
-            systemPrompt: MLXQwenCleaner.systemPrompt,
+            systemPrompt: MLXQwenCleaner.providerPrompt,
             userPrompt: prompt,
             maxTokens: maxTokens,
             config: config

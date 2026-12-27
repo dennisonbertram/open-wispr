@@ -80,11 +80,15 @@ public enum ControlPermission {
         ),
         ControlPermissionStep(
             id: 2,
-            text: "Change OpenWispr from “Choose Apps” to “Control your entire Mac and all apps” (remove OpenWispr from the list, then re-add it and choose all apps). Or add each app you dictate into under Choose Apps."
+            text: "If OpenWispr is in the list, select it and click −. Then click + and add it again."
         ),
         ControlPermissionStep(
             id: 3,
-            text: "Restart OpenWispr, then recheck this page."
+            text: "Click “Override System Protections”. With “Choose Apps”, the shortcut and pasting may not work."
+        ),
+        ControlPermissionStep(
+            id: 4,
+            text: "Restart OpenWispr."
         )
     ]
 

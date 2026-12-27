@@ -44,7 +44,7 @@ public struct SettingsView: View {
         .navigationTitle("Settings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Setup & Permissions…", systemImage: "checklist") { actions.openOnboarding() }
+                Button("Setup & Permissions", systemImage: "checklist") { actions.openOnboarding() }
                     .labelStyle(.titleAndIcon)
                     .accessibilityLabel("Open setup and permissions")
             }
@@ -88,9 +88,9 @@ public struct SettingsView: View {
                 } else {
                     LabeledContent(kind.title) {
                         if kind == .systemAudio {
-                            Button("Test in Setup…") { actions.openOnboarding() }
+                            Button("Test in Setup") { actions.openOnboarding() }
                         } else if state == .notDetermined {
-                            Button("Set Up…") { actions.openOnboarding() }
+                            Button("Set Up") { actions.openOnboarding() }
                                 .accessibilityLabel("Set up \(kind.title)")
                         } else {
                             Button("Open Settings") { NSWorkspace.shared.open(kind.settingsDeepLink) }
@@ -147,7 +147,7 @@ public struct SettingsView: View {
             }
             GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
             HStack(spacing: 8) {
-                PaperButton("Allow All Apps…", role: .primary) {
+                PaperButton("Allow All Apps", role: .primary) {
                     NSWorkspace.shared.open(kind.settingsDeepLink)
                 }
                 .accessibilityLabel("Allow all apps for \(kind.title)")
@@ -162,7 +162,7 @@ public struct SettingsView: View {
     private var listenerStatusText: String {
         if model.hotkeyListenerActive {
             if accessibilityLimited {
-                return "The shortcut works, but only in the apps you chose. To dictate anywhere, change OpenWispr to “Control your entire Mac and all apps” in System & App Protection Override."
+                return "The shortcut works, but only in the apps you chose. To dictate anywhere, choose “Override System Protections” for OpenWispr in System & App Protection Override."
             }
             return "Ready. Hold your push-to-talk key and speak."
         }
@@ -181,7 +181,7 @@ public struct SettingsView: View {
 
     private var systemSettingsHint: String {
         if ControlPermission.usesProtectionOverride {
-            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). OpenWispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” by removing it with “−” and re-adding it with “+” (choosing all apps), or add each app you dictate into. Then click Restart OpenWispr so the change takes effect."
+            return "\(ControlPermission.guidance) OpenWispr is installed at \(Bundle.main.bundleURL.path)."
         }
         return "If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart OpenWispr so the change takes effect."
     }
@@ -376,7 +376,7 @@ public struct SettingsView: View {
                     if !viewModel.obsidianFolder.isEmpty {
                         Button("Clear") { viewModel.clearObsidianFolder() }
                     }
-                    Button("Choose…") { chooseObsidianFolder() }
+                    Button("Choose") { chooseObsidianFolder() }
                 }
             } label: {
                 rowLabel("Obsidian export folder", "Finished meetings are saved here as Markdown.")
@@ -403,7 +403,7 @@ public struct SettingsView: View {
     private var uninstallSection: some View {
         Section {
             LabeledContent {
-                Button("Erase…", role: .destructive) { viewModel.requestWipe() }
+                Button("Erase", role: .destructive) { viewModel.requestWipe() }
                     .tint(EditorialPaper.accentDangerText)
                     .foregroundStyle(EditorialPaper.accentDangerText)
                     .accessibilityLabel("Uninstall OpenWispr and wipe all data")

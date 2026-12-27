@@ -62,6 +62,15 @@ public final class AudioRingBuffer: @unchecked Sendable {
         }
     }
 
+    /// The newest `length` samples, oldest first. Shorter while the buffer is still filling.
+    public func latest(_ length: Int) -> [Float] {
+        storage.withLock { state in
+            var tail = state
+            tail.count = min(state.count, max(0, length))
+            return Self.read(tail, capacity: capacity)
+        }
+    }
+
     public func clear() {
         storage.withLock { state in
             state.head = 0

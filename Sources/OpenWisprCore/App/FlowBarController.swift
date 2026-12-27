@@ -8,13 +8,15 @@ public final class FlowBarController {
     public private(set) var currentState: FlowBarState
     /// Called after an auto-dismissing toast/error returns to idle.
     public var onAutoDismiss: (() -> Void)?
+    /// Live microphone levels for the waveform: takes the number of bars.
+    public var levels: (Int) -> [CGFloat] = { _ in [] }
 
     private var dismissTask: Task<Void, Never>?
 
     public init(initialState: FlowBarState = .idle) {
         self.currentState = initialState
         self.panel = FlowBarPanel(size: FlowBarMetrics.size(for: initialState))
-        let hosting = NSHostingView(rootView: FlowBarView(state: initialState) { [weak panel] in panel?.onClick?() })
+        let hosting = NSHostingView(rootView: FlowBarView(state: initialState, openHistory: { [weak panel] in panel?.onClick?() }))
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         panel.setFrame(frame(for: initialState), display: false)
@@ -34,7 +36,7 @@ public final class FlowBarController {
 
         let targetFrame = frame(for: state)
         if let hosting = panel.contentView as? NSHostingView<FlowBarView> {
-            hosting.rootView = FlowBarView(state: state) { [weak panel] in panel?.onClick?() }
+            hosting.rootView = FlowBarView(state: state, levels: levels, openHistory: { [weak panel] in panel?.onClick?() })
         }
 
         if panel.isVisible {

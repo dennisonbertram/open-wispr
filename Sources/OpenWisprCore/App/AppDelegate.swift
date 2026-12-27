@@ -487,14 +487,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             self?.prepareDictationModels()
             self?.logger.log(.audioEngine, detail: "ptt capture started")
         }
+        flowBar?.levels = { capture.levels($0) }
         hotkeyCoordinator.cancelAudioCapture = {
             capture.cancel()
         }
+        // One entry per released key, taken in the same order.
+        var recordings: [[Float]] = []
+        hotkeyCoordinator.endAudioCapture = { recordings.append(capture.stopAndDrain()) }
         hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
+            let samples = recordings.isEmpty ? [] : recordings.removeFirst()
             guard let self else {
                 return nil
             }
-            let samples = capture.stopAndDrain()
             self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
             guard !samples.isEmpty else {
                 return nil
@@ -1166,7 +1170,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     showFlowBarToast("Permissions are on. Dictation is ready.")
                 } else {
                     startHotkeyRetryIfNeeded()
-                    showFlowBarToast("Permissions are on. Starting the shortcut…")
+                    showFlowBarToast("Permissions are on. Starting the shortcut")
                 }
             } else {
                 showFlowBarToast("Some permissions are still off")

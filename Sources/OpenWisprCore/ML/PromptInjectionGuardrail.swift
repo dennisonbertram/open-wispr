@@ -4,6 +4,7 @@ public enum GuardrailReason: Equatable, Sendable {
     case tokenDivergence(rawTokens: Int, cleanedTokens: Int)
     case refusalPrefix(String)
     case emptyOutput
+    case newWords(Int)
 }
 
 public enum GuardrailDecision: Equatable, Sendable {
@@ -66,6 +67,18 @@ public enum PromptInjectionGuardrail {
             result = result.replacingOccurrences(of: "<\(tag)>", with: "&lt;\(tag)&gt;", options: [.caseInsensitive])
         }
         return result
+    }
+
+    /// Editing removes words. Many new ones mean the model answered or translated instead.
+    /// Returns how many there are, or nil if the number is normal.
+    static func newWords(raw: String, cleaned: String, dictionary: [DictionaryEntry]) -> Int? {
+        func words(_ text: String) -> [String] {
+            text.lowercased().filter { !"'’".contains($0) }.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+        }
+        let known = Set(words(raw) + dictionary.flatMap { words($0.replacement) })
+        let written = words(cleaned)
+        let new = written.filter { !known.contains($0) }.count
+        return new > max(2, written.count / 3) ? new : nil
     }
 
     /// Normalizes curly typographic apostrophes/quotes for refusal-prefix matching.

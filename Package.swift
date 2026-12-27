@@ -43,6 +43,14 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        // Measures dictation accuracy and speed. Run it with Scripts/bench.sh.
+        .executableTarget(
+            name: "DictationBench",
+            dependencies: ["OpenWisprCore"],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "OpenWisprCoreTests",
             dependencies: ["OpenWisprCore"],

@@ -61,7 +61,7 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
    - **Idle:** `56px × 8px` quiet dark capsule (optionally hidden in Settings).
    - **Listening:** Expands smoothly (`160px × 36px`) with 9 live audio-reactive vertical bars + keycap hint (`fn`).
    - **Warming:** Shows subtle pulse + `"Getting ready"`, while audio capture runs immediately in parallel.
-   - **Processing:** 3 animated dots + `"Cleaning…"`.
+   - **Processing:** 3 animated dots + `"Tidying up"`. Buttons, menus and status text never end in "…".
    - **Mid-Meeting Pause:** Shows `fn` waveform + tiny `"Meeting mic paused"` tag.
    - **Toast / Error:** Expands to fit concise 1-line message (`"Hold the key while you speak"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.
 2. **Meeting Detection Banner (`VIEW-02`):**

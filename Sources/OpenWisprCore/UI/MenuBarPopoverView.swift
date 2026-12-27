@@ -121,7 +121,7 @@ public struct MenuBarPopoverView: View {
                 actions.openMainWindow(.history)
             }
             Spacer(minLength: 0)
-            PaperButton("Settings…", role: .ghost) {
+            PaperButton("Settings", role: .ghost) {
                 actions.openMainWindow(.settings)
             }
             .keyboardShortcut(",", modifiers: .command)

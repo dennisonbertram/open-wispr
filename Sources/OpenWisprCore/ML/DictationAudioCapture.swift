@@ -28,6 +28,10 @@ public final class DictationAudioCapture: @unchecked Sendable {
 
     private let buffer: ColdStartDictationBuffer
     private let engine = AVAudioEngine()
+    private var sink: AVAudioSinkNode?
+    private var configurationObserver: (any NSObjectProtocol)?
+    /// Converts and stores audio off the real-time thread, in order.
+    private let queue = DispatchQueue(label: "com.openwispr.dictation-audio", qos: .userInteractive)
     private let targetFormat: AVAudioFormat
     private let converterLock = OSAllocatedUnfairLock<AVAudioConverter?>(initialState: nil)
     private let running = OSAllocatedUnfairLock<Bool>(initialState: false)
@@ -41,6 +45,19 @@ public final class DictationAudioCapture: @unchecked Sendable {
             channels: 1,
             interleaved: false
         )!
+        // The engine stops by itself when the microphone changes, for example to a headset.
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.isRunning, !self.engine.isRunning else { return }
+            self.disconnect()
+            let reconnected = self.connect()
+            self.logger.log(.audioEngine, detail: "dictation microphone changed reconnected=\(reconnected)")
+        }
+    }
+
+    deinit {
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
     }
 
     public var isRunning: Bool { running.withLock { $0 } }
@@ -51,7 +68,17 @@ public final class DictationAudioCapture: @unchecked Sendable {
             return
         }
         buffer.beginCapture()
+        if connect() {
+            running.withLock { $0 = true }
+            logger.log(.audioEngine, detail: "dictation capture started")
+        } else {
+            buffer.cancel()
+            logger.log(.audioEngine, detail: "dictation capture failed")
+        }
+    }
 
+    /// Starts the engine with the current microphone. Audio already recorded is kept.
+    private func connect() -> Bool {
         let inputNode = engine.inputNode
         let preferBuiltIn = UserDefaults.standard.bool(forKey: AppPreferenceKeys.preferBuiltInMic)
         if let deviceID = MeetingMicCapture.preferredInputDeviceID(preferBuiltIn: preferBuiltIn),
@@ -71,9 +98,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
         // Capture the raw microphone input instead.
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            buffer.cancel()
-            logger.log(.audioEngine, detail: "dictation capture unavailable")
-            return
+            return false
         }
 
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
@@ -82,20 +107,24 @@ public final class DictationAudioCapture: @unchecked Sendable {
         let converter: AVAudioConverter? = needsConversion ? AVAudioConverter(from: inputFormat, to: targetFormat) : nil
         converterLock.withLock { $0 = converter }
 
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] pcmBuffer, _ in
-            self?.handleTap(pcmBuffer)
+        // A tap delivers about 100 ms at a time and drops the unfinished part on stop, which cuts off
+        // the last word. A sink node delivers every few milliseconds.
+        let sink = AVAudioSinkNode { [weak self] _, frameCount, list in
+            guard let self, let copy = Self.copy(list, frames: frameCount, format: inputFormat) else { return noErr }
+            self.queue.async { self.store(copy.buffer) }
+            return noErr
         }
+        self.sink = sink
+        engine.attach(sink)
+        engine.connect(inputNode, to: sink, format: inputFormat)
         engine.prepare()
         do {
             try engine.start()
-            running.withLock { $0 = true }
-            logger.log(.audioEngine, detail: "dictation capture started")
+            return true
         } catch {
-            inputNode.removeTap(onBus: 0)
+            removeSink()
             converterLock.withLock { $0 = nil }
-            buffer.cancel()
-            logger.log(.audioEngine, detail: "dictation capture failed")
+            return false
         }
     }
 
@@ -109,7 +138,6 @@ public final class DictationAudioCapture: @unchecked Sendable {
     /// Cancels capture and discards buffered audio (short tap / screen lock).
     public func cancel() {
         stopEngine()
-        let discarded = buffer.ringBuffer.count
         buffer.cancel()
     }
 
@@ -118,23 +146,68 @@ public final class DictationAudioCapture: @unchecked Sendable {
             converterLock.withLock { $0 = nil }
             return
         }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        disconnect()
         running.withLock { $0 = false }
+    }
+
+    private func disconnect() {
+        engine.stop()
+        removeSink()
+        queue.sync { store(nil) } // Wait for the last sounds, including those still in the converter.
         converterLock.withLock { $0 = nil }
     }
 
-    private func handleTap(_ input: AVAudioPCMBuffer) {
+    /// Loudness of the last `count` slices of 50 ms, oldest first, from 0 (silence) to 1.
+    public func levels(_ count: Int) -> [CGFloat] {
+        Self.levels(of: buffer.ringBuffer.latest(count * Self.levelSlice), count: count)
+    }
+
+    static let levelSlice = Int(sampleRate / 20)
+
+    static func levels(of samples: [Float], count: Int) -> [CGFloat] {
+        (0..<count).map { index in
+            let end = samples.count - (count - 1 - index) * levelSlice
+            guard end > 0 else { return 0 }
+            let slice = samples[max(0, end - levelSlice)..<end]
+            let meanSquare = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
+            guard meanSquare > 0 else { return 0 }
+            // -55 dB is a quiet room, -12 dB is a loud voice close to the microphone.
+            return CGFloat(min(1, max(0, (10 * log10(meanSquare) + 55) / 43)))
+        }
+    }
+
+    private func removeSink() {
+        guard let sink else { return }
+        engine.disconnectNodeInput(sink)
+        engine.detach(sink)
+        self.sink = nil
+    }
+
+    private struct SendableBuffer: @unchecked Sendable { let buffer: AVAudioPCMBuffer }
+
+    private static func copy(_ list: UnsafePointer<AudioBufferList>, frames: AVAudioFrameCount, format: AVAudioFormat) -> SendableBuffer? {
+        guard frames > 0, let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        copy.frameLength = frames
+        let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+        for (from, to) in zip(source, UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)) {
+            guard let input = from.mData, let output = to.mData else { return nil }
+            memcpy(output, input, Int(min(from.mDataByteSize, to.mDataByteSize)))
+        }
+        return SendableBuffer(buffer: copy)
+    }
+
+    /// `nil` ends the recording and collects what the converter still holds.
+    private func store(_ input: AVAudioPCMBuffer?) {
         let converter = converterLock.withLock { $0 }
         if let converter {
-            let ratio = targetFormat.sampleRate / input.format.sampleRate
-            let capacity = AVAudioFrameCount(Double(input.frameLength) * ratio) + 32
+            let ratio = targetFormat.sampleRate / converter.inputFormat.sampleRate
+            let capacity = AVAudioFrameCount(Double(input?.frameLength ?? 4096) * ratio) + 32
             guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
             var conversionError: NSError?
-            let oneShot = OneShotInputBuffer(input)
+            let oneShot = input.map(OneShotInputBuffer.init)
             converter.convert(to: output, error: &conversionError) { _, status in
-                guard let next = oneShot.take() else {
-                    status.pointee = .noDataNow
+                guard let next = oneShot?.take() else {
+                    status.pointee = oneShot == nil ? .endOfStream : .noDataNow
                     return nil
                 }
                 status.pointee = .haveData
@@ -146,7 +219,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
                     buffer.append(Array(UnsafeBufferPointer(start: channel, count: count)))
                 }
             }
-        } else if let channel = input.floatChannelData?[0] {
+        } else if let input, let channel = input.floatChannelData?[0] {
             let count = Int(input.frameLength)
             if count > 0 {
                 buffer.append(Array(UnsafeBufferPointer(start: channel, count: count)))

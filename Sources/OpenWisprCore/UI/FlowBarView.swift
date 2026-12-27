@@ -4,10 +4,13 @@ import SwiftUI
 public struct FlowBarView: View {
     public let state: FlowBarState
 
+    private let levels: (Int) -> [CGFloat]
     private let openHistory: () -> Void
 
-    public init(state: FlowBarState, openHistory: @escaping () -> Void = {}) {
+    /// `levels` returns the loudness of the last moments of speech, oldest first, one value per bar.
+    public init(state: FlowBarState, levels: @escaping (Int) -> [CGFloat] = { _ in [] }, openHistory: @escaping () -> Void = {}) {
         self.state = state
+        self.levels = levels
         self.openHistory = openHistory
     }
 
@@ -23,12 +26,15 @@ public struct FlowBarView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .help("Open dictation history")
-            case let .listening(levels):
-                listeningPill(levels: levels)
+            case .listening:
+                WaveformBars(levels: levels, barCount: 9)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
             case .warming:
                 HStack(spacing: 8) {
                     PulsingDot()
-                    Text("Getting ready…")
+                    Text("Getting ready")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -38,7 +44,7 @@ public struct FlowBarView: View {
             case .processing:
                 HStack(spacing: 8) {
                     TypingDots()
-                    Text("Tidying up…")
+                    Text("Tidying up")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -47,7 +53,7 @@ public struct FlowBarView: View {
                 .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
             case .midMeetingPaused:
                 HStack(spacing: 10) {
-                    WaveformBars(levels: [], barCount: 7)
+                    WaveformBars(levels: levels, barCount: 7)
                     Text("Private: meeting mic is off")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
@@ -87,49 +93,30 @@ public struct FlowBarView: View {
         .accessibilityHint(state.opensHistory ? "Opens dictation history" : "")
         .accessibilityAction { if state.opensHistory { openHistory() } }
     }
-
-    private func listeningPill(levels: [CGFloat]) -> some View {
-        WaveformBars(levels: levels, barCount: 9)
-        .padding(.horizontal, 14)
-        .frame(height: 36)
-        .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
-    }
 }
 
-/// 9-bar audio-reactive waveform. Bars thicken left to right, like the logo. When `levels` is empty or all zero, a calm
-/// deterministic animation runs so the pill still feels alive.
-public struct WaveformBars: View {
-    public let levels: [CGFloat]
-    public let barCount: Int
+/// The microphone's live level, newest sound on the right. Bars thicken left to right, like the logo.
+/// Silence is flat, so moving bars always mean the app hears something.
+struct WaveformBars: View {
+    let levels: (Int) -> [CGFloat]
+    let barCount: Int
 
-    public init(levels: [CGFloat], barCount: Int = 9) {
-        self.levels = levels
-        self.barCount = barCount
-    }
-
-    public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { _ in
+            let current = levels(barCount)
             HStack(alignment: .center, spacing: 3) {
                 ForEach(0..<barCount, id: \.self) { index in
                     Capsule()
                         .fill(EditorialPaper.textPrimary)
-                        .frame(width: 1.5 + 3 * CGFloat(index) / CGFloat(max(1, barCount - 1)), height: height(for: index, time: time))
+                        .frame(
+                            width: 1.5 + 3 * CGFloat(index) / CGFloat(max(1, barCount - 1)),
+                            height: 4 + 18 * (index < current.count ? current[index] : 0)
+                        )
                 }
             }
             .frame(height: 22, alignment: .center)
         }
         .accessibilityHidden(true)
-    }
-
-    private func height(for index: Int, time: TimeInterval) -> CGFloat {
-        if levels.count == barCount, levels.contains(where: { $0 > 0.01 }) {
-            let level = max(0, min(1, levels[index]))
-            return 4 + level * 18
-        }
-        let phase = time * 5.2 + Double(index) * 0.85
-        let wave = abs(sin(phase)) * 0.65 + abs(sin(phase * 0.53 + 1.1)) * 0.35
-        return 5 + CGFloat(wave) * 15
     }
 }
 
