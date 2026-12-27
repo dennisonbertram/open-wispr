@@ -59,6 +59,7 @@ fi
 chmod +x "$APP/Contents/MacOS/OpenWispr"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/brand/icon/OpenWispr.icns" "$ROOT/brand/icon/menu-bar.svg" "$APP/Contents/Resources/"
+rsync -a --exclude test "$ROOT/Extension/" "$APP/Contents/Resources/MeetExtension/"
 
 if [[ "$BUILT_WITH_XCODE" == "1" && ! -f "$APP/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]]; then
     echo "WARNING: MLX default.metallib missing from the app bundle; Qwen3-4B GPU inference may fail." >&2

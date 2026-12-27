@@ -75,6 +75,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 .purgeExpiredAudio()
         }
 
+        MeetExtension().refresh()
+
         flowBar = FlowBarController(initialState: .idle)
         menuBar = MenuBarController(model: model, actions: actions)
         mainWindow = MainWindowController(model: model, actions: actions)
@@ -640,11 +642,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             if let post = self.postMeetingDiarizer, post.diarizer != nil || post.transcriber != nil {
                 let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
                 let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
+                var meetSpeech: [MeetSpeech] = []
+                if let meeting = try? database?.meeting(id: meetingID), let audioDir = meeting.audioDir,
+                   ![MeetingPlatform.zoom, .slackHuddle].map(\.rawValue).contains(meeting.platform) {
+                    meetSpeech = await Task.detached {
+                        MeetSpeakerNames.speech(inAudioDirectory: URL(fileURLWithPath: audioDir, isDirectory: true))
+                    }.value
+                }
                 if !remoteSamples.isEmpty || !micSamples.isEmpty {
                     changed = await post.processMeeting(
                         meetingID: meetingID,
                         remoteSamples: remoteSamples,
-                        youSamples: micSamples
+                        youSamples: micSamples,
+                        meetSpeech: meetSpeech
                     )
                 }
                 if let meeting = try? database?.meeting(id: meetingID), meeting.roomDiarize, !micSamples.isEmpty {

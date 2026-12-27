@@ -25,5 +25,8 @@ jobs:
       - name: Swift version
         run: swift --version
 
+      - name: Test the Chrome extension
+        run: node --test Extension/test/tracker.test.mjs
+
       - name: Run tests
         run: swift test --scratch-path .build-ci

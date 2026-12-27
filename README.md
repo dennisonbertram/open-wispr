@@ -26,6 +26,7 @@ OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 - **Push-to-talk that behaves** — Hold `fn` or a custom shortcut. Cold-start capture keeps the first words while the model wakes. Clipboard-preserving insertion restores your pasteboard, and clipboard managers stay untouched.
 - **Meetings without Screen Recording** — CoreAudio Process Taps capture mic + remote call audio; no bot joins, no screen capture. Zoom, Google Meet, and Slack Huddle are detected automatically with a countdown banner, or start a manual recording.
 - **Speaker-aware transcripts** — `You` is always the microphone channel; remote speakers are separated on-device. Rename speakers and voiceprints reconnect them next time.
+- **Names from Google Meet** — A small Chrome extension passes on who Meet shows as speaking, so transcripts say “Ana” in place of “Speaker 2”. Turn it on in Settings → Google Meet.
 - **Summaries, search, export** — Local Qwen summaries for key topics, decisions, and action items; SQLite FTS5 search across meetings; Markdown export.
 - **Personal dictionary** — Teach names, products, and acronyms; corrections apply after transcription.
 - **BYO cloud only when you ask** — Optionally route cleanup or summaries to Anthropic, an OpenAI-compatible endpoint, or Ollama. Keys stay in macOS Keychain, and the privacy pill always shows the exact active routing.
