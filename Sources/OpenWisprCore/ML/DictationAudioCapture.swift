@@ -147,8 +147,8 @@ public final class DictationAudioCapture: @unchecked Sendable {
             let slice = samples[max(0, end - levelSlice)..<end]
             let meanSquare = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
             guard meanSquare > 0 else { return 0 }
-            // -55 dB is a quiet room, -20 dB is a clear voice close to the microphone.
-            return CGFloat(min(1, max(0, (10 * log10(meanSquare) + 55) / 35)))
+            // -55 dB is a quiet room, -12 dB is a loud voice close to the microphone.
+            return CGFloat(min(1, max(0, (10 * log10(meanSquare) + 55) / 43)))
         }
     }
 

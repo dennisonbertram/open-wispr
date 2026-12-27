@@ -491,7 +491,7 @@ final class DictationPipelineTests: XCTestCase {
 
     func testWaveformFollowsTheMicrophone() {
         let slice = DictationAudioCapture.levelSlice
-        let quiet = [Float](repeating: 0, count: slice), loud = [Float](repeating: 0.2, count: slice)
+        let quiet = [Float](repeating: 0, count: slice), loud = [Float](repeating: 0.3, count: slice)
         XCTAssertEqual(DictationAudioCapture.levels(of: quiet + quiet, count: 2), [0, 0], "Silence must stay flat")
         XCTAssertEqual(DictationAudioCapture.levels(of: quiet + loud, count: 2), [0, 1], "The newest sound is last")
         XCTAssertEqual(DictationAudioCapture.levels(of: loud, count: 3), [0, 0, 1], "Bars without sound yet are flat")
