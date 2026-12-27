@@ -41,8 +41,11 @@ public final class FlowBarController {
 
         if panel.isVisible {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                // Swells a little past its size when it starts listening.
+                context.duration = state == .listening ? 0.32 : 0.16
+                context.timingFunction = state == .listening
+                    ? CAMediaTimingFunction(controlPoints: 0.2, 1.4, 0.4, 1)
+                    : CAMediaTimingFunction(name: .easeInEaseOut)
                 panel.animator().setFrame(targetFrame, display: true)
             }
         } else {

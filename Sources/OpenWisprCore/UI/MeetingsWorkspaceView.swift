@@ -16,6 +16,7 @@ public struct MeetingsWorkspaceView: View {
     @State private var hasLoaded = false
     @State private var detailTab: MeetingDetailTab = .summary
     @State private var highlightedTurnID: String?
+    @EnvironmentObject private var landscape: LandscapeState
     @Binding private var searchPresented: Bool
 
     public init(model: AppModel, actions: AppActions, searchPresented: Binding<Bool>) {
@@ -39,7 +40,11 @@ public struct MeetingsWorkspaceView: View {
             .navigationSubtitle(subtitle)
             .searchable(text: $model.searchQuery, isPresented: $searchPresented, placement: .toolbar, prompt: "Search meetings")
             .toolbar { toolbarItems }
-            .onAppear { performSearch(); hasLoaded = true }
+            .onAppear {
+                performSearch()
+                if model.selectedMeetingID == nil { model.selectMeeting(results.hits.first?.meeting.id) }
+                hasLoaded = true
+            }
             .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection(); showMatchInOpenMeeting() }
             .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
@@ -101,6 +106,7 @@ public struct MeetingsWorkspaceView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
+            .background(EditorialPaper.ground.opacity(0.88), in: .rect(cornerRadius: GlassDesign.calloutRadius))
             .padding(.horizontal, 10)
             .padding(.top, 8)
             .accessibilityLabel("Warning: \(alert)")
@@ -132,6 +138,11 @@ public struct MeetingsWorkspaceView: View {
                 actionTitle: "Record Meeting",
                 action: actions.startRecording
             )
+            .landscapeAbove(landscape)
+            .onAppear {
+                landscape.start = 0
+                landscape.show(VoiceMap())
+            }
         } else if results.hits.isEmpty {
             EmptyStateView(
                 symbol: "magnifyingglass",
@@ -153,15 +164,18 @@ public struct MeetingsWorkspaceView: View {
                     }
                 )) {
                     ForEach(results.hits, id: \.meeting.id) { hit in
-                        MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, recordingStartedAt: model.recordingStartedAt)
+                        MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, model: model)
                             .tag(hit.meeting.id)
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
                 .frame(width: 280)
-                Divider()
+                // Frosted, so titles stay readable over the landscape.
+                .background { EditorialPaper.ground.opacity(0.74).background(.ultraThinMaterial).ignoresSafeArea(edges: .vertical) }
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { landscape.start = $0 }
             }
         }
     }
@@ -237,7 +251,8 @@ public struct MeetingsWorkspaceView: View {
 private struct MeetingRow: View {
     let meeting: Meeting
     let matchedText: String?
-    let recordingStartedAt: Date?
+    @ObservedObject var model: AppModel
+    @State private var map: VoiceMap?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -246,7 +261,7 @@ private struct MeetingRow: View {
                 .lineLimit(2)
             if meeting.statusValue == .recording {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    RecordingStatus(startedAt: recordingStartedAt, now: context.date)
+                    RecordingStatus(startedAt: model.recordingStartedAt, now: context.date)
                 }
             } else {
                 Text(details)
@@ -258,9 +273,21 @@ private struct MeetingRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            if meeting.statusValue == .recording {
+                TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                    VoiceStrip(map: VoiceMap(live: model.liveLevels()))
+                }
+            } else {
+                VoiceStrip(map: map ?? VoiceMap())
+            }
         }
         .font(.subheadline)
         .padding(.vertical, 6)
+        .task(id: model.dataRevision) {
+            guard let database = model.database, meeting.statusValue != .recording else { return }
+            let id = meeting.id
+            map = await Task.detached { try? database.voiceMap(meetingID: id) }.value
+        }
         .accessibilityElement(children: .combine)
     }
 
@@ -269,6 +296,29 @@ private struct MeetingRow: View {
         if let duration = meeting.durationMs { parts.append(DurationFormatter.shortDuration(duration)) }
         parts.append(meeting.platformValue.rawValue)
         return parts.joined(separator: " · ")
+    }
+}
+
+/// The meeting's landscape at list size. Bars thicken left to right, like the logo.
+private struct VoiceStrip: View {
+    let map: VoiceMap
+    private static let bars = 44
+
+    var body: some View {
+        Canvas { context, size in
+            let pitch = size.width / CGFloat(Self.bars)
+            for bar in 0..<Self.bars {
+                let voices = map.voices[(bar * 2 + 1) * VoiceMap.steps / (Self.bars * 2)]
+                let person = voices.indices.max { voices[$0] < voices[$1] }!
+                let width = 1 + 1.8 * CGFloat(bar) / CGFloat(Self.bars)
+                let height = max(width, size.height * CGFloat(voices[person]))
+                let rect = CGRect(x: (CGFloat(bar) + 0.5) * pitch - width / 2, y: (size.height - height) / 2, width: width, height: height)
+                context.fill(Capsule().path(in: rect), with: .color(EditorialPaper.voices[person]))
+            }
+        }
+        .frame(height: 18)
+        .padding(.top, 5)
+        .accessibilityHidden(true)
     }
 }
 

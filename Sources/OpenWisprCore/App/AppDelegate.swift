@@ -71,8 +71,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         byoClient = OptionalBYOClient(keychain: keychainStore)
         refreshPrivacyStatus()
         if let openedDatabase {
-            AudioRetentionService(database: openedDatabase, dataRoot: DatabaseManager.defaultDataDirectory())
-                .purgeExpiredAudio()
+            // Loudness has to be measured before old audio is deleted.
+            Task.detached(priority: .utility) { [weak model] in
+                let added = VoiceLevels.saveMissing(database: openedDatabase)
+                AudioRetentionService(database: openedDatabase, dataRoot: DatabaseManager.defaultDataDirectory())
+                    .purgeExpiredAudio()
+                if added { await model?.bumpDataRevision() }
+            }
         }
 
         MeetExtension().refresh()
@@ -541,6 +546,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         guard let database else { return }
         let controller = MeetingCaptureController(database: database)
         meetingCapture = controller
+        model.liveLevels = { controller.levels }
         let engine = DualChannelAudioEngine(controller: controller)
         engine.onNotice = { [weak self] message in
             self?.model.meetingAlert = message
@@ -639,6 +645,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             defer { self?.pendingPostProcessing.remove(meetingID) }
             guard let self else { return }
             var changed = false
+            if let database {
+                await Task.detached { VoiceLevels.save(meetingID: meetingID, database: database) }.value
+                self.model.bumpDataRevision()
+            }
             if let post = self.postMeetingDiarizer, post.diarizer != nil || post.transcriber != nil {
                 let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
                 let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []

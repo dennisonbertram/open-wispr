@@ -20,6 +20,8 @@ public struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background { EditorialPaper.ground.opacity(0.4).ignoresSafeArea() }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 // Healthy permissions need no badge; only show it when something is wrong.

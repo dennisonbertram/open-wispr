@@ -482,9 +482,43 @@ public extension DatabaseManager {
 // MARK: - Bulk wipe
 
 public extension DatabaseManager {
+    func saveVoiceLevels(_ levels: VoiceLevels, meetingID: String) throws {
+        try dbPool.write { db in
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO meeting_levels (meeting_id, you, remote) VALUES (?, ?, ?)",
+                arguments: [meetingID, Data(levels.you), Data(levels.remote)]
+            )
+        }
+    }
+
+    func voiceLevels(meetingID: String) throws -> VoiceLevels? {
+        try dbPool.read { db in
+            try Row.fetchOne(db, sql: "SELECT you, remote FROM meeting_levels WHERE meeting_id = ?", arguments: [meetingID])
+                .map { VoiceLevels(you: [UInt8]($0["you"] as Data), remote: [UInt8]($0["remote"] as Data)) }
+        }
+    }
+
+    /// Finished meetings that still have audio but were never measured.
+    func meetingIDsWithoutVoiceLevels() throws -> [String] {
+        try dbPool.read { db in
+            try String.fetchAll(db, sql: """
+            SELECT id FROM meetings
+            WHERE status = 'completed' AND audio_dir IS NOT NULL AND audio_deleted_at IS NULL
+              AND id NOT IN (SELECT meeting_id FROM meeting_levels)
+            """)
+        }
+    }
+
+    func voiceMap(meetingID: String) throws -> VoiceMap {
+        VoiceMap(turns: try turns(meetingID: meetingID), levels: try voiceLevels(meetingID: meetingID))
+    }
+}
+
+public extension DatabaseManager {
     /// Removes every row from user-content tables (used by Uninstall / Wipe All Data).
     func wipeAllContent() throws {
         try dbPool.write { db in
+            try db.execute(sql: "DELETE FROM meeting_levels")
             try db.execute(sql: "DELETE FROM meetings")
             try db.execute(sql: "DELETE FROM turns")
             try db.execute(sql: "DELETE FROM voiceprints")

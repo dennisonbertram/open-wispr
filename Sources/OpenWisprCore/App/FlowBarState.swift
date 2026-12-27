@@ -78,7 +78,7 @@ public enum FlowBarMetrics {
         case .idle:
             return CGSize(width: 56, height: 8)
         case .listening:
-            return CGSize(width: 160, height: 36)
+            return CGSize(width: 196, height: 48)
         case .warming:
             return CGSize(width: 178, height: 36)
         case .processing:

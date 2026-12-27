@@ -81,6 +81,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
         var remoteFramesSinceFlush: Int64 = 0
         var youWindowSamples: [Float] = []
         var remoteWindowSamples: [Float] = []
+        var levels = VoiceLevels()
         var micMuted = false
         var privateDictationStartMs: Int64?
         var silentZeroStartMs: Int64?
@@ -182,6 +183,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
     // MARK: - Observable snapshot
 
     public var state: MeetingCaptureState { stateLock.withLock { $0.state } }
+    /// Loudness since this recording started or was resumed.
+    public var levels: VoiceLevels { stateLock.withLock { $0.levels } }
     public var isRecording: Bool { stateLock.withLock { $0.state.isRecording } }
     public var activeMeetingID: String? { stateLock.withLock { $0.meeting?.id } }
     public var isMicMutedForPrivateDictation: Bool { stateLock.withLock { $0.micMuted } }
@@ -240,6 +243,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.lastDraftTurnAtMs = now
             state.youFramesSinceFlush = 0
             state.remoteFramesSinceFlush = 0
+            state.levels = VoiceLevels()
             state.micMuted = false
             state.privateDictationStartMs = nil
             state.silentZeroStartMs = nil
@@ -343,10 +347,12 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 let silence = [Float](repeating: 0, count: samples.count)
                 try? store.append(silence, channel: .you, atMs: now)
                 state.youWindowSamples.append(contentsOf: silence)
+                state.levels.append(silence, channel: .you)
             } else {
                 try? store.append(samples, channel: .you, atMs: now)
                 state.youFramesSinceFlush += Int64(samples.count)
                 state.youWindowSamples.append(contentsOf: samples)
+                state.levels.append(samples, channel: .you)
             }
             tickLocked(state: &state, atMs: now)
         }
@@ -363,6 +369,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             try? store.append(samples, channel: .remote, atMs: now)
             state.remoteFramesSinceFlush += Int64(samples.count)
             state.remoteWindowSamples.append(contentsOf: samples)
+            state.levels.append(samples, channel: .remote)
 
             let bitExactZero = samples.allSatisfy { $0 == 0 }
             if state.targetRunningOutput && bitExactZero {
@@ -629,6 +636,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.lastDraftTurnAtMs = now
             state.youFramesSinceFlush = 0
             state.remoteFramesSinceFlush = 0
+            state.levels = VoiceLevels()
             state.micMuted = false
             state.privateDictationStartMs = nil
             state.silentZeroStartMs = nil

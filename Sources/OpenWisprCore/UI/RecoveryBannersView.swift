@@ -53,6 +53,7 @@ public struct RecoveryBannersView: View {
         }
         .padding(12)
         .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
+        .background(EditorialPaper.ground.opacity(0.88), in: .rect(cornerRadius: GlassDesign.calloutRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(banner.title). \(banner.message)")
     }
