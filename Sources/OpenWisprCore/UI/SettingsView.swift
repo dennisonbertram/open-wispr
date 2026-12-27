@@ -53,7 +53,7 @@ public struct SettingsView: View {
             get: { viewModel.showWipeConfirmation },
             set: { if !$0 { viewModel.cancelWipe() } }
         )) {
-            WipeConfirmationSheet(viewModel: viewModel)
+            WipeConfirmationSheet(viewModel: viewModel, waitForModelLoading: actions.waitForModelLoading)
         }
         .onAppear {
             // Reflect the live app privacy state (e.g. after onboarding or validation).

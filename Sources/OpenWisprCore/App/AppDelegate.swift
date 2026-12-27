@@ -39,7 +39,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var diarizer: FluidAudioDiarizer?
     private var postMeetingDiarizer: PostMeetingDiarizer?
     private var pendingPostProcessing: Set<String> = []
-    private var onboardingKeysChanged = false
+    private var onboardingInitialKeys: (primary: OnboardingPTTKey, secondary: OnboardingPTTKey)?
+    /// Whether the open Setup window is the first run, not a later visit.
+    private var isFirstSetup = false
+    private var modelPreparation: Task<Void, Never>?
 
     // STEP-08: settings, BYO routing, privacy badges & wipe
     private let keychainStore: any KeychainStore = SystemKeychainStore()
@@ -249,9 +252,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             if let tcc = flowModel?.tcc { self?.updatePermissionHealth(tcc) }
             self?.attemptHotkeyStart()
         }
-        onboardingKeysChanged = false
+        onboardingInitialKeys = (flowModel.primaryPTTKey, flowModel.externalKeyboardFallback)
+        isFirstSetup = !flowModel.isComplete
         flowModel.onHotkeySelectionChanged = { [weak self] in
-            self?.onboardingKeysChanged = true
             self?.applyOnboardingHotkeySelection()
         }
         onboardingModel = flowModel
@@ -280,17 +283,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         if let onboarding = onboardingModel {
             let defaults = UserDefaults.standard
             // Setup can be opened again later. It must not undo choices made in Settings.
-            let isFirstSetup = defaults.object(forKey: AppPreferenceKeys.primaryPTTKey) == nil
-            if isFirstSetup || onboardingKeysChanged {
+            if isFirstSetup || onboarding.primaryPTTKey != onboardingInitialKeys?.primary {
                 defaults.set(Self.mapPTTKey(onboarding.primaryPTTKey).rawValue, forKey: AppPreferenceKeys.primaryPTTKey)
+            }
+            if isFirstSetup || onboarding.externalKeyboardFallback != onboardingInitialKeys?.secondary {
                 defaults.set(Self.mapPTTKey(onboarding.externalKeyboardFallback).rawValue, forKey: AppPreferenceKeys.secondaryPTTKey)
             }
             if isFirstSetup {
                 defaults.set(ActivationMode.hold.rawValue, forKey: AppPreferenceKeys.activationMode)
-                if onboarding.rawASRRecommended { defaults.set(true, forKey: AppPreferenceKeys.rawASROnly) }
-            } else if qwenCleaner == nil, onboarding.selectedTier == .full, onboarding.downloadPhase == .complete {
+                if onboarding.rawASRRecommended {
+                    defaults.set(true, forKey: AppPreferenceKeys.rawASROnly)
+                    defaults.set(true, forKey: AppPreferenceKeys.rawASRSetBySetup)
+                }
+            } else if defaults.bool(forKey: AppPreferenceKeys.rawASRSetBySetup), onboarding.selectedTier == .full, onboarding.downloadPhase == .complete {
                 // They just moved from Light to Full, so turn on the cleanup they downloaded.
                 defaults.set(false, forKey: AppPreferenceKeys.rawASROnly)
+                defaults.removeObject(forKey: AppPreferenceKeys.rawASRSetBySetup)
             }
             applyPreferences()
         }
@@ -431,6 +439,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         actions.openOnboarding = { [weak self] in
             self?.showOnboarding()
         }
+        actions.waitForModelLoading = { [weak self] in
+            self?.hotkeyCoordinator?.stop() // No new dictation can start another load.
+            await self?.modelPreparation?.value
+        }
         actions.prepareForWipe = { [weak self] in
             self?.prepareForWipe()
         }
@@ -489,7 +501,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
             if await !transcriber.isModelLoaded() {
-                self.model.flowBarState = .warming
+                if !Task.isCancelled { self.model.flowBarState = .warming }
                 await transcriber.prepare()
                 if !Task.isCancelled { self.model.flowBarState = .processing }
             }
@@ -514,7 +526,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func prepareDictationModels() {
         let pipeline = dictationPipeline
         let rawOnly = UserDefaults.standard.bool(forKey: AppPreferenceKeys.rawASROnly)
-        Task(priority: .userInitiated) { await pipeline?.prepare(rawOnly: rawOnly) }
+        modelPreparation = Task(priority: .userInitiated) { await pipeline?.prepare(rawOnly: rawOnly) }
     }
 
     // MARK: - STEP-05 meeting capture & auto-detection
@@ -777,7 +789,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         guard let flowModel = onboardingModel else { return }
         let current = currentHotkeyConfiguration()
         let primary = Self.pttKey(from: flowModel.primaryPTTKey)
-        var secondary: PTTKey? = Self.pttKey(from: flowModel.externalKeyboardFallback)
+        // An untouched second key keeps its setting, which can be None.
+        var secondary: PTTKey? = isFirstSetup || flowModel.externalKeyboardFallback != onboardingInitialKeys?.secondary
+            ? Self.pttKey(from: flowModel.externalKeyboardFallback)
+            : current.secondaryKey
         if secondary == primary { secondary = nil }
         let configuration = HotkeyConfiguration(
             activationMode: current.activationMode,

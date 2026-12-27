@@ -215,7 +215,11 @@ public final class AppModel: ObservableObject {
     public func markDictationInserted(id: String) {
         guard let index = dictations.firstIndex(where: { $0.id == id }) else { return }
         dictations[index].wasInserted = true
-        try? database?.markDictationInserted(id: id)
+        do {
+            try database?.markDictationInserted(id: id)
+        } catch {
+            logger.log(.databaseOpened, detail: "mark dictation inserted failed")
+        }
     }
 
     public func deleteDictation(id: String) {
@@ -267,6 +271,8 @@ public struct AppActions {
     public var applyHotkeyConfiguration: (HotkeyConfiguration) -> Void = { _ in }
     public var applyPreferences: () -> Void = {}
     public var openOnboarding: () -> Void = {}
+    /// Lets a model finish loading before its files are erased.
+    public var waitForModelLoading: () async -> Void = {}
     public var prepareForWipe: () -> Void = {}
     public var wipeDidComplete: (WipeSummary) -> Void = { _ in }
 

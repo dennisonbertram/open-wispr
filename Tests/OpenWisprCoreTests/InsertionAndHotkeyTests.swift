@@ -104,6 +104,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         probe: MockFocusProbe = MockFocusProbe(),
         bundleID: String? = "com.tinyspeck.slackmacgap",
         secureInput: Bool = false,
+        pasteSucceeds: Bool = true,
         log: EventLog,
         onWait: (@MainActor @Sendable () async -> Void)? = nil,
         onSleep: (@MainActor @Sendable () async -> Void)? = nil
@@ -118,7 +119,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
                 log.append("wait")
                 if let onWait { await onWait() }
             },
-            postPasteKeystroke: { log.append("paste") },
+            postPasteKeystroke: { log.append("paste"); return pasteSucceeds },
             sleep: { _ in
                 log.append("sleep")
                 if let onSleep { await onSleep() }
@@ -203,6 +204,18 @@ final class InsertionAndHotkeyTests: XCTestCase {
         }
         XCTAssertEqual(restoresWhenReported, 0)
         XCTAssertEqual(mock.restoreCalls, 1)
+    }
+
+    @MainActor
+    func testFailedPasteIsNotReportedAndRestoresTheClipboard() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let service = makeService(pasteboard: mock, pasteSucceeds: false, log: EventLog())
+        var reported = false
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400) { reported = true }
+        XCTAssertEqual(outcome, .unfocusedFallback)
+        XCTAssertFalse(reported)
+        XCTAssertEqual(mock.stringValue, "OLD_CLIPBOARD")
     }
 
     @MainActor
@@ -638,7 +651,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
             bundleIDProvider: { "com.tinyspeck.slackmacgap" },
             isSecureInputEnabled: { false },
             waitForModifierRelease: {},
-            postPasteKeystroke: {},
+            postPasteKeystroke: { true },
             sleep: { ms in await CursorInsertionDefaults.sleep(milliseconds: ms) }
         )
         let task = Task { @MainActor in

@@ -5,6 +5,8 @@ public enum AppPreferenceKeys {
     public static let onboardingComplete = "com.openwispr.onboardingComplete"
     public static let instantAutoStart = "com.openwispr.instantAutoStart"
     public static let rawASROnly = "com.openwispr.rawASROnly"
+    /// Set when Setup, not the user, turned cleanup off because Light has no cleanup model.
+    public static let rawASRSetBySetup = "com.openwispr.rawASRSetBySetup"
     public static let obsidianFolder = "com.openwispr.obsidianFolder"
     public static let activationMode = "com.openwispr.activationMode"
     public static let primaryPTTKey = "com.openwispr.primaryPTTKey"

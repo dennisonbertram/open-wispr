@@ -19,6 +19,7 @@ final class EchoDecoder: @unchecked Sendable {
 
     func generate(prompt: [Int], source: [Int], maxTokens: Int, context: ModelContext) throws -> [Int] {
         guard let last = prompt.last, maxTokens > 0 else { return [] }
+        try Task.checkCancellation() // Before the cache changes, so the next call can still reuse it.
         let shared = min(zip(cached, prompt).prefix { $0 == $1 }.count, prompt.count - 1)
         if cached.isEmpty {
             cache = context.model.newCache(parameters: nil)

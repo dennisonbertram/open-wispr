@@ -72,6 +72,8 @@ struct BYOSettingsSection: View {
 /// Confirmation modal showing the exact GB footprint before wiping everything (TEST-015).
 struct WipeConfirmationSheet: View {
     @ObservedObject var viewModel: SettingsViewModel
+    let waitForModelLoading: () async -> Void
+    @State private var isErasing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -92,8 +94,16 @@ struct WipeConfirmationSheet: View {
                 PaperButton("Cancel", role: .secondary) { viewModel.cancelWipe() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Cancel uninstall")
-                PaperButton("Erase Everything", role: .danger) { _ = viewModel.confirmWipe() }
-                    .accessibilityLabel("Confirm wipe all data")
+                    .disabled(isErasing)
+                PaperButton(isErasing ? "Erasing…" : "Erase Everything", role: .danger) {
+                    isErasing = true
+                    Task {
+                        await waitForModelLoading()
+                        _ = viewModel.confirmWipe()
+                    }
+                }
+                .accessibilityLabel("Confirm wipe all data")
+                .disabled(isErasing)
             }
         }
         .padding(20)
