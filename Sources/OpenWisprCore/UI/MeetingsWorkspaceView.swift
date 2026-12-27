@@ -33,6 +33,7 @@ public struct MeetingsWorkspaceView: View {
                     }
                     meetingAlertStrip
                 }
+                .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil ? 0 : 8)
             }
             .navigationTitle("Meetings")
             .navigationSubtitle(subtitle)
@@ -100,7 +101,7 @@ public struct MeetingsWorkspaceView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 10)
             .padding(.top, 8)
             .accessibilityLabel("Warning: \(alert)")
         }
@@ -112,9 +113,6 @@ public struct MeetingsWorkspaceView: View {
     }
 
     private var subtitle: String {
-        if model.isRecordingMeeting {
-            return matchCount.map { "Recording · \($0)" } ?? "Recording. Everything stays on this Mac."
-        }
         if let matchCount { return matchCount }
         let count = model.meetings.count
         return count == 1 ? "1 meeting" : "\(count) meetings"
@@ -248,9 +246,7 @@ private struct MeetingRow: View {
                 .lineLimit(2)
             if meeting.statusValue == .recording {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Label(recordingLabel(at: context.date), systemImage: "record.circle.fill")
-                        .monospacedDigit()
-                        .foregroundStyle(EditorialPaper.accentCoral)
+                    RecordingStatus(startedAt: recordingStartedAt, now: context.date)
                 }
             } else {
                 Text(details)
@@ -273,11 +269,6 @@ private struct MeetingRow: View {
         if let duration = meeting.durationMs { parts.append(DurationFormatter.shortDuration(duration)) }
         parts.append(meeting.platformValue.rawValue)
         return parts.joined(separator: " · ")
-    }
-
-    private func recordingLabel(at date: Date) -> String {
-        guard let recordingStartedAt else { return "Recording" }
-        return "Recording \(DurationFormatter.clock(Int64(date.timeIntervalSince(recordingStartedAt) * 1000)))"
     }
 }
 

@@ -8,6 +8,7 @@ public struct SettingsView: View {
     private let actions: AppActions
     @StateObject private var viewModel: SettingsViewModel
     @State private var permissions = TCCPreflightResult()
+    @State private var showsAdvanced = false
     private let permissionTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     public init(model: AppModel, actions: AppActions) {
@@ -32,7 +33,6 @@ public struct SettingsView: View {
 
     public var body: some View {
         Form {
-            privacySection
             permissionsSection
             shortcutsSection
             audioSection
@@ -73,14 +73,6 @@ public struct SettingsView: View {
         }
     }
 
-    private var privacySection: some View {
-        Section {
-            LabeledContent("Processing") { PrivacyPillView(status: viewModel.privacyStatus) }
-        } footer: {
-            footer("Everything runs on this Mac unless you add your own AI provider below.")
-        }
-    }
-
     // MARK: - Permissions
 
     private var permissionsSection: some View {
@@ -88,44 +80,44 @@ public struct SettingsView: View {
             Label(listenerStatusText, systemImage: listenerIcon)
                 .foregroundStyle(listenerStatusColor)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(PermissionKind.allCases) { kind in
+            // Granted permissions need no row; only what still needs a decision is listed.
+            ForEach(PermissionKind.allCases.filter { permissions.state(for: $0) != .granted }) { kind in
                 let state = permissions.state(for: kind)
                 if state == .limited {
                     limitedPermissionRow(kind: kind, state: state)
                 } else {
                     LabeledContent(kind.title) {
-                        HStack(spacing: 10) {
-                            Text(permissionLabel(kind: kind, state: state))
-                            if state == .granted {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(EditorialPaper.brandTeal)
-                                    .accessibilityHidden(true)
-                            } else {
-                                Button("Open Settings") { NSWorkspace.shared.open(kind.settingsDeepLink) }
-                                    .accessibilityLabel("Open \(kind.title) settings")
-                            }
+                        if kind == .systemAudio {
+                            Button("Test in Setup…") { actions.openOnboarding() }
+                        } else if state == .notDetermined {
+                            Button("Set Up…") { actions.openOnboarding() }
+                                .accessibilityLabel("Set up \(kind.title)")
+                        } else {
+                            Button("Open Settings") { NSWorkspace.shared.open(kind.settingsDeepLink) }
+                                .accessibilityLabel("Open \(kind.title) settings")
                         }
                     }
                 }
             }
-            LabeledContent("After changing a permission") {
-                HStack(spacing: 8) {
-                    Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
-                        .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
-                    Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
-                        .accessibilityLabel("Restart OpenWispr to apply permissions")
+            if needsPermissionHelp {
+                LabeledContent("After changing a permission") {
+                    HStack(spacing: 8) {
+                        Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
+                            .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
+                        Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
+                            .accessibilityLabel("Restart OpenWispr to apply permissions")
+                    }
                 }
             }
         } header: {
             Text("Permissions")
         } footer: {
-            // The long recovery instructions only matter while something is missing.
-            if !model.hotkeyListenerActive || accessibilityLimited {
-                footer(systemSettingsHint)
-            }
+            if needsPermissionHelp { footer(systemSettingsHint) }
         }
     }
 
+    /// Recovery help only matters while the shortcut is not fully working.
+    private var needsPermissionHelp: Bool { !model.hotkeyListenerActive || accessibilityLimited }
     private var accessibilityLimited: Bool { permissions.accessibility == .limited }
 
     /// Full-width vertical layout for the macOS 27.3+ “Choose Apps” state so the
@@ -245,7 +237,7 @@ public struct SettingsView: View {
                 }
             }
             .accessibilityLabel("Primary push-to-talk key")
-            Picker("Second external key", selection: Binding(
+            Picker("Second key", selection: Binding(
                 get: { viewModel.secondaryKey },
                 set: { viewModel.setSecondaryKey($0) }
             )) {
@@ -254,34 +246,37 @@ public struct SettingsView: View {
                     Text(key.displayName).tag(PTTKey?.some(key))
                 }
             }
-            .accessibilityLabel("Second external push-to-talk key")
+            .accessibilityLabel("Second push-to-talk key")
             if viewModel.isAltGrWarningVisible {
                 Label("Right Option is AltGr on ISO keyboards and may type special characters. Prefer Right ⌘ or F13–F19 if you use AltGr layouts.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(EditorialPaper.accentAmber)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("ISO AltGr warning for Right Option")
             }
-            LabeledContent {
-                HStack(spacing: 10) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(viewModel.pasteRestoreDelayMs) },
-                            set: { viewModel.setPasteRestoreDelay(Int($0.rounded())) }
-                        ),
-                        in: 150...800,
-                        step: 50
-                    )
-                    .frame(width: 160)
-                    .accessibilityLabel("Paste restore delay in milliseconds")
-                    Text("\(viewModel.pasteRestoreDelayMs) ms")
-                        .monospacedDigit()
-                        .frame(width: 52, alignment: .trailing)
-                }
-            } label: {
-                rowLabel("Restore clipboard after", "How long to wait after pasting before your previous clipboard comes back. The default is 400 ms.")
-            }
-            toggle("Start meeting recordings automatically", "Skips the 10-second countdown when a meeting is detected.", isOn: viewModel.instantAutoStart) { viewModel.setInstantAutoStart($0) }
+            toggle("Start meeting recordings automatically", "Starts as soon as a call is detected, without asking.", isOn: viewModel.instantAutoStart) { viewModel.setInstantAutoStart($0) }
             toggle("Hide the Flow Bar while recording a meeting", "Keeps it out of view when you share your screen.", isOn: viewModel.hideFlowBarDuringScreenShare) { viewModel.setHideFlowBarDuringScreenShare($0) }
+            DisclosureRow(title: "Advanced", isExpanded: $showsAdvanced)
+            if showsAdvanced {
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(viewModel.pasteRestoreDelayMs) },
+                                set: { viewModel.setPasteRestoreDelay(Int($0.rounded())) }
+                            ),
+                            in: 150...800,
+                            step: 50
+                        )
+                        .frame(width: 160)
+                        .accessibilityLabel("Restore clipboard after")
+                        Text(String(format: "%.2f s", Double(viewModel.pasteRestoreDelayMs) / 1000))
+                            .monospacedDigit()
+                            .frame(width: 52, alignment: .trailing)
+                    }
+                } label: {
+                    rowLabel("Restore clipboard after", "Raise this if an app pastes your old clipboard instead of your words.")
+                }
+            }
         }
     }
 
@@ -296,8 +291,8 @@ public struct SettingsView: View {
     private var audioSection: some View {
         Section {
             toggle("Prefer the built-in microphone for dictation", "Used for push-to-talk even when a headset is connected.", isOn: viewModel.preferBuiltInMicForPTT) { viewModel.setPreferBuiltInMic($0) }
-            if viewModel.micPriorityOrder.isEmpty {
-                LabeledContent("Microphone", value: "System Default")
+            if viewModel.micPriorityOrder.count < 2 {
+                LabeledContent("Microphone", value: viewModel.micPriorityOrder.first ?? "System Default")
             } else {
                 ForEach(Array(viewModel.micPriorityOrder.enumerated()), id: \.offset) { index, name in
                     LabeledContent("\(index + 1). \(name)") {
@@ -319,7 +314,7 @@ public struct SettingsView: View {
         } header: {
             Text("Microphones")
         } footer: {
-            footer("OpenWispr uses the first microphone in this list that is connected.")
+            if viewModel.micPriorityOrder.count > 1 { footer("OpenWispr uses the first one that is connected.") }
         }
     }
 
@@ -327,8 +322,8 @@ public struct SettingsView: View {
 
     @ViewBuilder
     private var aiSection: some View {
-        Section("AI Processing") {
-            toggle("Skip AI cleanup for dictation", "Fastest option. Text is inserted as transcribed, and your dictionary still applies.", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
+        Section {
+            toggle("Skip AI cleanup for dictation", "Faster. Your dictionary still applies.", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
             Picker("Meeting summaries", selection: Binding(
                 get: { viewModel.summaryProviderSelection },
                 set: { viewModel.setSummaryProviderSelection($0) }
@@ -347,6 +342,10 @@ public struct SettingsView: View {
                 }
             }
             .accessibilityLabel("Dictation Cleanup provider")
+        } header: {
+            Text("AI Processing")
+        } footer: {
+            footer("Everything runs on this Mac unless you add your own AI provider.")
         }
         BYOSettingsSection(viewModel: viewModel)
     }
@@ -389,17 +388,13 @@ public struct SettingsView: View {
                 }
             }
         }
-        Section("Saved Voices") {
-            if viewModel.savedVoiceprints.isEmpty {
-                Text("No saved voices. Turn on “Remember this voice” when you name a speaker.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(viewModel.savedVoiceprints) { voiceprint in
-                LabeledContent {
-                    Button("Forget") { viewModel.forgetVoiceprint(id: voiceprint.id) }
-                        .accessibilityLabel("Forget the voice of \(voiceprint.displayName)")
-                } label: {
-                    rowLabel(voiceprint.displayName, "\(voiceprint.sampleCount) sample\(voiceprint.sampleCount == 1 ? "" : "s")")
+        if !viewModel.savedVoiceprints.isEmpty {
+            Section("Saved Voices") {
+                ForEach(viewModel.savedVoiceprints) { voiceprint in
+                    LabeledContent(voiceprint.displayName) {
+                        Button("Forget") { viewModel.forgetVoiceprint(id: voiceprint.id) }
+                            .accessibilityLabel("Forget the voice of \(voiceprint.displayName)")
+                    }
                 }
             }
         }
@@ -409,6 +404,7 @@ public struct SettingsView: View {
         Section {
             LabeledContent {
                 Button("Erase…", role: .destructive) { viewModel.requestWipe() }
+                    .tint(EditorialPaper.accentDangerText)
                     .foregroundStyle(EditorialPaper.accentDangerText)
                     .accessibilityLabel("Uninstall OpenWispr and wipe all data")
             } label: {

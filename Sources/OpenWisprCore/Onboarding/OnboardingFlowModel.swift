@@ -138,6 +138,10 @@ public final class OnboardingFlowModel: ObservableObject {
             let expected = manifest.models(for: .full)
             if !expected.isEmpty, downloader.installedModels(for: .full).count == expected.count {
                 self.downloadPhase = .complete
+            } else if isComplete {
+                // Someone who set up with Light must not be sent the Full download on reopening.
+                let light = manifest.models(for: .light)
+                if !light.isEmpty, downloader.installedModels(for: .light).count == light.count { selectTier(.light) }
             }
         }
     }
@@ -223,7 +227,11 @@ public final class OnboardingFlowModel: ObservableObject {
         rawASRRecommended = tier == .light
         diskError = nil
         refreshDiskStatus()
-        if let status = diskStatus, status.isSufficient, case .error = downloadPhase {
+        guard !isDownloading else { return }
+        let expected = manifest?.models(for: tier).count ?? 0
+        if expected > 0, downloader?.installedModels(for: tier).count == expected {
+            downloadPhase = .complete
+        } else if downloadPhase == .complete || diskStatus?.isSufficient == true {
             downloadPhase = .idle
         }
     }
@@ -249,7 +257,6 @@ public final class OnboardingFlowModel: ObservableObject {
     public func performDownload() async {
         guard let downloader, let manifest else {
             let message = ModelManifestError.resourceMissing.errorDescription ?? "Model manifest unavailable."
-            lastError = message
             downloadPhase = .error(message)
             return
         }

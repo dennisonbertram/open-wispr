@@ -587,7 +587,8 @@ final class MeetingCaptureTests: XCTestCase {
         let slackInput = [AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap.helper", name: "Slack Helper", isRunningInput: true)]
         var currentProcesses: [AudioProcessSnapshot] = slackInput
         let detector = MeetingDetector(database: nil, scanner: { currentProcesses })
-        XCTAssertEqual(MeetingDetector.copyNoticeText, "I am taking local private meeting notes with OpenWispr (no bot, stays on my Mac).")
+        XCTAssertTrue(MeetingDetector.copyNotice(localOnly: true).contains("stay on my Mac"))
+        XCTAssertFalse(MeetingDetector.copyNotice(localOnly: false).contains("my Mac"), "A cloud summary leaves this Mac")
         XCTAssertEqual(MeetingDetector.countdownDurationMs, 10_000)
 
         detector.pollTick(atMs: 0)

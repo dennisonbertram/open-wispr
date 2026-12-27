@@ -531,7 +531,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         meetingBanner = MeetingBannerController(
             onStart: { [weak self] in self?.meetingDetector?.startPendingMeeting() },
             onCopyNotice: { [weak self] in
-                self?.meetingDetector?.copyNoticeToPasteboard()
+                self?.meetingDetector?.copyNoticeToPasteboard(localOnly: self?.model?.privacyStatus.isLocalOnly ?? false)
                 self?.showFlowBarToast("Copied meeting notice")
             },
             onIgnoreApp: { [weak self] in self?.meetingDetector?.ignorePendingApp() },
@@ -909,6 +909,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             if rememberVoice, let embedding {
                 postMeetingDiarizer?.embeddingCache.store(meetingID: meetingID, speakerName: to, embedding: embedding)
             }
+            if rememberVoice, !outcome.voiceprintSaved { showFlowBarToast("Name saved, but not the voice. There was no voice sample to keep.") }
             model.reloadVoiceprints()
             model.reloadMeetings()
             model.bumpDataRevision()
@@ -1077,7 +1078,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func handleDidWake() {
         refreshLaunchPreflight()
         if let controller = meetingCapture, case let .interrupted(meetingID) = controller.state {
-            model.meetingAlert = "Recording interrupted by sleep. Choose Resume or Finalize & Transcribe in the banner above."
+            model.meetingAlert = "Recording interrupted by sleep. Choose Resume or Finish & Transcribe above."
             model.selectedMeetingID = meetingID
         }
     }
@@ -1092,7 +1093,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.reloadMeetings()
                 model.selectedMeetingID = recovered.id
                 schedulePostMeetingDiarization(meetingID: recovered.id)
-                showFlowBarToast("Meeting recovered, with its audio and transcript")
+                showFlowBarToast("Meeting recovered")
             } else {
                 let now = EpochClock.nowMs()
                 try? database?.setMeetingStatus(id: id, status: .completed, endedAt: now)
@@ -1125,13 +1126,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 if hotkeyCoordinator?.isActive == true {
                     hotkeyRetryTimer?.invalidate()
                     hotkeyRetryTimer = nil
-                    showFlowBarToast("Permissions OK — fn dictation ready")
+                    showFlowBarToast("Permissions are on. Dictation is ready.")
                 } else {
                     startHotkeyRetryIfNeeded()
-                    showFlowBarToast("Permissions OK — enabling fn listener…")
+                    showFlowBarToast("Permissions are on. Starting the shortcut…")
                 }
             } else {
-                showFlowBarToast("Permissions still missing — follow the banner steps")
+                showFlowBarToast("Some permissions are still off")
             }
         case let .openSettings(kind):
             permissionsService.openSystemSettings(for: kind)
@@ -1141,7 +1142,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(hint, forType: .string)
-            showFlowBarToast("Copied tccutil reset command")
+            showFlowBarToast("Copied. Paste it into Terminal.")
         }
     }
 

@@ -108,7 +108,7 @@ public final class HotkeyCoordinator {
                 if let text, !text.isEmpty { saved = model.recordDictation(text, spokenAt: spokenAt) }
                 guard !Task.isCancelled else { return }
                 guard let text, !text.isEmpty else {
-                    model.flowBarState = .toast("Didn’t catch that. Hold fn and speak.")
+                    model.flowBarState = .toast("Didn’t catch that. Try again.")
                     AccessibilityAnnouncer.post("No speech detected.")
                     return
                 }
@@ -136,7 +136,7 @@ public final class HotkeyCoordinator {
             endMeetingPrivateDictation()
             cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
-            model.flowBarState = .toast("Hold fn while speaking")
+            model.flowBarState = .toast("Hold the key while you speak")
 
         case let .cancelDictation(reason):
             isDictating = false

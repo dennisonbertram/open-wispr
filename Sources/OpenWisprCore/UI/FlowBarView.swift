@@ -89,18 +89,7 @@ public struct FlowBarView: View {
     }
 
     private func listeningPill(levels: [CGFloat]) -> some View {
-        HStack(spacing: 10) {
-            WaveformBars(levels: levels, barCount: 9)
-            Text("fn")
-                .font(EditorialPaper.timestamp)
-                .foregroundStyle(EditorialPaper.textPrimary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(EditorialPaper.textPrimary.opacity(0.14))
-                )
-        }
+        WaveformBars(levels: levels, barCount: 9)
         .padding(.horizontal, 14)
         .frame(height: 36)
         .glassCapsuleChrome(tint: EditorialPaper.overlayTint)

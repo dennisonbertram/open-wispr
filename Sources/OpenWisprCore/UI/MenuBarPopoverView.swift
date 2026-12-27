@@ -41,23 +41,15 @@ public struct MenuBarPopoverView: View {
                     .font(EditorialPaper.sectionHeading)
                     .foregroundStyle(EditorialPaper.textPrimary)
                 Spacer(minLength: 0)
-                TCCHealthBadge(status: model.tccHealth)
+                if case .reset = model.tccHealth { TCCHealthBadge(status: model.tccHealth) }
             }
-            Text(statusLine)
+            if model.isRecordingMeeting {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    RecordingStatus(startedAt: model.recordingStartedAt, now: context.date)
+                }
                 .font(EditorialPaper.caption)
-                .foregroundStyle(model.isRecordingMeeting ? EditorialPaper.accentCoral : EditorialPaper.textPrimary)
-        }
-    }
-
-    private var statusLine: String {
-        if model.isRecordingMeeting {
-            if let started = model.recordingStartedAt {
-                let elapsed = Int64(Date().timeIntervalSince(started) * 1000)
-                return "● REC \(DurationFormatter.clock(elapsed))"
             }
-            return "● REC"
         }
-        return model.privacyStatus.isLocalOnly ? "Talk instead of type." : "Using your own AI provider"
     }
 
     @ViewBuilder

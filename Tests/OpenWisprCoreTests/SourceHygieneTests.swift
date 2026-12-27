@@ -177,7 +177,7 @@ final class SourceHygieneTests: XCTestCase {
         )
         XCTAssertEqual(origin.x, 640)
         XCTAssertEqual(origin.y, 24)
-        XCTAssertEqual(FlowBarState.listening(levels: []).accessibilityLabel, "Listening. Hold fn and speak.")
+        XCTAssertEqual(FlowBarState.listening(levels: []).accessibilityLabel, "Listening")
         XCTAssertTrue(FlowBarState.hidden.accessibilityLabel.contains("hidden"))
         XCTAssertTrue(FlowBarState.midMeetingPaused.accessibilityLabel.contains("paused"))
     }
@@ -276,8 +276,6 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(popover.contains("actions.openOnboarding()"))
         let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/OnboardingView.swift"), encoding: .utf8)
         XCTAssertTrue(onboarding.contains("Push-to-talk key"))
-        XCTAssertTrue(onboarding.contains("Selected shortcut:"))
-        XCTAssertTrue(onboarding.contains("keycap("))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
         XCTAssertTrue(appMenu.contains("Onboarding & Permissions…"))
     }

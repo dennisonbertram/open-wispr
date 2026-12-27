@@ -48,7 +48,7 @@ public struct PaperButton<Label: View>: View {
         case .recording: button.buttonStyle(.borderedProminent).tint(EditorialPaper.recordingFill)
         case .danger: button.buttonStyle(.borderedProminent).tint(EditorialPaper.dangerFill)
         case .secondary: button.buttonStyle(.bordered)
-        case .dangerQuiet: button.buttonStyle(.bordered).foregroundStyle(EditorialPaper.accentDangerText)
+        case .dangerQuiet: button.buttonStyle(.bordered).tint(EditorialPaper.accentDangerText).foregroundStyle(EditorialPaper.accentDangerText)
         case .ghost: button.buttonStyle(.borderless)
         }
     }
@@ -268,8 +268,6 @@ public struct PlatformBadge: View {
         Group {
             if plain {
                 label
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
             } else {
@@ -329,6 +327,50 @@ public struct TCCHealthBadge: View {
         case .reset: return EditorialPaper.accentAmber
         case .unknown: return EditorialPaper.textPrimary
         }
+    }
+}
+
+// MARK: - Disclosure row
+
+/// Form row that shows or hides the rows after it. `DisclosureGroup` squeezes its
+/// contents into one row on macOS, so they lose the form's spacing and separators.
+struct DisclosureRow: View {
+    let title: String
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button { isExpanded.toggle() } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
+// MARK: - Recording status
+
+/// Coral dot and elapsed time. The text stays in the primary colour so it is readable at small sizes.
+struct RecordingStatus: View {
+    let startedAt: Date?
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(EditorialPaper.accentCoral).frame(width: 8, height: 8)
+            Text(startedAt.map { "Recording \(DurationFormatter.clock(Int64(max(0, now.timeIntervalSince($0)) * 1000)))" } ?? "Recording")
+                .monospacedDigit()
+                .foregroundStyle(EditorialPaper.textPrimary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

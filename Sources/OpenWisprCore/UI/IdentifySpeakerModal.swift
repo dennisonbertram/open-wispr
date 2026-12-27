@@ -60,11 +60,11 @@ public struct IdentifySpeakerModal: View {
 
             if !mergeCandidates.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Merge with…")
+                    Text("Same person as")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                     Picker("Merge with another speaker", selection: $draft.mergeInto) {
-                        Text("Don't merge").tag(String?.none)
+                        Text("No one else").tag(String?.none)
                         ForEach(mergeCandidates, id: \.self) { candidate in
                             Text(candidate).tag(String?.some(candidate))
                         }
@@ -85,7 +85,7 @@ public struct IdentifySpeakerModal: View {
                 .toggleStyle(.switch)
                 .tint(EditorialPaper.brandTeal)
                 .accessibilityLabel("Remember this voice")
-                Text("OpenWispr will recognize this person in future meetings. Their voice is saved only on this Mac, and older meetings don’t change.")
+                Text("Suggests this name in later meetings. The voice is saved on this Mac.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +118,7 @@ public struct IdentifySpeakerModal: View {
             Text("Identify Speaker")
                 .font(EditorialPaper.displayTitle(20))
                 .foregroundStyle(EditorialPaper.textPrimary)
-            Text("Currently labeled \(currentSpeaker). The new name applies to this meeting only.")
+            Text("Replaces “\(currentSpeaker)” in this meeting.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

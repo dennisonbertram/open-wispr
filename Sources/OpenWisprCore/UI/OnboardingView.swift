@@ -58,7 +58,7 @@ public struct OnboardingView: View {
             Text("Welcome to OpenWispr")
                 .font(EditorialPaper.displayTitle(28))
                 .foregroundStyle(EditorialPaper.textPrimary)
-            Text("Hold a key and talk, and clean text appears at your cursor. Meetings get notes with no bot in the call. It all runs on your Mac.")
+            Text("Hold a key and talk, and clean text appears at your cursor. Meetings get notes with no bot in the call.")
                 .font(EditorialPaper.body)
                 .foregroundStyle(EditorialPaper.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -85,26 +85,26 @@ public struct OnboardingView: View {
             systemAudioCard
             calendarCard
             if model.coreGrantedCount < 3 {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(systemSettingsHint)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(systemSettingsAddHint)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
-                            AppRelauncher.revealAppInFinder()
+                DisclosureGroup("OpenWispr isn’t in the list, or a change had no effect") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("In System Settings, remove OpenWispr with “−” if it is there. Add it again with “+”, or drag it in from Finder. Then restart OpenWispr.")
+                            .foregroundStyle(EditorialPaper.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            PaperButton("Show App in Finder", role: .secondary) {
+                                AppRelauncher.revealAppInFinder()
+                            }
+                            .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
+                            PaperButton("Restart OpenWispr", role: .secondary) {
+                                AppRelauncher.restartIfAppBundle()
+                            }
+                            .accessibilityLabel("Restart OpenWispr to apply permissions")
                         }
-                        .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
-                        PaperButton("Restart OpenWispr", systemImage: "arrow.clockwise", role: .secondary) {
-                            AppRelauncher.restartIfAppBundle()
-                        }
-                        .accessibilityLabel("Restart OpenWispr to apply permissions")
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
                 }
+                .font(EditorialPaper.caption)
             }
         }
     }
@@ -114,20 +114,6 @@ public struct OnboardingView: View {
         if !model.tcc.microphone.isGranted { return .microphone }
         if !model.tcc.inputMonitoring.isGranted { return .inputMonitoring }
         return model.tcc.accessibility.isGranted ? nil : .accessibility
-    }
-
-    private var systemSettingsHint: String {
-        if ControlPermission.usesProtectionOverride {
-            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). OpenWispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” , then restart OpenWispr."
-        }
-        return "If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder (it is at \(Bundle.main.bundleURL.path)). Then turn the switch on and restart OpenWispr."
-    }
-
-    private var systemSettingsAddHint: String {
-        if ControlPermission.usesProtectionOverride {
-            return "To change the setting, remove OpenWispr from the System & App Protection Override list with the “−” button, then re-add it with “+” and choose “Control your entire Mac and all apps” (or add each app you dictate into). If OpenWispr isn't listed, click Show App in Finder and drag the app into the list."
-        }
-        return "If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list."
     }
 
     @ViewBuilder
@@ -162,23 +148,15 @@ public struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            Text(stateLabel(state))
-                .font(EditorialPaper.caption)
-                .foregroundStyle(stateLabelColor(state))
-            if state.isGranted {
-                EmptyView()
+            if state.isGranted || state == .restricted {
+                Text(stateLabel(state))
+                    .font(EditorialPaper.caption)
+                    .foregroundStyle(stateLabelColor(state))
             } else {
-                HStack(spacing: 8) {
-                    if state == .denied {
-                        PaperButton("Open Settings", role: .secondary) {
-                            model.openSystemSettings(for: kind)
-                        }
-                    }
-                    PaperButton(grantTitle(for: kind), role: kind == nextPermission ? .primary : .secondary) {
-                        Task { await model.requestPermission(kind) }
-                    }
-                    .accessibilityLabel("Grant \(kind.title)")
+                PaperButton("Allow…", role: kind == nextPermission ? .primary : .secondary) {
+                    Task { await model.requestPermission(kind) }
                 }
+                .accessibilityLabel("Allow \(kind.title)")
             }
         }
     }
@@ -257,19 +235,21 @@ public struct OnboardingView: View {
                     Text(PermissionKind.systemAudio.title)
                         .font(EditorialPaper.bodyEmphasis)
                         .foregroundStyle(EditorialPaper.textPrimary)
-                    Text("Hears the other people in your call, with no bot and no screen recording.")
+                    Text("Hears the other people in your call. The test plays a short chime.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                PaperButton("Test System Audio", role: .secondary) {
+                PaperButton("Test…", role: .secondary) {
                     Task { await model.verifySystemAudio() }
                 }
                 .disabled(model.systemAudioVerification == .verifying)
             }
-            systemAudioStatus
-                .padding(.leading, 36)
+            if model.systemAudioVerification != .notRun {
+                systemAudioStatus
+                    .padding(.leading, 36)
+            }
         }
         .padding(14)
         .paperCard()
@@ -279,9 +259,7 @@ public struct OnboardingView: View {
     private var systemAudioStatus: some View {
         switch model.systemAudioVerification {
         case .notRun:
-            Text("Plays a short chime to check that OpenWispr can hear your Mac.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
+            EmptyView()
         case .verifying:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -335,7 +313,7 @@ public struct OnboardingView: View {
         case .inputMonitoring: return "Notices when you hold your push-to-talk key."
         case .accessibility: return "Puts your words at the cursor in other apps."
         case .systemAudio: return "Hears the other people in your call."
-        case .calendar: return "Optional. Suggests meeting titles and the names of people in the call."
+        case .calendar: return "Optional. Suggests meeting titles and names."
         }
     }
 
@@ -347,16 +325,6 @@ public struct OnboardingView: View {
         case .notDetermined: return "Not requested"
         case .restricted: return "Restricted"
         case .unknown: return "Unknown"
-        }
-    }
-
-    private func grantTitle(for kind: PermissionKind) -> String {
-        switch kind {
-        case .microphone: return "Grant Microphone"
-        case .inputMonitoring: return "Grant Input Monitoring"
-        case .accessibility: return "Grant \(ControlPermission.settingsName)"
-        case .systemAudio: return "Test System Audio"
-        case .calendar: return "Grant Calendar"
         }
     }
 
@@ -383,10 +351,6 @@ public struct OnboardingView: View {
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Choose the key you press and hold to dictate. The default is Globe / fn — set “Press 🌐 key to” to “Do Nothing” in System Settings → Keyboard so macOS doesn't intercept it. If your keyboard has no fn key, pick another key below.")
-                    .font(EditorialPaper.body)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Text("Push-to-talk key")
                         .font(EditorialPaper.label)
@@ -400,51 +364,42 @@ public struct OnboardingView: View {
                     .labelsHidden()
                     .frame(width: 170, alignment: .leading)
                     .accessibilityLabel("Primary push-to-talk key")
-                    Text("Hold this key to talk")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
                 }
                 HStack(spacing: 10) {
-                    Text("Second external key")
+                    Text("Second key")
                         .font(EditorialPaper.label)
                         .foregroundStyle(EditorialPaper.textPrimary)
                         .frame(minWidth: 150, alignment: .leading)
-                    Picker("Second external key", selection: $model.externalKeyboardFallback) {
+                    Picker("Second key", selection: $model.externalKeyboardFallback) {
                         ForEach(OnboardingPTTKey.externalKeyboardOptions.filter { $0 != model.primaryPTTKey }) { key in
                             Text(key.title).tag(key)
                         }
                     }
                     .labelsHidden()
                     .frame(width: 170, alignment: .leading)
-                    .accessibilityLabel("Second external push-to-talk key")
-                    Text("Optional")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
+                    .accessibilityLabel("Second push-to-talk key")
                 }
-                HStack(spacing: 8) {
-                    Text("Selected shortcut:")
+                if model.primaryPTTKey == .fn {
+                    Text("In System Settings → Keyboard, set “Press 🌐 key to” to “Do Nothing”.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
-                    keycap(model.primaryPTTKey.title)
-                    Text("+")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                    keycap(model.externalKeyboardFallback.title)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Selected push-to-talk shortcut: \(model.primaryPTTKey.title), or \(model.externalKeyboardFallback.title)")
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: model.listenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(listenerStatusColor)
-                        .accessibilityHidden(true)
-                    Text(listenerStatusText)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(listenerStatusColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(listenerStatusText)
+                // Until the permissions are done, the cards above already say what is missing.
+                if model.listenerActive || model.coreGrantedCount == 3 {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: model.listenerActive ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(listenerStatusColor)
+                            .accessibilityHidden(true)
+                        Text(listenerStatusText)
+                            .font(EditorialPaper.caption)
+                            .foregroundStyle(listenerStatusColor)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(listenerStatusText)
+                }
                 if model.isAltGrWarningVisible {
                     Text("On ISO keyboards, Right Option is AltGr and may type special characters. Pick Right ⌘ or F13–F19 instead if you use AltGr layouts.")
                         .font(EditorialPaper.caption)
@@ -466,10 +421,10 @@ public struct OnboardingView: View {
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
 
-            if let status = model.diskStatus {
+            if let status = model.diskStatus, !status.isSufficient, model.diskError == nil {
                 Text(status.message)
                     .font(EditorialPaper.caption)
-                    .foregroundStyle(status.isSufficient ? EditorialPaper.textSecondary : EditorialPaper.accentDangerText)
+                    .foregroundStyle(EditorialPaper.accentDangerText)
                     .accessibilityLabel(status.message)
             }
 
@@ -478,6 +433,7 @@ public struct OnboardingView: View {
                     tierCard(tier)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true) // both cards take the taller one's height
 
             if let diskError = model.diskError {
                 VStack(alignment: .leading, spacing: 6) {
@@ -494,15 +450,10 @@ public struct OnboardingView: View {
                 .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
             }
 
-            Text("The download starts by itself. For a smaller one, cancel it and choose Light.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
             downloadControls
 
             if model.rawASRRecommended {
-                Text("Light inserts your words exactly as heard. To add cleanup, summaries and speaker names later, choose Full here and turn off “Skip AI cleanup for dictation” in Settings.")
+                Text("To add cleanup and summaries later, choose Full here and turn off “Skip AI cleanup for dictation” in Settings.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -533,7 +484,7 @@ public struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .glassContentSurface(
                 cornerRadius: GlassDesign.calloutRadius,
                 tint: isSelected ? EditorialPaper.brandTeal : nil
@@ -544,6 +495,7 @@ public struct OnboardingView: View {
             }
         }
         .buttonStyle(.plain)
+        .disabled(model.isDownloading)
         .accessibilityLabel("\(tier.title), \(tier.sizeLabel)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -572,9 +524,6 @@ public struct OnboardingView: View {
                         .font(EditorialPaper.timestamp)
                         .foregroundStyle(EditorialPaper.textSecondary)
                 }
-                Text("Every file is checked before it is used.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
                 PaperButton("Cancel Download", role: .secondary) {
                     model.cancelDownload()
                 }
@@ -608,25 +557,16 @@ public struct OnboardingView: View {
 
     // MARK: - Practice + footer
 
-    private func keycap(_ title: String) -> some View {
-        Text(title)
-            .font(EditorialPaper.timestamp)
-            .foregroundStyle(EditorialPaper.textPrimary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(EditorialPaper.textPrimary.opacity(0.10)))
-    }
-
     private var practiceSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Practice & Launch")
+            Text("Try It")
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
             VStack(alignment: .leading, spacing: 10) {
                 Text("Hold \(model.primaryPTTKey.title) (or \(model.externalKeyboardFallback.title)) and say “ship CoreAudio tomorrow”.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
-                PaperTextField(placeholder: "Hold \(model.primaryPTTKey.title) and speak…", text: $model.practiceText)
+                PaperTextField(placeholder: "Your words appear here", text: $model.practiceText)
                     .accessibilityLabel("Dictation practice box")
                 Toggle(isOn: Binding(
                     get: { model.launchAtLoginEnabled },
@@ -656,7 +596,7 @@ public struct OnboardingView: View {
             return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so OpenWispr can’t paste into other apps. Follow “\(ControlPermission.guidanceHeading)” above to allow all apps."
         }
         if model.coreGrantedCount < 3 {
-            return "Grant Microphone, Input Monitoring, and \(ControlPermission.settingsName) to continue."
+            return "Allow Microphone, Input Monitoring and \(ControlPermission.settingsName) to continue."
         }
         return "Finish the download to continue."
     }
@@ -669,14 +609,10 @@ public struct OnboardingView: View {
                         .font(EditorialPaper.caption)
                         .foregroundStyle(model.accessibilityLimited ? EditorialPaper.accentAmber : EditorialPaper.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Everything stays on this Mac.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
                 }
             }
             Spacer()
-            PaperButton("Finish Setup", systemImage: "checkmark", role: .primary) {
+            PaperButton("Finish Setup", systemImage: "checkmark", role: model.canFinish ? .primary : .secondary) {
                 if model.finishSetup() {
                     onFinished()
                 }

@@ -36,7 +36,7 @@ public struct MeetingDetectionBannerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     PlatformBadge(platform: candidate.platform)
-                    Text("Meeting detected in \(candidate.displayName)")
+                    Text("Meeting detected")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                     Spacer(minLength: 4)
@@ -66,10 +66,10 @@ public struct MeetingDetectionBannerView: View {
                     }
                     .frame(height: 6)
                     .accessibilityHidden(true)
-                    Text("Starts in \(secondsRemaining)s")
+                    Text("Closes in \(secondsRemaining)s")
                         .font(EditorialPaper.timestamp)
                         .foregroundStyle(EditorialPaper.textPrimary)
-                        .accessibilityLabel("Auto-start countdown: \(secondsRemaining) seconds remaining")
+                        .accessibilityLabel("This message closes in \(secondsRemaining) seconds")
                 }
 
                 HStack(spacing: 8) {

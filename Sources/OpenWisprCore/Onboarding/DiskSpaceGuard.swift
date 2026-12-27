@@ -30,7 +30,7 @@ public enum ModelBundleTier: String, Codable, CaseIterable, Sendable {
 
     public var summary: String {
         switch self {
-        case .light: return "Fast dictation. Your words are inserted exactly as heard."
+        case .light: return "Fast dictation, without cleanup."
         case .full: return "Dictation with cleanup, meeting summaries and speaker names."
         }
     }

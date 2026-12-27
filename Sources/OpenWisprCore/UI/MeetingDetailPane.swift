@@ -54,7 +54,6 @@ struct MeetingDetailPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                    if isLiveRecording { recordingStrip }
                     tabsRow
                     if tab == .summary {
                         summaryTab
@@ -127,7 +126,11 @@ struct MeetingDetailPane: View {
             HStack(spacing: 12) {
                 PlatformBadge(platform: displayedMeeting.platformValue, plain: true)
                 Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
-                if let duration = displayedMeeting.durationMs {
+                if isLiveRecording {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        RecordingStatus(startedAt: model.recordingStartedAt, now: context.date)
+                    }
+                } else if let duration = displayedMeeting.durationMs {
                     Text(DurationFormatter.shortDuration(duration))
                 }
             }
@@ -151,44 +154,14 @@ struct MeetingDetailPane: View {
         }
     }
 
-    private var recordingStrip: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed: Int64 = {
-                guard let started = model.recordingStartedAt else { return 0 }
-                return Int64(max(0, context.date.timeIntervalSince(started)) * 1000)
-            }()
-            HStack(spacing: 8) {
-                Circle().fill(EditorialPaper.accentCoral).frame(width: 8, height: 8)
-                Text("Recording \(DurationFormatter.clock(elapsed))")
-                    .font(EditorialPaper.timestamp)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text("The transcript updates every 5 seconds.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Spacer(minLength: 0)
-            }
-            .padding(10)
-            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentCoral)
-            .accessibilityLabel("Recording in progress, elapsed \(DurationFormatter.clock(elapsed))")
-        }
-    }
-
     private var diarizeToggle: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle("Multiple people share this Mac's microphone", isOn: Binding(
-                get: { displayedMeeting.roomDiarize },
-                set: { newValue in actions.setRoomDiarize(meetingID, newValue) }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .disabled(isLiveRecording)
-            .accessibilityLabel("Multiple people share this Mac’s microphone")
-            Text("Gives each person in the room their own speaker label. Changing this on a finished meeting needs its saved audio.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Toggle("Multiple people share this Mac’s microphone", isOn: Binding(
+            get: { displayedMeeting.roomDiarize },
+            set: { newValue in actions.setRoomDiarize(meetingID, newValue) }
+        ))
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .help("Gives each person in the room their own speaker label. Needs the meeting’s saved audio.")
     }
 
     // MARK: - Tabs
@@ -308,11 +281,11 @@ struct MeetingDetailPane: View {
     @ViewBuilder
     private var transcriptTab: some View {
         VStack(alignment: .leading, spacing: 20) {
-            diarizeToggle
+            if !isLiveRecording { diarizeToggle }
             if turns.isEmpty {
                 Text(isLiveRecording
-                    ? "Listening… The transcript updates every 5 seconds."
-                    : "No transcript yet. If this meeting was interrupted, choose Finalize & Transcribe to rebuild it from the saved audio.")
+                    ? "Listening…"
+                    : "No transcript yet. If this meeting was interrupted, choose Finish & Transcribe to rebuild it from the saved audio.")
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -331,7 +304,7 @@ struct MeetingDetailPane: View {
 
     private func transcriptRow(_ turn: Turn) -> some View {
         let isHighlighted = turn.id == activeHighlightID
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(DurationFormatter.clock(turn.startMs))
                 .font(EditorialPaper.timestamp)
                 .foregroundStyle(EditorialPaper.textSecondary)
@@ -384,14 +357,9 @@ struct MeetingDetailPane: View {
     }
 
     private var youPill: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 8, weight: .semibold))
-            Text("You")
-                .font(EditorialPaper.caption)
-        }
-        .statusCapsule(EditorialPaper.brandTeal)
-        .accessibilityLabel("You, from your microphone, locked")
+        Text("You")
+            .font(EditorialPaper.caption)
+            .statusCapsule(EditorialPaper.brandTeal)
     }
 
     private func isUnidentified(_ name: String) -> Bool {
@@ -401,7 +369,7 @@ struct MeetingDetailPane: View {
     @ViewBuilder
     private func remotePill(for turn: Turn) -> some View {
         if isUnidentified(turn.speakerName) {
-            HStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(turn.speakerName)
                     .font(EditorialPaper.caption)
                 Image(systemName: "chevron.down")
@@ -415,7 +383,7 @@ struct MeetingDetailPane: View {
                 )
             )
         } else {
-            HStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if turn.voiceprintID != nil {
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 9, weight: .semibold))

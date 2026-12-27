@@ -41,11 +41,11 @@
     <key>NSAudioCaptureUsageDescription</key>
     <string>OpenWispr captures meeting audio from Zoom, Google Meet, and Slack Huddles using a CoreAudio process tap. Audio stays on this Mac and no Screen Recording permission is requested.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>OpenWispr can read the current calendar event to suggest a meeting title and attendee names. Calendar data stays on this Mac.</string>
+    <string>OpenWispr can read the current calendar event to suggest a meeting title and attendee names.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>OpenWispr can read your calendar events to suggest meeting titles and attendee names for speaker identification. Calendar data stays on this Mac.</string>
+    <string>OpenWispr can read your calendar events to suggest meeting titles and attendee names for speaker identification.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>OpenWispr checks the active browser tab URL to confirm you are in a Google Meet call. Only the URL and tab title are read, and nothing leaves your Mac.</string>
+    <string>OpenWispr checks the active browser tab URL to confirm you are in a Google Meet call. Only the URL and tab title are read.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>
