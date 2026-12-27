@@ -71,7 +71,7 @@ struct WipeConfirmationSheet: View {
             Text("This permanently deletes \(viewModel.footprintLabel) from this Mac:")
             VStack(alignment: .leading, spacing: 3) {
                 bullet("Downloaded local models (Qwen3-4B, Parakeet, diarization)")
-                bullet("SQLite database with all meetings, transcripts, summaries, dictionary, and voiceprints")
+                bullet("SQLite database with all meetings, transcripts, summaries, dictations, dictionary, and voiceprints")
                 bullet("Retained meeting audio chunks")
                 bullet("BYO API keys in macOS Keychain")
                 bullet("Preferences and the Login Item")

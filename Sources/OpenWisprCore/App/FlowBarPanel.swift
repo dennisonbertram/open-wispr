@@ -9,6 +9,19 @@ public final class FlowBarPanel: NSPanel {
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 
+    /// Runs on a click. Only reached while `ignoresMouseEvents` is false.
+    var onClick: (() -> Void)?
+
+    // Handled here, not in SwiftUI, so the first click works while another app is active.
+    public override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseUp {
+            // Releasing outside the pill cancels the click, like any button.
+            if CGRect(origin: .zero, size: frame.size).contains(event.locationInWindow) { onClick?() }
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
     public init(size: CGSize = CGSize(width: 56, height: 8)) {
         super.init(
             contentRect: CGRect(origin: .zero, size: size),
@@ -30,6 +43,7 @@ public final class FlowBarPanel: NSPanel {
         isReleasedWhenClosed = false
         ignoresMouseEvents = true
         animationBehavior = .none
+        allowsToolTipsWhenApplicationIsInactive = true
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isRestorable = false

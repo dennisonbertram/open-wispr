@@ -90,6 +90,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 self.renderFlowBar(self.model.flowBarState)
             }
             .store(in: &cancellables)
+        flowBar.panel.onClick = { [weak self] in
+            guard let self, self.hotkeyCoordinator?.isDictating != true else { return }
+            self.actions.openMainWindow(.history)
+        }
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle
         }

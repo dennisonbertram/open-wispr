@@ -309,6 +309,29 @@ public struct IgnoredApp: Codable, FetchableRecord, MutablePersistableRecord, Id
     }
 }
 
+/// SQLite row for `dictations`: the final text of one push-to-talk utterance.
+public struct Dictation: Codable, FetchableRecord, PersistableRecord, Identifiable, Equatable, Sendable {
+    public static let databaseTableName = "dictations"
+
+    public var id: String
+    public var text: String
+    public var createdAt: Int64
+
+    public var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case text
+        case createdAt = "created_at"
+    }
+
+    public init(id: String = UUID().uuidString, text: String, createdAt: Int64 = EpochClock.nowMs()) {
+        self.id = id
+        self.text = text
+        self.createdAt = createdAt
+    }
+}
+
 // MARK: - Clock
 
 public enum EpochClock {
