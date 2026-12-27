@@ -41,7 +41,7 @@ OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 ## Install
 
-1. [Download OpenWispr 1.0.0](https://github.com/dennisonbertram/open-wispr/releases/download/v1.0.0/OpenWispr-1.0.0.dmg). It is signed and notarized by Apple.
+1. [Download OpenWispr 1.0.0](https://github.com/dennisonbertram/open-wispr/releases/download/v1.0.0/OpenWispr-1.0.0.dmg). It is signed, and notarized by Apple.
 2. Open the file and drag OpenWispr to Applications.
 3. Open OpenWispr. It walks you through the permissions and downloads the speech models.
 

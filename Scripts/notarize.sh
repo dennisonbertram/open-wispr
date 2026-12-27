@@ -25,10 +25,10 @@ else
 fi
 
 echo "==> Stapling notarization ticket"
+rm -f "$DMG.sha256" # stapling changes the file; rewritten once the checks pass
 xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
-# Stapling changes the file, so the checksum from build-dmg.sh no longer matches.
 ( cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" )
 cat "$DMG.sha256"
 echo "Notarized $DMG"

@@ -33,7 +33,7 @@ rm -rf "$STAGING"
 mkdir -p "$STAGING" "$DIST"
 cp -R "$APP" "$STAGING/OpenWispr.app"
 ln -s /Applications "$STAGING/Applications"
-rm -f "$DMG"
+rm -f "$DMG" "$DMG.sha256"
 if ! hdiutil create -volname "OpenWispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null 2>&1; then
     sleep 2
     hdiutil create -volname "OpenWispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
