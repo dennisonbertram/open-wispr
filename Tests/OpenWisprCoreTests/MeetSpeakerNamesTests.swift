@@ -86,7 +86,7 @@ final class MeetSpeakerNamesTests: XCTestCase {
     func testSavedVoiceWinsOverMeetName() {
         let segments = [DiarizedSegment(clusterID: "A", startMs: 0, endMs: 9_000, embedding: [1, 0])]
         let turn = Turn(id: "t", meetingID: "m", channel: .remote, speakerName: "Remote", startMs: 0, endMs: 9_000, text: "Hi")
-        let speech = [said("1", "Ana Diaz", 0, 9_000)]
+        let speech = [said("1", "Ana Diaz", 0, 9_000), said("", "", 0, 60_000)]
         func label(_ voiceprints: [Voiceprint]) -> String? {
             SpeakerIdentificationService.assignRemoteTurns(
                 meetingID: "m", turns: [turn], diarizedSegments: segments, voiceprints: voiceprints, meetSpeech: speech
