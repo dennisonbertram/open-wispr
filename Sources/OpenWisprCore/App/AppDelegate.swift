@@ -1166,7 +1166,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     showFlowBarToast("Permissions are on. Dictation is ready.")
                 } else {
                     startHotkeyRetryIfNeeded()
-                    showFlowBarToast("Permissions are on. Starting the shortcut…")
+                    showFlowBarToast("Permissions are on. Starting the shortcut")
                 }
             } else {
                 showFlowBarToast("Some permissions are still off")

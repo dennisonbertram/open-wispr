@@ -153,7 +153,7 @@ public struct OnboardingView: View {
                     .font(EditorialPaper.caption)
                     .foregroundStyle(stateLabelColor(state))
             } else {
-                PaperButton("Allow…", role: kind == nextPermission ? .primary : .secondary) {
+                PaperButton("Allow", role: kind == nextPermission ? .primary : .secondary) {
                     Task { await model.requestPermission(kind) }
                 }
                 .accessibilityLabel("Allow \(kind.title)")
@@ -189,7 +189,7 @@ public struct OnboardingView: View {
             }
             GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
             HStack(spacing: 8) {
-                PaperButton("Allow All Apps…", systemImage: "gearshape", role: kind == nextPermission ? .primary : .secondary) {
+                PaperButton("Allow All Apps", systemImage: "gearshape", role: kind == nextPermission ? .primary : .secondary) {
                     model.openSystemSettings(for: kind)
                 }
                 .accessibilityLabel("Allow all apps for \(kind.title)")
@@ -241,7 +241,7 @@ public struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                PaperButton("Test…", role: .secondary) {
+                PaperButton("Test", role: .secondary) {
                     Task { await model.verifySystemAudio() }
                 }
                 .disabled(model.systemAudioVerification == .verifying)
@@ -263,7 +263,7 @@ public struct OnboardingView: View {
         case .verifying:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Listening for the chime…")
+                Text("Listening for the chime")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
             }
@@ -514,7 +514,7 @@ public struct OnboardingView: View {
                     .tint(EditorialPaper.brandTeal)
                     .accessibilityLabel("Downloading models")
                 HStack {
-                    Text("Downloading…")
+                    Text("Downloading")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .lineLimit(1)

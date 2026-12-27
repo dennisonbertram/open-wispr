@@ -28,7 +28,7 @@ public struct FlowBarView: View {
             case .warming:
                 HStack(spacing: 8) {
                     PulsingDot()
-                    Text("Getting ready…")
+                    Text("Getting ready")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -38,7 +38,7 @@ public struct FlowBarView: View {
             case .processing:
                 HStack(spacing: 8) {
                     TypingDots()
-                    Text("Tidying up…")
+                    Text("Tidying up")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }

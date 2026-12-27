@@ -269,7 +269,7 @@ final class SourceHygieneTests: XCTestCase {
     func testSetupNavigationAndShortcutPickerAreDiscoverable() throws {
         let root = repoRoot()
         let settings = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/SettingsView.swift"), encoding: .utf8)
-        XCTAssertTrue(settings.contains("Setup & Permissions…"))
+        XCTAssertTrue(settings.contains("Setup & Permissions"))
         XCTAssertTrue(settings.contains("actions.openOnboarding()"))
         let popover = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/MenuBarPopoverView.swift"), encoding: .utf8)
         XCTAssertTrue(popover.contains("actions.openMainWindow(.settings)"), "Setup is one step away, in Settings")
@@ -277,7 +277,7 @@ final class SourceHygieneTests: XCTestCase {
         let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/OnboardingView.swift"), encoding: .utf8)
         XCTAssertTrue(onboarding.contains("Push-to-talk key"))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
-        XCTAssertTrue(appMenu.contains("Onboarding & Permissions…"))
+        XCTAssertTrue(appMenu.contains("Onboarding & Permissions"))
     }
 
     // MARK: - TEST-001/HEM: clipboard & prompt-injection guards in source

@@ -145,10 +145,10 @@ struct MeetingDetailPane: View {
             Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
                 .help("Copy as Markdown")
                 .accessibilityLabel("Copy Meeting as Markdown")
-            Button("Export…", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
+            Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
                 .help("Export as a Markdown file")
                 .accessibilityLabel("Export meeting as Markdown file")
-            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 .help("Delete meeting")
                 .accessibilityLabel("Delete meeting")
         }
@@ -200,7 +200,7 @@ struct MeetingDetailPane: View {
             if model.summarizingMeetingID == meetingID {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Generating summary…")
+                    Text("Generating summary")
                         .font(EditorialPaper.body)
                         .foregroundStyle(EditorialPaper.textSecondary)
                 }
@@ -284,7 +284,7 @@ struct MeetingDetailPane: View {
             if !isLiveRecording { diarizeToggle }
             if turns.isEmpty {
                 Text(isLiveRecording
-                    ? "Listening…"
+                    ? "Listening"
                     : "No transcript yet. If this meeting was interrupted, choose Finish & Transcribe to rebuild it from the saved audio.")
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textSecondary)

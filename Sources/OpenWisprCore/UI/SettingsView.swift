@@ -44,7 +44,7 @@ public struct SettingsView: View {
         .navigationTitle("Settings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Setup & Permissions…", systemImage: "checklist") { actions.openOnboarding() }
+                Button("Setup & Permissions", systemImage: "checklist") { actions.openOnboarding() }
                     .labelStyle(.titleAndIcon)
                     .accessibilityLabel("Open setup and permissions")
             }
@@ -88,9 +88,9 @@ public struct SettingsView: View {
                 } else {
                     LabeledContent(kind.title) {
                         if kind == .systemAudio {
-                            Button("Test in Setup…") { actions.openOnboarding() }
+                            Button("Test in Setup") { actions.openOnboarding() }
                         } else if state == .notDetermined {
-                            Button("Set Up…") { actions.openOnboarding() }
+                            Button("Set Up") { actions.openOnboarding() }
                                 .accessibilityLabel("Set up \(kind.title)")
                         } else {
                             Button("Open Settings") { NSWorkspace.shared.open(kind.settingsDeepLink) }
@@ -147,7 +147,7 @@ public struct SettingsView: View {
             }
             GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
             HStack(spacing: 8) {
-                PaperButton("Allow All Apps…", role: .primary) {
+                PaperButton("Allow All Apps", role: .primary) {
                     NSWorkspace.shared.open(kind.settingsDeepLink)
                 }
                 .accessibilityLabel("Allow all apps for \(kind.title)")
@@ -376,7 +376,7 @@ public struct SettingsView: View {
                     if !viewModel.obsidianFolder.isEmpty {
                         Button("Clear") { viewModel.clearObsidianFolder() }
                     }
-                    Button("Choose…") { chooseObsidianFolder() }
+                    Button("Choose") { chooseObsidianFolder() }
                 }
             } label: {
                 rowLabel("Obsidian export folder", "Finished meetings are saved here as Markdown.")
@@ -403,7 +403,7 @@ public struct SettingsView: View {
     private var uninstallSection: some View {
         Section {
             LabeledContent {
-                Button("Erase…", role: .destructive) { viewModel.requestWipe() }
+                Button("Erase", role: .destructive) { viewModel.requestWipe() }
                     .tint(EditorialPaper.accentDangerText)
                     .foregroundStyle(EditorialPaper.accentDangerText)
                     .accessibilityLabel("Uninstall OpenWispr and wipe all data")

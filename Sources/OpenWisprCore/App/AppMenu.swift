@@ -13,7 +13,7 @@ public enum AppMenu {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About OpenWispr", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(AppDelegate.openSettingsMenu(_:)), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Settings", action: #selector(AppDelegate.openSettingsMenu(_:)), keyEquivalent: ",")
         settings.target = target
         appMenu.addItem(settings)
         appMenu.addItem(.separator())
@@ -67,7 +67,7 @@ public enum AppMenu {
             viewMenu.addItem(item)
         }
         viewMenu.addItem(.separator())
-        let onboardingItem = NSMenuItem(title: "Onboarding & Permissions…", action: #selector(AppDelegate.showOnboardingMenu(_:)), keyEquivalent: "")
+        let onboardingItem = NSMenuItem(title: "Onboarding & Permissions", action: #selector(AppDelegate.showOnboardingMenu(_:)), keyEquivalent: "")
         onboardingItem.target = target
         viewMenu.addItem(onboardingItem)
         viewMenuItem.submenu = viewMenu

@@ -56,7 +56,7 @@ struct BYOSettingsSection: View {
             Spacer()
             if viewModel.isValidatingBYO {
                 ProgressView().controlSize(.small)
-                Text("Checking the connection…").foregroundStyle(.secondary)
+                Text("Checking the connection").foregroundStyle(.secondary)
             }
             Button("Check & Save") { Task { await viewModel.validateAndSaveBYO() } }
                 .disabled(viewModel.isValidatingBYO)
@@ -95,7 +95,7 @@ struct WipeConfirmationSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Cancel uninstall")
                     .disabled(isErasing)
-                PaperButton(isErasing ? "Erasing…" : "Erase Everything", role: .danger) {
+                PaperButton(isErasing ? "Erasing" : "Erase Everything", role: .danger) {
                     isErasing = true
                     Task {
                         await waitForModelLoading()
