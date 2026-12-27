@@ -101,3 +101,7 @@ python3 -m http.server 8080 --directory site
 - [Issues](https://github.com/dennisonbertram/open-wispr/issues)
 
 Built for macOS. Local by default.
+
+## License
+
+[MIT](LICENSE)
