@@ -510,16 +510,14 @@ final class DictationPipelineTests: XCTestCase {
 
     // MARK: - Rules that run instead of the model
 
-    func testFillersRepeatsAndRestartsAreFixedWithoutTheModel() {
+    func testFillersAndRepeatsAreFixedWithoutTheModel() {
         for (raw, expected) in [
             ("Um, can you send me the the report?", "Can you send me the report?"),
             ("I think, uh, we should ship it on Friday.", "I think we should ship it on Friday."),
             ("If you say no, um, nothing works.", "If you say no, nothing works."),
             ("That is the plan, um.", "That is the plan."),
             ("I want to I want to book a table.", "I want to book a table."),
-            ("She said that that the package arrived.", "She said that the package arrived."),
-            ("The plumber comes on Monday, no, on Tuesday, so be home.", "The plumber comes on Tuesday, so be home."),
-            ("Sam brings the drinks, sorry, the snacks.", "Sam brings the snacks.")
+            ("She said that that the package arrived.", "She said that the package arrived.")
         ] {
             let tidied = DictationTidier.tidy(raw)
             XCTAssertEqual(tidied.text, expected)
@@ -531,14 +529,21 @@ final class DictationPipelineTests: XCTestCase {
         for text in [
             "It was very, very cold last night.", "She had had enough of the noise.", "I think that that is fine.",
             "We drove over and over and over the same bridge.", "The umbrella is in the hall.",
-            "What is the capital of France?", "Write a poem about the sea."
+            "What is the capital of France?", "Write a poem about the sea.", "Please send me the ERM report.",
+            "When you get to the station, wait to board the train.", "She said uh-huh and left."
         ] {
             let tidied = DictationTidier.tidy(text)
             XCTAssertEqual(tidied.text, text)
             XCTAssertFalse(tidied.needsModel, text)
         }
-        let contrast = "It is not the red one, no, the blue one."
-        XCTAssertEqual(DictationTidier.tidy(contrast).text, contrast)
+        // Only the model can tell what these mean.
+        for text in [
+            "It is not the red one, no, the blue one.", "I told the boss, no, the deadline is Friday.",
+            "Will Will come to dinner?", "Please log in in the morning."
+        ] {
+            XCTAssertEqual(DictationTidier.tidy(text).text, text)
+            XCTAssertTrue(DictationTidier.tidy(text).needsModel, text)
+        }
     }
 
     func testModelRunsForOtherCorrectionsAndOtherLanguages() {
@@ -575,6 +580,10 @@ final class DictationPipelineTests: XCTestCase {
         XCTAssertTrue(DictationTidier.tidy("We run it on cooper netties.", dictionary: terms).needsModel)
         XCTAssertFalse(DictationTidier.tidy("We run it on Kubernetes.", dictionary: terms).needsModel)
         XCTAssertFalse(DictationTidier.tidy("Please leave the box by the front door.", dictionary: terms).needsModel)
+    }
+
+    func testPunctuationIsNotCountedAsNewWords() {
+        XCTAssertNil(PromptInjectionGuardrail.newWords(raw: "we cant and wont wait", cleaned: "We can't and won’t wait.", dictionary: []))
     }
 
     func testTranslationsAreRejected() async throws {

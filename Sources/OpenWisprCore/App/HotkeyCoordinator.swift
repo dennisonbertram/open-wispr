@@ -17,6 +17,8 @@ public final class HotkeyCoordinator {
     /// Cold-start audio capture hooks wired to `DictationAudioCapture` in STEP-04.
     public var beginAudioCapture: @MainActor () -> Void = {}
     public var cancelAudioCapture: @MainActor () -> Void = {}
+    /// Stops the microphone and keeps the recording for `dictationProvider`.
+    public var endAudioCapture: () -> Void = {}
     /// Mid-meeting private dictation hooks (STEP-05): return `true` when a meeting
     /// is recording so the Flow Bar shows "Meeting mic paused" (D-06).
     public var beginMeetingPrivateDictation: @MainActor () -> Bool = { false }
@@ -94,6 +96,8 @@ public final class HotkeyCoordinator {
             model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening
 
         case let .stopDictation(heldMs):
+            // Before the task below: a quick second press must find the microphone free.
+            endAudioCapture()
             endMeetingPrivateDictation()
             logger.log(.hotkeyState, detail: "stop heldMs=\(heldMs)")
             model.flowBarState = .processing

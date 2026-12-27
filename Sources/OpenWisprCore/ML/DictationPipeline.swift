@@ -137,7 +137,7 @@ public final class DictationPipeline: Sendable {
                 usedLLM: false,
                 guardrailFallback: false,
                 guardrailReason: nil,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
 
@@ -155,13 +155,13 @@ public final class DictationPipeline: Sendable {
                 usedLLM: false,
                 guardrailFallback: true,
                 guardrailReason: nil,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
 
-        var decision = PromptInjectionGuardrail.evaluate(raw: tidied.text, cleaned: cleanedRaw)
+        var decision = PromptInjectionGuardrail.evaluate(raw: raw, cleaned: cleanedRaw)
         if case let .accept(accepted) = decision,
-           let count = PromptInjectionGuardrail.newWords(raw: tidied.text, cleaned: accepted, dictionary: activeEntries) {
+           let count = PromptInjectionGuardrail.newWords(raw: raw, cleaned: accepted, dictionary: activeEntries) {
             decision = .fallbackToRaw(.newWords(count))
         }
         switch decision {
@@ -174,7 +174,7 @@ public final class DictationPipeline: Sendable {
                 usedLLM: true,
                 guardrailFallback: false,
                 guardrailReason: nil,
-                dictionaryApplied: final != accepted || rawCorrected != raw
+                dictionaryApplied: final != accepted || rawCorrected != tidied.text
             )
         case let .fallbackToRaw(reason):
             logger.log(.inference, detail: "guardrail fallback -> raw")
@@ -184,7 +184,7 @@ public final class DictationPipeline: Sendable {
                 usedLLM: false,
                 guardrailFallback: true,
                 guardrailReason: reason,
-                dictionaryApplied: rawCorrected != raw
+                dictionaryApplied: rawCorrected != tidied.text
             )
         }
     }

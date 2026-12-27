@@ -9,7 +9,7 @@ enum DictationTidier {
     static func tidy(_ raw: String, dictionary: [DictionaryEntry] = []) -> (text: String, needsModel: Bool) {
         // "um" is a real word in German and Portuguese.
         guard isEnglish(raw) else { return (raw, true) }
-        let text = resolveRestarts(removeRepeats(removeFillers(raw)))
+        let text = removeRepeats(removeFillers(raw))
         return (text, needsJudgement(text) || mayHoldMisheardTerm(text, dictionary: dictionary))
     }
 
@@ -25,9 +25,10 @@ enum DictationTidier {
 
     // MARK: - Rules
 
-    private static let filler = "(?:u+m+|u+h+|uhm+|erm+)"
-    /// Words that lead straight into the next one, so a pause after them is no comma.
-    private static let starters = "the|a|an|to|at|in|on|of|and|but|or|so|for|with|is|are|was|it|I|we|you|he|she|they|my|our|your|this|that|if|can|will|should"
+    /// Lowercase after the first letter, so an acronym such as ERM stays. "uh-huh" is a word.
+    private static let filler = "(?-i:[Uu]+m+|[Uu]+h+|[Uu]hm+|[Ee]rm+)(?!-)"
+    /// Never doubled on purpose, unlike "log in in the morning" or "will Will come".
+    private static let single = "the|a|an|of|and|but|or|I|we|he|she|they|my|our|your|if|should"
 
     static func removeFillers(_ text: String) -> String {
         var result = text
@@ -44,34 +45,19 @@ enum DictationTidier {
         var result = text
         // "I want to I want to book" and "can you, can you send". Starting with one of these words
         // keeps "over and over and over" whole.
-        result = replace("\\b((?:I|we|you|he|she|they|it|the|a|my|our|can|will|should|is|are|let's)(?:\\s+[\\p{L}']+){1,3}),?\\s+\\1\\b", in: result) { $0[1] }
+        result = replace("\\b((?:I|we|you|he|she|they|it|the|a|my|our|can|should|is|are|let's)(?:\\s+[\\p{L}']+){1,3}),?\\s+\\1\\b", in: result) { $0[1] }
         // "the the". Words that people double on purpose, such as "very very" and "had had", stay.
-        result = replace("\\b(\(starters))(?:,?\\s+\\1\\b)+(?!-)", in: result) {
-            $0[1].lowercased() == "that" ? $0[0] : $0[1]
-        }
+        result = replace("\\b(\(single))(?:,?\\s+\\1\\b)+(?!-)", in: result) { $0[1] }
         // "that that" is right in "I think that that is fine" but not before these.
         result = replace("\\b(that) that(?= (?:the|a|an|my|our|your|we|you|he|she|they|I)\\b)", in: result) { $0[1] }
         return result
-    }
-
-    /// "On Monday, no, on Tuesday": the correction starts with a word that was just said, which
-    /// shows where the wrong part begins. Corrections without such a word are left to the model.
-    static func resolveRestarts(_ text: String) -> String {
-        let phrase = "(?:no,? wait|wait,? no|sorry,? I mean|I meant?|or rather|no|sorry|wait)"
-        let anchor = "to|at|in|on|for|from|with|by|the|a|an|my|our|your|his|her|their"
-        // The wrong part is at most four words and stays inside one clause.
-        let pattern = "([^.?!,;:]*?)\\b((\(anchor))(?: [\\p{L}\\d':]+){1,4}), \(phrase),? (?=\\3\\b)"
-        return replace(pattern, in: text) { match in
-            // "It is not the red one, no, the blue one" says both on purpose.
-            match[1].range(of: "\\bnot\\b|n['’]t\\b", options: [.regularExpression, .caseInsensitive]) == nil ? match[1] : match[0]
-        }
     }
 
     /// Signs that the speaker changed their mind, or that the speech model left out punctuation.
     private static let corrections = [
         "\\bno,? wait\\b", "\\bwait,? no\\b", "[,.] wait,", "\\bI mean(?:t)?,? ", "\\bor rather\\b", "\\b(?:scratch|strike) that\\b",
         "[\\p{L}\\d][,.?] (?:oh,? )?(?:no|sorry|actually)\\b", "\\bmake (?:that|it)\\b", "\\bcorrection\\b", "\\blet me rephrase\\b",
-        ", (?:like|you know),"
+        ", (?:like|you know),", "\\b(to|at|in|on|for|with|is|are|was|it|you|this|so|can|will),? \\1\\b"
     ].joined(separator: "|")
 
     static func needsJudgement(_ text: String) -> Bool {

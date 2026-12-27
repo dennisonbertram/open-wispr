@@ -30,8 +30,11 @@ func loadCases(_ path: String) throws -> [Case] {
 func speak(_ text: String, voice: String, cache: URL, index: Int) throws -> [Float] {
     let url = cache.appendingPathComponent("\(index)-\(voice)-\(text.utf8.reduce(5381) { ($0 &* 33) &+ Int($1) }).wav")
     // `say` sometimes hangs, so give it ten seconds and try again.
+    var attempts = 0
     while (try? AVAudioFile(forReading: url).length) ?? 0 == 0 {
         try? FileManager.default.removeItem(at: url)
+        attempts += 1
+        guard attempts <= 5 else { fatalError("say cannot speak with the voice \(voice)") }
         let partial = cache.appendingPathComponent("partial.wav")
         let say = Process()
         say.executableURL = URL(fileURLWithPath: "/usr/bin/say")

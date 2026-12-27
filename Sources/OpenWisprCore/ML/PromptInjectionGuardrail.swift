@@ -73,7 +73,7 @@ public enum PromptInjectionGuardrail {
     /// Returns how many there are, or nil if the number is normal.
     static func newWords(raw: String, cleaned: String, dictionary: [DictionaryEntry]) -> Int? {
         func words(_ text: String) -> [String] {
-            text.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
+            text.lowercased().filter { !"'’".contains($0) }.split { !($0.isLetter || $0.isNumber) }.map(String.init)
         }
         let known = Set(words(raw) + dictionary.flatMap { words($0.replacement) })
         let written = words(cleaned)

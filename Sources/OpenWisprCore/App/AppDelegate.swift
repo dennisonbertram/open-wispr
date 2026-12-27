@@ -491,11 +491,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         hotkeyCoordinator.cancelAudioCapture = {
             capture.cancel()
         }
+        // One entry per released key, taken in the same order.
+        var recordings: [[Float]] = []
+        hotkeyCoordinator.endAudioCapture = { recordings.append(capture.stopAndDrain()) }
         hotkeyCoordinator.dictationProvider = { [weak self] heldMs in
+            let samples = recordings.isEmpty ? [] : recordings.removeFirst()
             guard let self else {
                 return nil
             }
-            let samples = capture.stopAndDrain()
             self.logger.log(.audioEngine, detail: "ptt drained samples=\(samples.count) heldMs=\(heldMs)")
             guard !samples.isEmpty else {
                 return nil

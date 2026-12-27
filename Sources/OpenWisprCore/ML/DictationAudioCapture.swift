@@ -29,6 +29,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
     private let buffer: ColdStartDictationBuffer
     private let engine = AVAudioEngine()
     private var sink: AVAudioSinkNode?
+    private var configurationObserver: (any NSObjectProtocol)?
     /// Converts and stores audio off the real-time thread, in order.
     private let queue = DispatchQueue(label: "com.openwispr.dictation-audio", qos: .userInteractive)
     private let targetFormat: AVAudioFormat
@@ -44,6 +45,19 @@ public final class DictationAudioCapture: @unchecked Sendable {
             channels: 1,
             interleaved: false
         )!
+        // The engine stops by itself when the microphone changes, for example to a headset.
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.isRunning, !self.engine.isRunning else { return }
+            self.disconnect()
+            let reconnected = self.connect()
+            self.logger.log(.audioEngine, detail: "dictation microphone changed reconnected=\(reconnected)")
+        }
+    }
+
+    deinit {
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
     }
 
     public var isRunning: Bool { running.withLock { $0 } }
@@ -54,7 +68,17 @@ public final class DictationAudioCapture: @unchecked Sendable {
             return
         }
         buffer.beginCapture()
+        if connect() {
+            running.withLock { $0 = true }
+            logger.log(.audioEngine, detail: "dictation capture started")
+        } else {
+            buffer.cancel()
+            logger.log(.audioEngine, detail: "dictation capture failed")
+        }
+    }
 
+    /// Starts the engine with the current microphone. Audio already recorded is kept.
+    private func connect() -> Bool {
         let inputNode = engine.inputNode
         let preferBuiltIn = UserDefaults.standard.bool(forKey: AppPreferenceKeys.preferBuiltInMic)
         if let deviceID = MeetingMicCapture.preferredInputDeviceID(preferBuiltIn: preferBuiltIn),
@@ -74,9 +98,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
         // Capture the raw microphone input instead.
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            buffer.cancel()
-            logger.log(.audioEngine, detail: "dictation capture unavailable")
-            return
+            return false
         }
 
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
@@ -98,13 +120,11 @@ public final class DictationAudioCapture: @unchecked Sendable {
         engine.prepare()
         do {
             try engine.start()
-            running.withLock { $0 = true }
-            logger.log(.audioEngine, detail: "dictation capture started")
+            return true
         } catch {
             removeSink()
             converterLock.withLock { $0 = nil }
-            buffer.cancel()
-            logger.log(.audioEngine, detail: "dictation capture failed")
+            return false
         }
     }
 
@@ -126,10 +146,14 @@ public final class DictationAudioCapture: @unchecked Sendable {
             converterLock.withLock { $0 = nil }
             return
         }
+        disconnect()
+        running.withLock { $0 = false }
+    }
+
+    private func disconnect() {
         engine.stop()
         removeSink()
-        queue.sync {} // Wait for the last sounds to be stored.
-        running.withLock { $0 = false }
+        queue.sync { store(nil) } // Wait for the last sounds, including those still in the converter.
         converterLock.withLock { $0 = nil }
     }
 
@@ -172,17 +196,18 @@ public final class DictationAudioCapture: @unchecked Sendable {
         return SendableBuffer(buffer: copy)
     }
 
-    private func store(_ input: AVAudioPCMBuffer) {
+    /// `nil` ends the recording and collects what the converter still holds.
+    private func store(_ input: AVAudioPCMBuffer?) {
         let converter = converterLock.withLock { $0 }
         if let converter {
-            let ratio = targetFormat.sampleRate / input.format.sampleRate
-            let capacity = AVAudioFrameCount(Double(input.frameLength) * ratio) + 32
+            let ratio = targetFormat.sampleRate / converter.inputFormat.sampleRate
+            let capacity = AVAudioFrameCount(Double(input?.frameLength ?? 4096) * ratio) + 32
             guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else { return }
             var conversionError: NSError?
-            let oneShot = OneShotInputBuffer(input)
+            let oneShot = input.map(OneShotInputBuffer.init)
             converter.convert(to: output, error: &conversionError) { _, status in
-                guard let next = oneShot.take() else {
-                    status.pointee = .noDataNow
+                guard let next = oneShot?.take() else {
+                    status.pointee = oneShot == nil ? .endOfStream : .noDataNow
                     return nil
                 }
                 status.pointee = .haveData
@@ -194,7 +219,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
                     buffer.append(Array(UnsafeBufferPointer(start: channel, count: count)))
                 }
             }
-        } else if let channel = input.floatChannelData?[0] {
+        } else if let input, let channel = input.floatChannelData?[0] {
             let count = Int(input.frameLength)
             if count > 0 {
                 buffer.append(Array(UnsafeBufferPointer(start: channel, count: count)))

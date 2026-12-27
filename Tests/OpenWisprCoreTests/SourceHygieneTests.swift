@@ -48,6 +48,8 @@ final class SourceHygieneTests: XCTestCase {
             }
             let printPattern = "(^|[^A-Za-z_.])print\\("
             let hasPrint = code.range(of: printPattern, options: .regularExpression) != nil
+            // The benchmark is a developer tool that is not part of the app. It prints made-up sentences.
+            if url.pathComponents.contains("DictationBench") { continue }
             XCTAssertFalse(hasPrint, "\(url.lastPathComponent) writes to stdout via print(")
             if text.contains("Logger(subsystem:") {
                 loggerFiles.append(url.lastPathComponent)

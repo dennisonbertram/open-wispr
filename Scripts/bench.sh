@@ -3,7 +3,7 @@
 # Usage: Scripts/bench.sh [dev|held-out|all] [raw|clean] [-v]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release --product DictationBench 2>&1 | grep -E "error|warning: unre" || true
+swift build -c release --product DictationBench >&2
 BIN="$(swift build -c release --show-bin-path)"
 # SwiftPM cannot compile the Metal shaders, so take them from the built app.
 if [[ ! -e "$BIN/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib" ]]; then
