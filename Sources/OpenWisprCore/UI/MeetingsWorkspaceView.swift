@@ -11,7 +11,9 @@ public struct MeetingsWorkspaceView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
 
-    @State private var results: MeetingSearchResultSet
+    @State private var results = MeetingSearchResultSet(hits: [], query: "", platform: nil)
+    /// The list drops its selected highlight if it first renders without rows.
+    @State private var hasLoaded = false
     @State private var detailTab: MeetingDetailTab = .summary
     @State private var highlightedTurnID: String?
     @Binding private var searchPresented: Bool
@@ -20,8 +22,6 @@ public struct MeetingsWorkspaceView: View {
         self.model = model
         self.actions = actions
         self._searchPresented = searchPresented
-        // Rows must exist on first render or the list drops the selected highlight.
-        self._results = State(initialValue: Self.search(model))
     }
 
     public var body: some View {
@@ -38,7 +38,8 @@ public struct MeetingsWorkspaceView: View {
             .navigationSubtitle(subtitle)
             .searchable(text: $model.searchQuery, isPresented: $searchPresented, placement: .toolbar, prompt: "Search meetings")
             .toolbar { toolbarItems }
-            .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection() }
+            .onAppear { performSearch(); hasLoaded = true }
+            .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection(); showMatchInOpenMeeting() }
             .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.meetings.count) { _, _ in performSearch(); validateSelection() }
@@ -105,13 +106,16 @@ public struct MeetingsWorkspaceView: View {
         }
     }
 
+    private var matchCount: String? {
+        guard !results.query.isEmpty else { return nil }
+        return "\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")"
+    }
+
     private var subtitle: String {
         if model.isRecordingMeeting {
-            return "Recording — everything stays on this Mac"
+            return matchCount.map { "Recording · \($0)" } ?? "Recording — everything stays on this Mac"
         }
-        if !results.query.isEmpty {
-            return "\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")"
-        }
+        if let matchCount { return matchCount }
         let count = model.meetings.count
         return count == 1 ? "1 meeting" : "\(count) meetings"
     }
@@ -120,7 +124,9 @@ public struct MeetingsWorkspaceView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.meetings.isEmpty {
+        if !hasLoaded {
+            Color.clear
+        } else if model.meetings.isEmpty {
             EmptyStateView(
                 symbol: "waveform.badge.plus",
                 title: "No meetings yet",
@@ -187,10 +193,10 @@ public struct MeetingsWorkspaceView: View {
     // MARK: - Search & selection
 
     private func performSearch() {
-        results = Self.search(model)
+        results = search()
     }
 
-    private static func search(_ model: AppModel) -> MeetingSearchResultSet {
+    private func search() -> MeetingSearchResultSet {
         if let database = model.database,
            let set = try? MeetingSearchService(database: database).search(query: model.searchQuery, platform: model.platformFilter) {
             return set
@@ -206,6 +212,14 @@ public struct MeetingsWorkspaceView: View {
             model.selectMeeting(nil)
             highlightedTurnID = nil
         }
+    }
+
+    /// A meeting that is already open gets no selection change when it matches a
+    /// search, so jump to its match here.
+    private func showMatchInOpenMeeting() {
+        let turnID = results.hits.first { $0.meeting.id == model.selectedMeetingID }?.matchedTurnID
+        highlightedTurnID = turnID
+        if turnID != nil { detailTab = .transcript }
     }
 
     private func select(hit: MeetingSearchHit) {

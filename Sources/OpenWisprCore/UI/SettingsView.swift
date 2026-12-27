@@ -266,9 +266,10 @@ public struct SettingsView: View {
                     Slider(
                         value: Binding(
                             get: { Double(viewModel.pasteRestoreDelayMs) },
-                            set: { viewModel.setPasteRestoreDelay(Int(($0 / 50).rounded()) * 50) }
+                            set: { viewModel.setPasteRestoreDelay(Int($0.rounded())) }
                         ),
-                        in: 150...800
+                        in: 150...800,
+                        step: 50
                     )
                     .frame(width: 160)
                     .accessibilityLabel("Paste restore delay in milliseconds")
@@ -368,11 +369,12 @@ public struct SettingsView: View {
             .accessibilityLabel("Raw meeting audio retention policy")
             LabeledContent {
                 HStack(spacing: 8) {
+                    TextField("Obsidian auto-export folder path", text: Binding(
+                        get: { viewModel.obsidianFolder },
+                        set: { viewModel.setObsidianFolder($0) }
+                    ), prompt: Text("None"))
+                    .labelsHidden()
                     if !viewModel.obsidianFolder.isEmpty {
-                        Text(viewModel.obsidianFolder)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(viewModel.obsidianFolder)
                         Button("Clear") { viewModel.clearObsidianFolder() }
                     }
                     Button("Choose…") { chooseObsidianFolder() }
