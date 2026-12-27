@@ -3,7 +3,7 @@
 # models + audio + SQLite database, preferences, caches, saved state, and BYO keys.
 cask "open-wispr" do
   version "1.0.0"
-  sha256 "b1e6792302a30e5f420e2ef93ccdd8e1964b119e08d1831da4b6a63fd4583d76"
+  sha256 "9ef8efcf3e0c24d43069ab909ebf94614b95148075cd79f7b23632677a7b9e70"
 
   url "https://github.com/dennisonbertram/open-wispr/releases/download/v#{version}/OpenWispr-#{version}.dmg"
   name "OpenWispr"
