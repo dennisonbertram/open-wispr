@@ -39,9 +39,9 @@ public enum ModelDownloadError: Error, Equatable, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .checksumMismatch(file, expected, actual):
-            return "SHA-256 verification failed for \(file) (expected \(expected.prefix(12))…, got \(actual.prefix(12))…). The partial download was removed."
+            return "\(file) arrived damaged (expected \(expected.prefix(12))…, got \(actual.prefix(12))…), so it was removed. Try the download again."
         case let .downloadFailed(file, reason):
-            return "Download failed for \(file): \(reason)"
+            return "Couldn’t download \(file): \(reason)"
         case let .unknownModel(id):
             return "No pinned model named \(id) exists in model-manifest.json."
         }

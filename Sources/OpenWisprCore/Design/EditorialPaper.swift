@@ -70,8 +70,9 @@ public enum DesignTokens {
     public static let brandTealTint = RGBColor(hex: "#E6F2F0")!
 
     // Accents
+    /// Recording only. Errors and destructive actions use `accentDangerText`.
     public static let accentCoral = RGBColor(hex: "#C84B28")!
-    public static let accentDangerText = RGBColor(hex: "#A63418")!
+    public static let accentDangerText = RGBColor(hex: "#B3202E")!
     public static let accentDangerTint = RGBColor(hex: "#FDEEE9")!
     public static let accentAmber = RGBColor(hex: "#9A6300")!
     public static let accentAmberTint = RGBColor(hex: "#FEF6E4")!
@@ -135,7 +136,7 @@ public extension DesignTokens {
     static let darkBrandTealHover = RGBColor(hex: "#7BE3D5")!
     static let darkBrandTealTint = RGBColor(hex: "#143C37")!
     static let darkAccentCoral = RGBColor(hex: "#FF8A7A")!
-    static let darkAccentDangerText = RGBColor(hex: "#FF8A7A")!
+    static let darkAccentDangerText = RGBColor(hex: "#FF8C99")!
     static let darkAccentDangerTint = RGBColor(hex: "#3A2320")!
     static let darkAccentAmber = RGBColor(hex: "#FFB84D")!
     static let darkAccentAmberTint = RGBColor(hex: "#3A2E1A")!
@@ -207,6 +208,7 @@ public enum EditorialPaper {
     /// Fills for prominent buttons; the system draws a white label on them.
     public static let brandFill = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandFill)
     public static let dangerFill = AdaptiveColor.hex(light: DesignTokens.accentDangerText, dark: DesignTokens.accentDangerText)
+    public static let recordingFill = AdaptiveColor.hex(light: DesignTokens.accentCoral, dark: DesignTokens.accentCoral)
     public static let focusRing = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandTeal)
 
     // Liquid Glass surface tokens (functional chrome + content materials)

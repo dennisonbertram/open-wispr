@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import os
 @testable import OpenWisprCore
@@ -217,7 +218,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertTrue(exactly8.isSufficient)
         let below8 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 7_999_999_999)).evaluate(tier: .full, destination: dest)
         XCTAssertFalse(below8.isSufficient)
-        XCTAssertTrue(below8.message.contains("8 GB") || below8.message.contains("Light Install"))
+        XCTAssertTrue(below8.message.contains("8 GB") || below8.message.contains("Choose Light"))
         let exactly3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 3_000_000_000)).evaluate(tier: .light, destination: dest)
         XCTAssertTrue(exactly3.isSufficient)
         let below3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 2_900_000_000)).evaluate(tier: .light, destination: dest)
@@ -269,6 +270,10 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         await model.performDownload()
         XCTAssertEqual(model.downloadPhase, .complete)
         XCTAssertTrue(model.canFinish)
+        model.selectTier(.full)
+        XCTAssertEqual(model.downloadPhase, .idle, "Choosing Full after Light must offer the Full download")
+        model.selectTier(.light)
+        XCTAssertEqual(model.downloadPhase, .complete)
         XCTAssertFalse(transport.requestedURLs.isEmpty)
         let installedLight = downloader.isModelInstalled(fixture.manifest.model(id: fixture.lightModelID)!)
         XCTAssertTrue(installedLight)
@@ -422,27 +427,58 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertFalse(banner.actions.contains { $0.action == .openSettings(.microphone) })
     }
 
-    func testOrphanedMeetingBannerShowsRecoveredDurationAndActions() {
+    func testOrphanedMeetingBannerShowsActions() {
         let now: Int64 = 1_700_000_000_000
         let started = now - 42 * 60 * 1000
         let meeting = Meeting(id: "m-orphan", title: "Design review", platform: .zoom, startedAt: started, status: .recording)
         let healthy = TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted)
-        let banners = LaunchRecovery.banners(tcc: healthy, orphanedMeetings: [meeting], now: now)
+        let banners = LaunchRecovery.banners(tcc: healthy, orphanedMeetings: [meeting])
         XCTAssertEqual(banners.count, 1)
         let banner = banners[0]
         XCTAssertEqual(banner.kind, .orphanedMeeting)
-        XCTAssertEqual(banner.title, "Interrupted meeting recovered (42m)")
-        XCTAssertEqual(banner.actions.map(\.title), ["Finalize & Transcribe", "Discard"])
+        XCTAssertEqual(banner.title, "Meeting interrupted")
+        XCTAssertEqual(banner.actions.map(\.title), ["Finish & Transcribe", "Discard"])
         XCTAssertEqual(banner.actions.map(\.action), [.finalizeMeeting("m-orphan"), .discardMeeting("m-orphan")])
         XCTAssertNil(banner.tccutilHint)
 
         // Both TCC and orphan banners appear together when both trigger.
         let broken = TCCPreflightResult(microphone: .denied, inputMonitoring: .granted, accessibility: .granted)
-        let both = LaunchRecovery.banners(tcc: broken, orphanedMeetings: [meeting], now: now)
+        let both = LaunchRecovery.banners(tcc: broken, orphanedMeetings: [meeting])
         XCTAssertEqual(both.map(\.kind), [.tccReset, .orphanedMeeting])
         XCTAssertTrue(both[0].message.contains("Microphone"))
         XCTAssertFalse(both[0].message.contains(ControlPermission.settingsName))
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
+    }
+
+    /// Wrapping banner text once made the split view taller than the window, which
+    /// pushed the sidebar and meeting list out of sight and left the window blank.
+    @MainActor
+    func testRecoveryBannersKeepTheMainWindowContentInView() throws {
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let now = EpochClock.nowMs()
+        _ = try database.insertMeeting(Meeting(id: "m-1", title: "Weekly sync", platform: .zoom, startedAt: now, status: .completed))
+        let model = AppModel(database: database)
+        model.meetings = try database.allMeetings()
+        model.recoveryBanners = LaunchRecovery.banners(
+            tcc: TCCPreflightResult(microphone: .denied, inputMonitoring: .granted, accessibility: .denied),
+            orphanedMeetings: [Meeting(id: "m-2", title: "Design review", platform: .zoom, startedAt: now, status: .recording)]
+        )
+        let size = NSSize(width: 1120, height: 720)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: MainWindowView(model: model, actions: AppActions()))
+        window.contentView = host
+        window.setContentSize(size)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+        func tables(in view: NSView) -> [NSView] { (view is NSTableView ? [view] : []) + view.subviews.flatMap(tables) }
+        let frames = tables(in: host).map { $0.convert($0.bounds, to: nil) }
+        XCTAssertFalse(frames.isEmpty)
+        for frame in frames {
+            XCTAssertGreaterThanOrEqual(frame.minY, 0)
+            XCTAssertLessThanOrEqual(frame.maxY, size.height)
+        }
     }
 
     @MainActor
@@ -595,7 +631,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertTrue(model.isDownloadComplete)
         XCTAssertTrue(model.accessibilityLimited)
         XCTAssertEqual(model.coreGrantedCount, 2)
-        XCTAssertEqual(model.coreStepLabel, "2 / 3 steps checked")
+        XCTAssertEqual(model.coreStepLabel, "2 of 3 done")
         XCTAssertFalse(model.canFinish, "Limited accessibility must keep Finish disabled")
         XCTAssertFalse(model.finishSetup())
 
@@ -631,7 +667,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         )
 
         // Initial state: 0 / 3 steps checked, Finish disabled.
-        XCTAssertEqual(model.coreStepLabel, "0 / 3 steps checked")
+        XCTAssertEqual(model.coreStepLabel, "0 of 3 done")
         XCTAssertFalse(model.canFinish)
         XCTAssertFalse(model.finishSetup())
 
@@ -642,7 +678,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         await model.requestPermission(.inputMonitoring)
         await model.requestPermission(.accessibility)
         XCTAssertEqual(model.coreGrantedCount, 3)
-        XCTAssertEqual(model.coreStepLabel, "3 / 3 steps checked")
+        XCTAssertEqual(model.coreStepLabel, "3 of 3 done")
 
         // CoreAudio self-tap verification chime succeeds.
         await model.verifySystemAudio()

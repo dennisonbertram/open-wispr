@@ -13,7 +13,7 @@ public enum BYOProvider: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .anthropic: return "Anthropic"
         case .openAICompatible: return "OpenAI-Compatible"
-        case .ollama: return "Local Ollama"
+        case .ollama: return "Ollama"
         }
     }
 
@@ -67,10 +67,10 @@ public enum BYOProviderSelection: String, Codable, CaseIterable, Identifiable, S
 
     public var title: String {
         switch self {
-        case .local: return "Local Qwen3-4B"
-        case .anthropic: return "BYO Anthropic"
-        case .openAICompatible: return "BYO OpenAI-Compatible"
-        case .ollama: return "Local Ollama"
+        case .local: return "On this Mac"
+        case .anthropic: return "Anthropic"
+        case .openAICompatible: return "OpenAI-compatible"
+        case .ollama: return "Ollama"
         }
     }
 

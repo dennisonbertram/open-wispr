@@ -18,7 +18,10 @@ public struct MainWindowView: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
         } detail: {
             detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The explicit zero minimum matters: otherwise wrapping text (a recovery
+                // banner) is measured at its narrowest, reports a height taller than the
+                // window, and pushes the whole window's content out of view.
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
         .tint(EditorialPaper.brandTeal)
         .frame(minWidth: 900, minHeight: 640)

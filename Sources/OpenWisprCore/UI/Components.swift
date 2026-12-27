@@ -5,7 +5,9 @@ import SwiftUI
 public enum PaperButtonRole: Sendable {
     case primary
     case secondary
-    /// Filled destructive action: stop recording, final confirmation.
+    /// Stops a recording. Coral means recording and nothing else.
+    case recording
+    /// Filled destructive action: final confirmation.
     case danger
     /// Destructive action at rest (Delete, Remove): neutral button, red label.
     case dangerQuiet
@@ -43,9 +45,10 @@ public struct PaperButton<Label: View>: View {
         }
         switch role {
         case .primary: button.buttonStyle(.borderedProminent).tint(EditorialPaper.brandFill)
+        case .recording: button.buttonStyle(.borderedProminent).tint(EditorialPaper.recordingFill)
         case .danger: button.buttonStyle(.borderedProminent).tint(EditorialPaper.dangerFill)
         case .secondary: button.buttonStyle(.bordered)
-        case .dangerQuiet: button.buttonStyle(.bordered).foregroundStyle(EditorialPaper.accentDangerText)
+        case .dangerQuiet: button.buttonStyle(.bordered).tint(EditorialPaper.accentDangerText).foregroundStyle(EditorialPaper.accentDangerText)
         case .ghost: button.buttonStyle(.borderless)
         }
     }
@@ -175,7 +178,7 @@ struct FilterChip: View {
 // MARK: - Privacy Pill
 
 public enum PrivacyStatus: Equatable, Sendable {
-    /// BYO off: `"100% Local · 0 B cloud"`.
+    /// No provider of the user's own in use.
     case localOnly
     /// BYO active: honest provider label, never claims local.
     case byo(summaryProvider: String?, dictationProvider: String?)
@@ -188,13 +191,13 @@ public enum PrivacyStatus: Equatable, Sendable {
     public var pillText: String {
         switch self {
         case .localOnly:
-            return "100% Local · 0 B cloud"
+            return "Runs on this Mac"
         case let .byo(summary, dictation):
             var parts: [String] = []
-            if let summary { parts.append("Summaries (\(summary))") }
-            if let dictation { parts.append("Dictation (\(dictation))") }
-            if parts.isEmpty { return "BYO Cloud" }
-            return "BYO " + parts.joined(separator: " · ")
+            if let summary { parts.append("Summaries: \(summary)") }
+            if let dictation { parts.append("Dictation: \(dictation)") }
+            if parts.isEmpty { return "Your own AI provider" }
+            return parts.joined(separator: " · ")
         }
     }
 
@@ -231,7 +234,7 @@ public struct PrivacyPillView: View {
 
     private var compactText: String {
         switch status {
-        case .localOnly: return "0 bytes cloud"
+        case .localOnly: return "On this Mac"
         case .byo: return status.pillText
         }
     }
@@ -265,8 +268,6 @@ public struct PlatformBadge: View {
         Group {
             if plain {
                 label
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
             } else {
@@ -295,9 +296,9 @@ public enum TCCHealthStatus: Equatable, Sendable {
 
     public var badgeText: String {
         switch self {
-        case .unknown: return "Checking Permissions"
+        case .unknown: return "Checking permissions"
         case .ok: return "Permissions OK"
-        case .reset: return "Permissions Needed"
+        case .reset: return "Permissions needed"
         }
     }
 
@@ -326,6 +327,50 @@ public struct TCCHealthBadge: View {
         case .reset: return EditorialPaper.accentAmber
         case .unknown: return EditorialPaper.textPrimary
         }
+    }
+}
+
+// MARK: - Disclosure row
+
+/// Form row that shows or hides the rows after it. `DisclosureGroup` squeezes its
+/// contents into one row on macOS, so they lose the form's spacing and separators.
+struct DisclosureRow: View {
+    let title: String
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        Button { isExpanded.toggle() } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+    }
+}
+
+// MARK: - Recording status
+
+/// Coral dot and elapsed time. The text stays in the primary colour so it is readable at small sizes.
+struct RecordingStatus: View {
+    let startedAt: Date?
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(EditorialPaper.accentCoral).frame(width: 8, height: 8)
+            Text(startedAt.map { "Recording \(DurationFormatter.clock(Int64(max(0, now.timeIntervalSince($0)) * 1000)))" } ?? "Recording")
+                .monospacedDigit()
+                .foregroundStyle(EditorialPaper.textPrimary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -387,19 +432,23 @@ public struct EmptyStateView: View {
     private let title: String
     private let message: String
     private let actionTitle: String?
+    private let role: PaperButtonRole
     private let action: (() -> Void)?
 
+    /// Pass `.primary` only when the window's toolbar has no filled button.
     public init(
         symbol: String,
         title: String,
         message: String,
         actionTitle: String? = nil,
+        role: PaperButtonRole = .secondary,
         action: (() -> Void)? = nil
     ) {
         self.symbol = symbol
         self.title = title
         self.message = message
         self.actionTitle = actionTitle
+        self.role = role
         self.action = action
     }
 
@@ -410,7 +459,7 @@ public struct EmptyStateView: View {
             Text(message)
         } actions: {
             if let actionTitle, let action {
-                PaperButton(actionTitle, role: .primary, action: action)
+                PaperButton(actionTitle, role: role, action: action)
                     .controlSize(.large)
             }
         }

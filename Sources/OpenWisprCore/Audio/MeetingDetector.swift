@@ -6,7 +6,9 @@ import Foundation
 @MainActor
 public final class MeetingDetector: ObservableObject {
     /// One-click consent notice copied by **Copy Notice**.
-    public static let copyNoticeText = "I am taking local private meeting notes with Open Wispr (no bot, stays on my Mac)."
+    public static func copyNotice(localOnly: Bool) -> String {
+        "I’m taking meeting notes with OpenWispr. There’s no bot in the call" + (localOnly ? ", and the notes stay on my Mac." : ".")
+    }
     public static let countdownDurationMs: Int64 = 10_000
     public typealias BrowserTabProvider = @MainActor ([(bundleID: String, name: String)]) -> BrowserTabCheckResult
 
@@ -208,10 +210,10 @@ public final class MeetingDetector: ObservableObject {
         engine.clearBanner()
     }
 
-    public func copyNoticeToPasteboard() {
+    public func copyNoticeToPasteboard(localOnly: Bool) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(Self.copyNoticeText, forType: .string)
+        pasteboard.setString(Self.copyNotice(localOnly: localOnly), forType: .string)
     }
 
     public func notifyManualRecordingStarted() {

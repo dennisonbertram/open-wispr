@@ -388,7 +388,7 @@ struct StreamingResampler: Sendable {
 
 // MARK: - System audio Process Tap capture (Remote channel)
 
-/// Captures all system audio **except Open Wispr's own process** using
+/// Captures all system audio **except OpenWispr's own process** using
 /// `AudioHardwareCreateProcessTap` + `CATapDescription(stereoGlobalTapButExcludeProcesses:)`
 /// so Chromium/WebKit helper sub-processes never drop audio and no Screen Recording
 /// permission is required (`REQ-008`, `D-08`).
@@ -429,13 +429,13 @@ public final class ProcessTapCapture: @unchecked Sendable {
     public func start() -> Bool {
         stop()
         guard let selfObjectID = CoreAudioProcessScanner.selfProcessObjectID() else {
-            onFailure?("Could not resolve Open Wispr's CoreAudio process object")
+            onFailure?("Could not resolve OpenWispr's CoreAudio process object")
             return false
         }
 
         let tapDescription = CATapDescription(stereoGlobalTapButExcludeProcesses: [selfObjectID])
         tapDescription.uuid = UUID()
-        tapDescription.name = "Open Wispr Meeting Capture"
+        tapDescription.name = "OpenWispr Meeting Capture"
         tapDescription.isPrivate = true
         // Per CATapDescription.h: exclusive == true taps ALL processes except those listed.
         tapDescription.isExclusive = true
@@ -448,7 +448,7 @@ public final class ProcessTapCapture: @unchecked Sendable {
         }
 
         let aggregateDescription: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Open Wispr Meeting Capture",
+            kAudioAggregateDeviceNameKey: "OpenWispr Meeting Capture",
             kAudioAggregateDeviceUIDKey: "com.openwispr.meeting.\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapAutoStartKey: true,

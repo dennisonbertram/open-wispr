@@ -35,7 +35,7 @@ public enum CursorInsertionDefaults {
     /// Posts a clean `Cmd+V` via `CGEvent`.
     @MainActor
     public static func postCommandV() {
-        // Dictating into Open Wispr itself (e.g. onboarding practice field or
+        // Dictating into OpenWispr itself (e.g. onboarding practice field or
         // Settings): paste in-process so we never depend on synthetic event
         // posting and never steal focus.
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {

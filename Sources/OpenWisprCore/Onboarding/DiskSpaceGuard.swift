@@ -7,8 +7,8 @@ public enum ModelBundleTier: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .light: return "Light ASR-Only"
-        case .full: return "Full Bundle"
+        case .light: return "Light"
+        case .full: return "Full"
         }
     }
 
@@ -30,8 +30,8 @@ public enum ModelBundleTier: String, Codable, CaseIterable, Sendable {
 
     public var summary: String {
         switch self {
-        case .light: return "Parakeet-TDT-0.6B-v3 ASR only. Fast dictation with Raw ASR only auto-enabled."
-        case .full: return "Parakeet ASR + Qwen3-4B cleanup/summaries + speaker diarization & voiceprints."
+        case .light: return "Fast dictation, without cleanup."
+        case .full: return "Dictation with cleanup, meeting summaries and speaker names."
         }
     }
 }
@@ -55,9 +55,9 @@ public struct DiskSpaceStatus: Equatable, Sendable {
 
     public var message: String {
         if isSufficient {
-            return "\(availableLabel) free — enough for \(tier.title) (\(tier.sizeLabel))."
+            return "\(availableLabel) free. That’s enough for \(tier.title) (\(tier.sizeLabel))."
         }
-        return "Not enough free disk space for \(tier.title) (\(tier.sizeLabel)). \(availableLabel) free, \(requiredLabel) required. Choose Light Install (1.3 GB) or free up space."
+        return "Not enough free disk space for \(tier.title) (\(tier.sizeLabel)). \(availableLabel) free, \(requiredLabel) required. Choose Light (1.3 GB) or free up some space."
     }
 }
 

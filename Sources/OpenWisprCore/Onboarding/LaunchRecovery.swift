@@ -64,14 +64,13 @@ public struct RecoveryBannerSpec: Identifiable, Equatable, Sendable {
 public enum LaunchRecovery {
     public static func banners(
         tcc: TCCPreflightResult,
-        orphanedMeetings: [Meeting],
-        now: Int64 = EpochClock.nowMs()
+        orphanedMeetings: [Meeting]
     ) -> [RecoveryBannerSpec] {
         var banners: [RecoveryBannerSpec] = []
 
         let broken = tcc.brokenPermissions
         if !broken.isEmpty {
-            let names = broken.map(\.title).joined(separator: ", ")
+            let names = broken.map(\.title).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
             let verb = broken.count == 1 ? "is" : "are"
             let hint = PermissionRecoveryGuide.tccutilResetHint(for: broken)
             var actions: [RecoveryBannerAction] = broken.map { kind in
@@ -84,14 +83,14 @@ public enum LaunchRecovery {
             }
             actions.append(RecoveryBannerAction(
                 id: "tcc-reverify",
-                title: "Re-verify",
+                title: "Check Again",
                 style: .secondary,
                 action: .reverifyPermissions
             ))
             if !hint.isEmpty {
                 actions.append(RecoveryBannerAction(
                     id: "tcc-copy-hint",
-                    title: "Copy tccutil Reset",
+                    title: "Copy Reset Command",
                     style: .secondary,
                     action: .copyTCCResetHint
                 ))
@@ -99,17 +98,14 @@ public enum LaunchRecovery {
             banners.append(RecoveryBannerSpec(
                 id: "tcc-reset",
                 kind: .tccReset,
-                title: "macOS permissions need attention",
-                message: "\(names) \(verb) not granted for Open Wispr. Grant access in System Settings, or copy the reset command below, run it in Terminal, and re-grant.",
+                title: "Permissions need attention",
+                message: "\(names) \(verb) off for OpenWispr. Turn \(broken.count == 1 ? "it" : "them") on in System Settings.",
                 tccutilHint: hint,
                 actions: actions
             ))
         }
 
         for meeting in orphanedMeetings {
-            let effectiveEnd = meeting.endedAt ?? now
-            let durationMs = max(0, effectiveEnd - meeting.startedAt)
-            let label = DurationFormatter.shortDuration(durationMs)
             var actions: [RecoveryBannerAction] = []
             if meeting.statusValue == .interrupted {
                 actions.append(RecoveryBannerAction(
@@ -121,7 +117,7 @@ public enum LaunchRecovery {
             }
             actions.append(RecoveryBannerAction(
                 id: "orphan-finalize-\(meeting.id)",
-                title: "Finalize & Transcribe",
+                title: "Finish & Transcribe",
                 style: meeting.statusValue == .interrupted ? .secondary : .primary,
                 action: .finalizeMeeting(meeting.id)
             ))
@@ -134,8 +130,8 @@ public enum LaunchRecovery {
             banners.append(RecoveryBannerSpec(
                 id: "orphan-\(meeting.id)",
                 kind: .orphanedMeeting,
-                title: "Interrupted meeting recovered (\(label))",
-                message: "“\(meeting.title)” was still recording when Open Wispr stopped. The saved audio chunks and SQLite transcript are intact.",
+                title: "Meeting interrupted",
+                message: "“\(meeting.title)” was still recording when OpenWispr stopped.",
                 tccutilHint: nil,
                 actions: actions
             ))

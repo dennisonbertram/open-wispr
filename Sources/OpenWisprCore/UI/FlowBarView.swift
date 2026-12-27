@@ -28,7 +28,7 @@ public struct FlowBarView: View {
             case .warming:
                 HStack(spacing: 8) {
                     PulsingDot()
-                    Text("Warming model…")
+                    Text("Getting ready…")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -38,7 +38,7 @@ public struct FlowBarView: View {
             case .processing:
                 HStack(spacing: 8) {
                     TypingDots()
-                    Text("Cleaning…")
+                    Text("Tidying up…")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -48,7 +48,7 @@ public struct FlowBarView: View {
             case .midMeetingPaused:
                 HStack(spacing: 10) {
                     WaveformBars(levels: [], barCount: 7)
-                    Text("Meeting mic paused")
+                    Text("Private: meeting mic is off")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textPrimary)
                 }
@@ -67,7 +67,7 @@ public struct FlowBarView: View {
             case let .error(message):
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(EditorialPaper.accentCoral)
+                        .fill(EditorialPaper.accentDangerText)
                         .frame(width: 7, height: 7)
                     Text(message)
                         .font(EditorialPaper.label)
@@ -89,25 +89,14 @@ public struct FlowBarView: View {
     }
 
     private func listeningPill(levels: [CGFloat]) -> some View {
-        HStack(spacing: 10) {
-            WaveformBars(levels: levels, barCount: 9)
-            Text("fn")
-                .font(EditorialPaper.timestamp)
-                .foregroundStyle(EditorialPaper.textPrimary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(EditorialPaper.textPrimary.opacity(0.14))
-                )
-        }
+        WaveformBars(levels: levels, barCount: 9)
         .padding(.horizontal, 14)
         .frame(height: 36)
         .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
     }
 }
 
-/// 9-bar audio-reactive waveform. When `levels` is empty or all zero, a calm
+/// 9-bar audio-reactive waveform. Bars thicken left to right, like the logo. When `levels` is empty or all zero, a calm
 /// deterministic animation runs so the pill still feels alive.
 public struct WaveformBars: View {
     public let levels: [CGFloat]
@@ -125,7 +114,7 @@ public struct WaveformBars: View {
                 ForEach(0..<barCount, id: \.self) { index in
                     Capsule()
                         .fill(EditorialPaper.textPrimary)
-                        .frame(width: 3, height: height(for: index, time: time))
+                        .frame(width: 1.5 + 3 * CGFloat(index) / CGFloat(max(1, barCount - 1)), height: height(for: index, time: time))
                 }
             }
             .frame(height: 22, alignment: .center)
@@ -150,7 +139,7 @@ struct PulsingDot: View {
             let t = timeline.date.timeIntervalSinceReferenceDate
             let opacity = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 4.0))
             Circle()
-                .fill(EditorialPaper.accentCoral)
+                .fill(EditorialPaper.brandTeal)
                 .frame(width: 7, height: 7)
                 .opacity(opacity)
         }

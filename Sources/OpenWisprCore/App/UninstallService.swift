@@ -175,7 +175,7 @@ public final class UninstallService: @unchecked Sendable {
         return total
     }
 
-    /// Permanently removes all local Open Wispr data. Safe to call twice.
+    /// Permanently removes all local OpenWispr data. Safe to call twice.
     @discardableResult
     public func wipe() throws -> WipeSummary {
         let footprint = computeFootprintBytes()

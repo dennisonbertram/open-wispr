@@ -4,6 +4,7 @@ import SwiftUI
 public struct RecoveryBannersView: View {
     private let banners: [RecoveryBannerSpec]
     private let onAction: (RecoveryAction) -> Void
+    @State private var discarding: String?
 
     public init(banners: [RecoveryBannerSpec], onAction: @escaping (RecoveryAction) -> Void) {
         self.banners = banners
@@ -17,71 +18,62 @@ public struct RecoveryBannersView: View {
                     bannerView(banner)
                 }
             }
-            .padding(.top, 14)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .confirmationDialog("Discard this meeting?", isPresented: Binding(
+                get: { discarding != nil }, set: { if !$0 { discarding = nil } }
+            ), presenting: discarding) { id in
+                Button("Discard", role: .destructive) { onAction(.discardMeeting(id)) }
+            } message: { _ in
+                Text("Its audio and transcript are deleted. This can’t be undone.")
+            }
         }
     }
 
     private func bannerView(_ banner: RecoveryBannerSpec) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: banner.kind == .tccReset ? "exclamationmark.shield.fill" : "clock.arrow.circlepath")
-                .font(.system(size: 16, weight: .semibold))
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(EditorialPaper.accentAmber)
+                .frame(height: 16)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(banner.title)
-                    .font(EditorialPaper.bodyEmphasis)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text(banner.message)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let hint = banner.tccutilHint, !hint.isEmpty {
-                    HStack(spacing: 8) {
-                        Text(hint)
-                            .font(EditorialPaper.timestamp)
-                            .foregroundStyle(EditorialPaper.textPrimary)
-                            .textSelection(.enabled)
-                            .lineLimit(2)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(EditorialPaper.controlSurfaceTint)
-                            }
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(EditorialPaper.glassStroke.opacity(0.6), lineWidth: 1)
-                            }
-                        PaperButton("Copy", systemImage: "doc.on.doc", role: .secondary) {
-                            onAction(.copyTCCResetHint)
-                        }
-                        .accessibilityLabel("Copy tccutil reset command")
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(banner.title)
+                        .font(EditorialPaper.bodyEmphasis)
+                    Text(banner.message)
+                        .font(EditorialPaper.caption)
                 }
+                .foregroundStyle(EditorialPaper.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                actionRow(banner)
             }
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(banner.actions) { action in
-                    PaperButton(action.title, role: paperRole(action.style)) {
-                        onAction(action.action)
-                    }
-                }
-            }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassContentSurface(cornerRadius: GlassDesign.cardRadius, tint: EditorialPaper.accentAmber)
-        .padding(.horizontal, 16)
+        .padding(12)
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Recovery banner: \(banner.title)")
+        .accessibilityLabel("\(banner.title). \(banner.message)")
     }
 
-    private func paperRole(_ style: RecoveryBannerAction.Style) -> PaperButtonRole {
-        switch style {
-        case .primary: return .primary
-        case .secondary: return .secondary
-        case .danger: return .danger
+    /// The next step gets a button. For permissions, the rest waits in a menu.
+    private func actionRow(_ banner: RecoveryBannerSpec) -> some View {
+        let shown = banner.kind == .tccReset ? Array(banner.actions.prefix(1)) : banner.actions
+        let more = banner.actions.dropFirst(shown.count)
+        return HStack(spacing: 8) {
+            ForEach(shown) { action in
+                PaperButton(action.title, role: action.style == .danger ? .dangerQuiet : .secondary) {
+                    if case let .discardMeeting(id) = action.action { discarding = id } else { onAction(action.action) }
+                }
+            }
+            if !more.isEmpty {
+                Menu("More") {
+                    ForEach(Array(more)) { action in
+                        Button(action.title) { onAction(action.action) }
+                    }
+                }
+                .fixedSize()
+            }
         }
     }
 }

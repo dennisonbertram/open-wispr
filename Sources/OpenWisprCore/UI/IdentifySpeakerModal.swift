@@ -5,7 +5,7 @@ import SwiftUI
 /// Shows Calendar attendee suggestions (all-day/declined/current-user events are
 /// filtered upstream), saved local voiceprints, free-text input, a dynamic
 /// **Merge with…** list of the other remote speakers in this meeting, and an
-/// **unchecked-by-default** `"Remember voice locally"` opt-in checkbox.
+/// **unchecked-by-default** `"Remember this voice"` opt-in checkbox.
 /// Applying renames every matching turn in the **current meeting only**.
 public struct IdentifySpeakerModal: View {
     private let currentSpeaker: String
@@ -60,11 +60,11 @@ public struct IdentifySpeakerModal: View {
 
             if !mergeCandidates.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Merge with…")
+                    Text("Same person as")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                     Picker("Merge with another speaker", selection: $draft.mergeInto) {
-                        Text("Don't merge").tag(String?.none)
+                        Text("No one else").tag(String?.none)
                         ForEach(mergeCandidates, id: \.self) { candidate in
                             Text(candidate).tag(String?.some(candidate))
                         }
@@ -77,15 +77,15 @@ public struct IdentifySpeakerModal: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(isOn: $draft.rememberVoice) {
-                    Text("Remember voice locally")
+                    Text("Remember this voice")
                         .font(EditorialPaper.label)
                         .foregroundStyle(EditorialPaper.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
                 .tint(EditorialPaper.brandTeal)
-                .accessibilityLabel("Remember voice locally")
-                Text("Off by default. Saves this speaker's local voiceprint in SQLite so future meetings recognize them. Older meetings are never changed.")
+                .accessibilityLabel("Remember this voice")
+                Text("Suggests this name in later meetings. The voice is saved on this Mac.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -118,7 +118,7 @@ public struct IdentifySpeakerModal: View {
             Text("Identify Speaker")
                 .font(EditorialPaper.displayTitle(20))
                 .foregroundStyle(EditorialPaper.textPrimary)
-            Text("Currently labeled \(currentSpeaker). Renaming updates every matching turn in this meeting only.")
+            Text("Replaces “\(currentSpeaker)” in this meeting.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -155,7 +155,7 @@ public final class AppModel: ObservableObject {
         let id = UUID().uuidString
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, h:mm a"
-        let title = "Manual Recording — \(formatter.string(from: now))"
+        let title = "Recording, \(formatter.string(from: now))"
         let audioDir = DatabaseManager.defaultDataDirectory()
             .appendingPathComponent("audio", isDirectory: true)
             .appendingPathComponent(id, isDirectory: true)

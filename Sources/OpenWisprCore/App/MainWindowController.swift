@@ -18,7 +18,7 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Open Wispr"
+        window.title = "OpenWispr"
         window.minSize = NSSize(width: 900, height: 640)
         window.contentMinSize = NSSize(width: 900, height: 640)
         window.toolbarStyle = .unified

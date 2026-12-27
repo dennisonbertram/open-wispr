@@ -67,7 +67,7 @@ public enum ControlPermission {
 
     /// One-line summary shown above the structured guidance for the Choose Apps state.
     public static let limitedSummary: String =
-        "Required for pasting dictation into other apps at the cursor."
+        "Puts your words at the cursor in other apps."
 
     /// Heading above the numbered guidance steps.
     public static let guidanceHeading: String = "How to change it"
@@ -80,11 +80,11 @@ public enum ControlPermission {
         ),
         ControlPermissionStep(
             id: 2,
-            text: "Change Open Wispr from “Choose Apps” to “Control your entire Mac and all apps” (remove Open Wispr from the list, then re-add it and choose all apps). Or add each app you dictate into under Choose Apps."
+            text: "Change OpenWispr from “Choose Apps” to “Control your entire Mac and all apps” (remove OpenWispr from the list, then re-add it and choose all apps). Or add each app you dictate into under Choose Apps."
         ),
         ControlPermissionStep(
             id: 3,
-            text: "Restart Open Wispr, then recheck this page."
+            text: "Restart OpenWispr, then recheck this page."
         )
     ]
 

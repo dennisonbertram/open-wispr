@@ -8,11 +8,11 @@ public enum DictationEngineError: Error, Equatable, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .modelsNotInstalled(name):
-            return "\(name) is not downloaded yet. Open Settings → Local Models or finish onboarding to download it."
+            return "\(name) isn’t downloaded yet. Open Settings, then Setup & Permissions, to get it."
         case .emptyAudio:
             return "No audio was captured. Check Microphone permission and try again."
         case let .modelLoadFailed(reason):
-            return "Failed to load local model: \(reason)"
+            return "Couldn’t load the model: \(reason)"
         }
     }
 }

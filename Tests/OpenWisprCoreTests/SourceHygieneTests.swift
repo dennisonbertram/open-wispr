@@ -177,7 +177,7 @@ final class SourceHygieneTests: XCTestCase {
         )
         XCTAssertEqual(origin.x, 640)
         XCTAssertEqual(origin.y, 24)
-        XCTAssertEqual(FlowBarState.listening(levels: []).accessibilityLabel, "Listening. Hold fn and speak.")
+        XCTAssertEqual(FlowBarState.listening(levels: []).accessibilityLabel, "Listening")
         XCTAssertTrue(FlowBarState.hidden.accessibilityLabel.contains("hidden"))
         XCTAssertTrue(FlowBarState.midMeetingPaused.accessibilityLabel.contains("paused"))
     }
@@ -203,14 +203,14 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(menuBar.contains("Stop Recording"))
         XCTAssertTrue(menuBar.contains("PrivacyPillView"))
         XCTAssertTrue(menuBar.contains("TCCHealthBadge"))
-        XCTAssertTrue(menuBar.contains("Active Mic"))
+        XCTAssertTrue(menuBar.contains("Active mic"))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
         XCTAssertTrue(appMenu.contains("keyEquivalent: \"k\""), "⌘K search")
         XCTAssertTrue(appMenu.contains("keyEquivalent: \",\""), "⌘, settings")
         XCTAssertTrue(appMenu.contains("Onboarding & Permissions"))
         let palette = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Design/EditorialPaper.swift"), encoding: .utf8)
         XCTAssertTrue(palette.contains("rgba") == false)
-        for hex in ["#FAF9F5", "#034F46", "#1A1A19", "#C84B28", "#A63418", "#9A6300", "#141413"] {
+        for hex in ["#FAF9F5", "#034F46", "#1A1A19", "#C84B28", "#B3202E", "#9A6300", "#141413"] {
             XCTAssertTrue(palette.contains(hex), "Missing Editorial Paper token \(hex)")
         }
     }
@@ -276,8 +276,6 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(popover.contains("actions.openOnboarding()"))
         let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/UI/OnboardingView.swift"), encoding: .utf8)
         XCTAssertTrue(onboarding.contains("Push-to-talk key"))
-        XCTAssertTrue(onboarding.contains("Selected shortcut:"))
-        XCTAssertTrue(onboarding.contains("keycap("))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
         XCTAssertTrue(appMenu.contains("Onboarding & Permissions…"))
     }

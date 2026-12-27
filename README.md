@@ -1,4 +1,9 @@
-# Open Wispr
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/logo/lockup-lilac.svg">
+  <img src="brand/logo/lockup-teal.svg" alt="OpenWispr" width="360">
+</picture>
+
+# OpenWispr
 
 **Local-first macOS push-to-talk dictation and bot-free meeting transcription. Voice in. Text out. Nothing leaves your Mac.**
 
@@ -6,9 +11,9 @@
 [![Platform](https://img.shields.io/badge/platform-Apple%20Silicon%20%7C%20macOS%2014.2%2B-0b3d38?style=flat-square)](#requirements)
 [![Cloud](https://img.shields.io/badge/outbound%20by%20default-0%20bytes-0e9a8a?style=flat-square)](#privacy)
 
-[![Open Wispr meetings workspace](site/assets/app-main.png)](https://dennisonbertram.github.io/open-wispr/)
+[![OpenWispr meetings workspace](site/assets/app-main.png)](https://dennisonbertram.github.io/open-wispr/)
 
-Open Wispr is a native Swift/AppKit/SwiftUI macOS app for two things:
+OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 - **Hold `fn` to dictate anywhere.** Speak while holding the key; a Flow Bar appears above your Dock, on-device transcription and cleanup run, and the text is pasted at your cursor without clobbering clipboard history.
 - **Capture meetings without a bot or Screen Recording permission.** CoreAudio Process Taps capture your microphone and call audio directly. Turns are diarized, speakers can be named, and summaries are generated locally.
@@ -35,7 +40,7 @@ Open Wispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 ## Install / Build from source
 
-Open Wispr is built with Swift Package Manager and Xcode 26. To build the app bundle, sign it, and install it into `/Applications`:
+OpenWispr is built with Swift Package Manager and Xcode 26. To build the app bundle, sign it, and install it into `/Applications`:
 
 ```sh
 git clone https://github.com/dennisonbertram/open-wispr.git

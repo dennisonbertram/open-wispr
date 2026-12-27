@@ -12,7 +12,7 @@ public enum AccessibilityAnnouncer {
         case .unfocusedFallback:
             return "No text field focused. Press Control Command C to copy your dictation."
         case .largeClipboardFallback:
-            return "Clipboard is too large to preserve. Press Control Command C to copy your dictation."
+            return "Your clipboard is too large to restore. Press Control Command C to copy your dictation."
         }
     }
 

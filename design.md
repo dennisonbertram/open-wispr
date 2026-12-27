@@ -30,7 +30,7 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
 | `--brand-teal-hover` | `#023B34` | **11.9:1** (AAA) | Primary button hover |
 | `--brand-teal-tint` | `#E6F2F0` | — | Active nav fill, `You` pill background |
 | `--accent-coral` | `#C84B28` | **5.0:1** (AA) | Recording dot (`● REC`), audio waveform highlight on white/paper |
-| `--accent-danger-text` | `#A63418` | **5.4:1** on `#FDEEE9` (AA) | Destructive button text (`Stop Recording`, `Delete`, `Uninstall / Wipe`) on tinted backgrounds |
+| `--accent-danger-text` | `#B3202E` | **5.9:1** on `#FDEEE9` (AA) | Destructive button text (`Stop Recording`, `Delete`, `Uninstall / Wipe`) on tinted backgrounds |
 | `--accent-amber` | `#9A6300` | **5.1:1** (AA) | Unidentified speaker pill (`Speaker 2`), recovery warning |
 | `--accent-amber-tint` | `#FEF6E4` | — | Recovery banner & unidentified speaker pill bg |
 | `--pill-bg` | `#141413` | — | Floating Flow Bar capsule (always dark for universal contrast) |
@@ -63,7 +63,7 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
    - **Warming:** Shows subtle pulse + `"Warming model…"`, while audio capture runs immediately in parallel.
    - **Processing:** 3 animated dots + `"Cleaning…"`.
    - **Mid-Meeting Pause:** Shows `fn` waveform + tiny `"Meeting mic paused"` tag.
-   - **Toast / Error:** Expands to fit concise 1-line message (`"Hold fn while speaking"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.
+   - **Toast / Error:** Expands to fit concise 1-line message (`"Hold the key while you speak"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.
 2. **Meeting Detection Banner (`VIEW-02`):**
    - Floating warm-surface card (`340px` wide) at top-right: platform icon (Zoom / Meet / Slack Huddle), detected or Calendar title, 10-second radial/linear countdown bar, primary **Start Transcribing** button, secondary **Copy Notice** (1-click consent text), and **Dismiss** (`✕`).
 3. **Speaker Pill (`VIEW-04`):**
@@ -82,5 +82,5 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
 - **Tone:** Calm, direct, developer-respecting, zero marketing hype or AI buzzwords.
 - **Privacy honesty:** Never say "100% local" if a BYO cloud API key is active; always reflect exact active routing.
 - **No-jargon errors:** Pair every macOS permission or audio failure with the exact System Settings path and a 1-click deep link.
-- **Actionable labels:** Verb-first buttons (`Start Transcribing`, `Copy Markdown`, `Copy Recording Notice`, `Finalize & Transcribe`, `Grant Microphone`).
+- **Actionable labels:** Verb-first buttons (`Start Transcribing`, `Copy Markdown`, `Copy Recording Notice`, `Finish & Transcribe`, `Grant Microphone`).
 - **Accessibility:** Full keyboard navigation (`⌘K` search, `⌘,` settings, `⌃⌘C` copy last dictation, Escape closes popovers), visible `2px solid #034F46` focus rings, WCAG 2.2 AA contrast on every state, and post-mic VoiceOver announcements (never speaking while the mic is open).

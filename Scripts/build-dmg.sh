@@ -34,9 +34,9 @@ mkdir -p "$STAGING" "$DIST"
 cp -R "$APP" "$STAGING/OpenWispr.app"
 ln -s /Applications "$STAGING/Applications"
 rm -f "$DMG"
-if ! hdiutil create -volname "Open Wispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null 2>&1; then
+if ! hdiutil create -volname "OpenWispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null 2>&1; then
     sleep 2
-    hdiutil create -volname "Open Wispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+    hdiutil create -volname "OpenWispr" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
 fi
 rm -rf "$STAGING"
 
