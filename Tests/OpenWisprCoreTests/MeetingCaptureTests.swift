@@ -440,7 +440,7 @@ final class MeetingCaptureTests: XCTestCase {
         let spotifyInput = [AudioProcessSnapshot(pid: 200, audioObjectID: 2, bundleID: "com.spotify.client", name: "Spotify", isRunningInput: true, isRunningOutput: true)]
         XCTAssertNil(MeetingCandidateResolver.resolve(processes: spotifyInput))
 
-        // Open Wispr's own PID is always excluded.
+        // OpenWispr's own PID is always excluded.
         let selfProcess = [AudioProcessSnapshot(pid: 999, audioObjectID: 3, bundleID: "com.openwispr.app", name: "OpenWispr", isRunningInput: true)]
         XCTAssertNil(MeetingCandidateResolver.resolve(processes: selfProcess, selfPID: 999))
 
@@ -587,7 +587,7 @@ final class MeetingCaptureTests: XCTestCase {
         let slackInput = [AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap.helper", name: "Slack Helper", isRunningInput: true)]
         var currentProcesses: [AudioProcessSnapshot] = slackInput
         let detector = MeetingDetector(database: nil, scanner: { currentProcesses })
-        XCTAssertEqual(MeetingDetector.copyNoticeText, "I am taking local private meeting notes with Open Wispr (no bot, stays on my Mac).")
+        XCTAssertEqual(MeetingDetector.copyNoticeText, "I am taking local private meeting notes with OpenWispr (no bot, stays on my Mac).")
         XCTAssertEqual(MeetingDetector.countdownDurationMs, 10_000)
 
         detector.pollTick(atMs: 0)

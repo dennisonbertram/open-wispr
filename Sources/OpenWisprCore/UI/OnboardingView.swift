@@ -51,10 +51,14 @@ public struct OnboardingView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Welcome to Open Wispr")
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 72, height: 72)
+                .accessibilityHidden(true)
+            Text("Welcome to OpenWispr")
                 .font(EditorialPaper.displayTitle(28))
                 .foregroundStyle(EditorialPaper.textPrimary)
-            Text("Free, 100% local voice dictation and bot-free meeting transcription on Apple Silicon. Zero bytes leave your Mac by default.")
+            Text("Hold a key and talk, and clean text appears at your cursor. Meetings get notes with no bot in the call. It all runs on your Mac.")
                 .font(EditorialPaper.body)
                 .foregroundStyle(EditorialPaper.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -94,27 +98,34 @@ public struct OnboardingView: View {
                         PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
                             AppRelauncher.revealAppInFinder()
                         }
-                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                        PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                        .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
+                        PaperButton("Restart OpenWispr", systemImage: "arrow.clockwise", role: .secondary) {
                             AppRelauncher.restartIfAppBundle()
                         }
-                        .accessibilityLabel("Restart Open Wispr to apply permissions")
+                        .accessibilityLabel("Restart OpenWispr to apply permissions")
                     }
                 }
             }
         }
     }
 
+    /// The one required permission to handle next. Only its button is filled.
+    private var nextPermission: PermissionKind? {
+        if !model.tcc.microphone.isGranted { return .microphone }
+        if !model.tcc.inputMonitoring.isGranted { return .inputMonitoring }
+        return model.tcc.accessibility.isGranted ? nil : .accessibility
+    }
+
     private var systemSettingsHint: String {
         if ControlPermission.usesProtectionOverride {
-            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). Open Wispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” — macOS applies Input Monitoring and System & App Protection Override changes only to a newly launched process."
+            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). OpenWispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” , then restart OpenWispr."
         }
-        return "If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder — this build is installed at \(Bundle.main.bundleURL.path). Then toggle the switch on and restart Open Wispr; macOS applies Input Monitoring and Accessibility only to a newly launched process."
+        return "If OpenWispr is missing from the System Settings list, click “+” there and choose it from your Applications folder (it is at \(Bundle.main.bundleURL.path)). Then turn the switch on and restart OpenWispr."
     }
 
     private var systemSettingsAddHint: String {
         if ControlPermission.usesProtectionOverride {
-            return "To change the setting, remove Open Wispr from the System & App Protection Override list with the “−” button, then re-add it with “+” and choose “Control your entire Mac and all apps” (or add each app you dictate into). If Open Wispr isn't listed, click Show App in Finder and drag the app into the list."
+            return "To change the setting, remove OpenWispr from the System & App Protection Override list with the “−” button, then re-add it with “+” and choose “Control your entire Mac and all apps” (or add each app you dictate into). If OpenWispr isn't listed, click Show App in Finder and drag the app into the list."
         }
         return "If OpenWispr still isn't listed after clicking “+”, click Show App in Finder and drag the app into the System Settings list."
     }
@@ -163,7 +174,7 @@ public struct OnboardingView: View {
                             model.openSystemSettings(for: kind)
                         }
                     }
-                    PaperButton(grantTitle(for: kind), role: .primary) {
+                    PaperButton(grantTitle(for: kind), role: kind == nextPermission ? .primary : .secondary) {
                         Task { await model.requestPermission(kind) }
                     }
                     .accessibilityLabel("Grant \(kind.title)")
@@ -200,7 +211,7 @@ public struct OnboardingView: View {
             }
             GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
             HStack(spacing: 8) {
-                PaperButton("Allow All Apps…", systemImage: "gearshape", role: .primary) {
+                PaperButton("Allow All Apps…", systemImage: "gearshape", role: kind == nextPermission ? .primary : .secondary) {
                     model.openSystemSettings(for: kind)
                 }
                 .accessibilityLabel("Allow all apps for \(kind.title)")
@@ -246,13 +257,13 @@ public struct OnboardingView: View {
                     Text(PermissionKind.systemAudio.title)
                         .font(EditorialPaper.bodyEmphasis)
                         .foregroundStyle(EditorialPaper.textPrimary)
-                    Text("Captures meeting audio with CoreAudio process taps — no Screen Recording permission and no bot.")
+                    Text("Hears the other people in your call, with no bot and no screen recording.")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                PaperButton("Verify System Audio", role: .secondary) {
+                PaperButton("Test System Audio", role: .secondary) {
                     Task { await model.verifySystemAudio() }
                 }
                 .disabled(model.systemAudioVerification == .verifying)
@@ -268,23 +279,23 @@ public struct OnboardingView: View {
     private var systemAudioStatus: some View {
         switch model.systemAudioVerification {
         case .notRun:
-            Text("Plays a 250 ms local verification chime and checks the tap isn't silently zeroed.")
+            Text("Plays a short chime to check that OpenWispr can hear your Mac.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
         case .verifying:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Verifying system audio…")
+                Text("Listening for the chime…")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
             }
-        case let .verified(peak):
-            Text("Verified — captured the verification chime (peak \(String(format: "%.2f", peak))).")
+        case .verified:
+            Text("Working. OpenWispr heard the chime.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.brandTeal)
         case .silentZero:
             VStack(alignment: .leading, spacing: 6) {
-                Text("System audio returned silence. Check that output isn't muted, then grant access in System Settings → Privacy & Security → System Audio Recording.")
+                Text("OpenWispr heard nothing. Check that your sound isn’t muted, then allow access in System Settings → Privacy & Security → System Audio Recording.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.accentDangerText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -293,7 +304,7 @@ public struct OnboardingView: View {
                 }
             }
         case let .failed(reason):
-            Text("System audio verification failed: \(reason)")
+            Text("The sound test didn’t work: \(reason)")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.accentDangerText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -320,11 +331,11 @@ public struct OnboardingView: View {
 
     private func subtitle(for kind: PermissionKind) -> String {
         switch kind {
-        case .microphone: return "Records your voice only while holding push-to-talk or during a meeting."
-        case .inputMonitoring: return "Listens for the fn key and your external keyboard shortcut."
-        case .accessibility: return "\(ControlPermission.settingsName) enables pasting your dictation into other apps at the cursor."
-        case .systemAudio: return "Captures meeting audio from Zoom, Google Meet, and Slack Huddles."
-        case .calendar: return "Optional — suggests meeting titles and attendee names for speaker identification."
+        case .microphone: return "Used only while you hold the key or record a meeting."
+        case .inputMonitoring: return "Notices when you hold your push-to-talk key."
+        case .accessibility: return "Puts your words at the cursor in other apps."
+        case .systemAudio: return "Hears the other people in your call."
+        case .calendar: return "Optional. Suggests meeting titles and the names of people in the call."
         }
     }
 
@@ -344,7 +355,7 @@ public struct OnboardingView: View {
         case .microphone: return "Grant Microphone"
         case .inputMonitoring: return "Grant Input Monitoring"
         case .accessibility: return "Grant \(ControlPermission.settingsName)"
-        case .systemAudio: return "Verify System Audio"
+        case .systemAudio: return "Test System Audio"
         case .calendar: return "Grant Calendar"
         }
     }
@@ -352,11 +363,11 @@ public struct OnboardingView: View {
     private var listenerStatusText: String {
         if model.listenerActive {
             if model.accessibilityLimited {
-                return "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate, but insertion only works in your chosen apps. Change Open Wispr to “Control your entire Mac and all apps” in System & App Protection Override to paste anywhere."
+                return "Hold \(model.primaryPTTKey.title) and speak. This works only in the apps you chose. To dictate anywhere, change OpenWispr to “Control your entire Mac and all apps” in System & App Protection Override."
             }
-            return "Shortcut listener armed — hold \(model.primaryPTTKey.title) to dictate."
+            return "Ready. Hold \(model.primaryPTTKey.title) and speak."
         }
-        return "Shortcut listener not armed yet — grant Input Monitoring and \(ControlPermission.settingsName) above, then click Restart Open Wispr."
+        return "The shortcut is off. Allow Input Monitoring and \(ControlPermission.settingsName) above, then click Restart OpenWispr."
     }
 
     private var listenerStatusColor: Color {
@@ -451,7 +462,7 @@ public struct OnboardingView: View {
 
     private var modelsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Local Models")
+            Text("Models")
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
 
@@ -474,7 +485,7 @@ public struct OnboardingView: View {
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.accentDangerText)
                         .fixedSize(horizontal: false, vertical: true)
-                    PaperButton("Choose Light Install (1.3 GB)", role: .secondary) {
+                    PaperButton("Choose Light (1.3 GB)", role: .secondary) {
                         model.selectTier(.light)
                     }
                 }
@@ -483,7 +494,7 @@ public struct OnboardingView: View {
                 .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
             }
 
-            Text("Downloads start automatically when setup opens. You can cancel and switch to Light ASR-Only if you prefer a smaller download.")
+            Text("The download starts by itself. For a smaller one, cancel it and choose Light.")
                 .font(EditorialPaper.caption)
                 .foregroundStyle(EditorialPaper.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -491,7 +502,7 @@ public struct OnboardingView: View {
             downloadControls
 
             if model.rawASRRecommended {
-                Text("Light Install auto-enables “Raw ASR only” for fast dictation. You can download Qwen3-4B and diarization models later in Settings.")
+                Text("Light inserts your words exactly as heard. To add cleanup, summaries and speaker names later, choose Full here and turn off “Skip AI cleanup for dictation” in Settings.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -541,7 +552,7 @@ public struct OnboardingView: View {
     private var downloadControls: some View {
         switch model.downloadPhase {
         case .idle:
-            PaperButton("Download \(model.selectedTier.title) (\(model.selectedTier.sizeLabel))", systemImage: "arrow.down.circle", role: .primary) {
+            PaperButton("Download \(model.selectedTier.title) (\(model.selectedTier.sizeLabel))", systemImage: "arrow.down.circle", role: nextPermission == nil ? .primary : .secondary) {
                 model.startDownload()
             }
             .accessibilityLabel("Download \(model.selectedTier.title)")
@@ -551,7 +562,7 @@ public struct OnboardingView: View {
                     .tint(EditorialPaper.brandTeal)
                     .accessibilityLabel("Downloading models")
                 HStack {
-                    Text("Downloading \(progress.filePath.isEmpty ? "models" : progress.filePath)")
+                    Text("Downloading…")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .lineLimit(1)
@@ -561,7 +572,7 @@ public struct OnboardingView: View {
                         .font(EditorialPaper.timestamp)
                         .foregroundStyle(EditorialPaper.textSecondary)
                 }
-                Text("Verifying SHA-256 for every file before it moves into place.")
+                Text("Every file is checked before it is used.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textMuted)
                 PaperButton("Cancel Download", role: .secondary) {
@@ -574,11 +585,11 @@ public struct OnboardingView: View {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundStyle(EditorialPaper.brandTeal)
-                Text("Models ready · SHA-256 verified")
+                Text("Models ready")
                     .font(EditorialPaper.label)
                     .foregroundStyle(EditorialPaper.brandTeal)
             }
-            .accessibilityLabel("Models ready, SHA-256 verified")
+            .accessibilityLabel("Models ready")
         case let .error(message):
             VStack(alignment: .leading, spacing: 6) {
                 Text(message)
@@ -612,7 +623,7 @@ public struct OnboardingView: View {
                 .font(EditorialPaper.sectionHeading)
                 .foregroundStyle(EditorialPaper.textPrimary)
             VStack(alignment: .leading, spacing: 10) {
-                Text("Hold \(model.primaryPTTKey.title) (or \(model.externalKeyboardFallback.title)) and say “ship CoreAudio tomorrow” — or type here to test the box.")
+                Text("Hold \(model.primaryPTTKey.title) (or \(model.externalKeyboardFallback.title)) and say “ship CoreAudio tomorrow”.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textSecondary)
                 PaperTextField(placeholder: "Hold \(model.primaryPTTKey.title) and speak…", text: $model.practiceText)
@@ -642,12 +653,12 @@ public struct OnboardingView: View {
 
     private var footerBlockedText: String {
         if model.accessibilityLimited {
-            return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so Open Wispr can’t paste into other apps. Follow “\(ControlPermission.guidanceHeading)” above to allow all apps."
+            return "Setup isn’t complete: \(ControlPermission.settingsName) is limited to chosen apps, so OpenWispr can’t paste into other apps. Follow “\(ControlPermission.guidanceHeading)” above to allow all apps."
         }
         if model.coreGrantedCount < 3 {
             return "Grant Microphone, Input Monitoring, and \(ControlPermission.settingsName) to continue."
         }
-        return "Download local models to finish setup."
+        return "Finish the download to continue."
     }
 
     private var footer: some View {

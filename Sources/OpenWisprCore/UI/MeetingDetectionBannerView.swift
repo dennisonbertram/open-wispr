@@ -58,21 +58,15 @@ public struct MeetingDetectionBannerView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(EditorialPaper.accentAmber.opacity(0.22))
+                            Capsule().fill(EditorialPaper.brandTeal.opacity(0.2))
                             Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [EditorialPaper.accentAmber, EditorialPaper.accentCoral],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
+                                .fill(EditorialPaper.brandTeal)
                                 .frame(width: geometry.size.width * fraction)
                         }
                     }
                     .frame(height: 6)
                     .accessibilityHidden(true)
-                    Text("Starts in \(secondsRemaining)s — or start now")
+                    Text("Starts in \(secondsRemaining)s")
                         .font(EditorialPaper.timestamp)
                         .foregroundStyle(EditorialPaper.textPrimary)
                         .accessibilityLabel("Auto-start countdown: \(secondsRemaining) seconds remaining")

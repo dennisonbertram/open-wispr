@@ -30,8 +30,8 @@ public enum FlowBarState: Equatable, Sendable {
         case .hidden: return "Flow Bar hidden"
         case .idle: return "Flow Bar idle"
         case .listening: return "Listening. Hold fn and speak."
-        case .warming: return "Warming model"
-        case .processing: return "Cleaning dictation"
+        case .warming: return "Getting ready"
+        case .processing: return "Tidying up your dictation"
         case .midMeetingPaused: return "Meeting microphone paused for private dictation"
         case let .toast(message): return message
         case let .error(message): return "Error: \(message)"

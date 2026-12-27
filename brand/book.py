@@ -94,7 +94,7 @@ def pages():
         f'<h3>{name}</h3><p style="font-size:21px;min-height:92px">{role}</p><p style="font-size:21px;font-variant-numeric:tabular-nums">{C[n]}</p></div>')
     add("", '<div class="abs" style="inset:0;display:flex">' + sw("lilac", "Lilac", "The field we speak in. Our most recognizable color.", C["deep"], 3.2)
         + sw("teal", "Teal", "The voice. The mark, buttons and links.", "#fff", 2.6) + sw("deep", "Deep", "Night. Dark fields and body text.", "#fff", 1.7)
-        + sw("mint", "Mint", "Teal for dark mode.", C["deep"], 1.2) + sw("fog", "Fog", "Quiet surfaces.", C["deep"], 1.1) + sw("coral", "Coral", "Recording only.", "#fff", 1) + "</div>")
+        + sw("mint", "Mint", "Teal for dark mode.", C["deep"], 1.2) + sw("fog", "Fog", "Quiet surfaces.", C["deep"], 1.1) + sw("coral", "Coral", "Recording only. Errors use red, warnings amber.", "#fff", 1) + "</div>")
 
     pairs = [("teal", "lilac"), ("lilac", "teal"), ("mint", "deep"), ("deep", "fog"), ("white", "teal"), ("white", "coral")]
     cards = "".join(f'<div style="background:{C[b]};color:{C[f]};border-radius:28px;padding:32px 36px;height:252px;display:flex;flex-direction:column;justify-content:space-between;{"border:1px solid #ddd" if b=="white" else ""}">'
@@ -105,7 +105,7 @@ def pages():
     add("lilac", f'''<div style="color:#034F46"><h1 style="font-size:236px;margin:-6px 0 0 -10px">{rise("Hanken")}<br>{rise("Grotesk")}</h1></div>
 <div class="abs grid" style="left:96px;right:96px;bottom:80px;grid-template-columns:repeat(3,1fr)">
 <div><h3>Headlines</h3><p>Let the weight rise from 250 to 700 across the line. Use it once per page, on the shortest line.</p></div>
-<div><h3>Everything else</h3><p>Weight 400 for text and 650 for small headings. Sentence case, always.</p></div>
+<div><h3>Everything else</h3><p>Weight 400 for text and 650 for small headings. Sentence case, except app buttons and menus, which follow macOS title case.</p></div>
 <div><h3>Inside the app</h3><p>Use the macOS system font. The app should feel like part of the Mac.</p></div></div>''')
 
     glyph = lambda bg, fg, s: f'<div style="width:{s}px;height:{s}px;border-radius:{s*.22:.0f}px;background:{bg};display:grid;place-items:center">{logo(fg, f"width:{s*.72:.0f}px", small=True)}</div>'

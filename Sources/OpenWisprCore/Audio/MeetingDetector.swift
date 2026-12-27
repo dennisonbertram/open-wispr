@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 public final class MeetingDetector: ObservableObject {
     /// One-click consent notice copied by **Copy Notice**.
-    public static let copyNoticeText = "I am taking local private meeting notes with Open Wispr (no bot, stays on my Mac)."
+    public static let copyNoticeText = "I am taking local private meeting notes with OpenWispr (no bot, stays on my Mac)."
     public static let countdownDurationMs: Int64 = 10_000
     public typealias BrowserTabProvider = @MainActor ([(bundleID: String, name: String)]) -> BrowserTabCheckResult
 

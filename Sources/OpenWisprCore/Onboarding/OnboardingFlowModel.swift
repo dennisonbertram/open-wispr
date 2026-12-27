@@ -145,7 +145,7 @@ public final class OnboardingFlowModel: ObservableObject {
     // MARK: - Derived state
 
     public var coreGrantedCount: Int { tcc.coreGrantedCount }
-    public var coreStepLabel: String { "\(coreGrantedCount) / 3 steps checked" }
+    public var coreStepLabel: String { "\(coreGrantedCount) of 3 done" }
     /// Accessibility is on, but macOS 27.3+ only allows controlling the apps in
     /// the allowlist (Choose Apps). Never counts as a granted core permission.
     public var accessibilityLimited: Bool { tcc.accessibility == .limited }
@@ -309,7 +309,7 @@ public final class OnboardingFlowModel: ObservableObject {
             lastError = nil
         } catch {
             launchAtLoginEnabled = launchAtLogin.isEnabled
-            lastError = "Launch at Login couldn’t be enabled for this development build. Move Open Wispr to /Applications (or use a signed release), or enable it in System Settings → General → Login Items."
+            lastError = "Launch at Login couldn’t be turned on. Move OpenWispr to the Applications folder, or turn it on in System Settings → General → Login Items."
         }
     }
 

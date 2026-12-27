@@ -136,7 +136,7 @@ public final class OptionalBYOClient: @unchecked Sendable {
                 } catch {
                     return .failure(message: "Validated, but saving to the Keychain failed: \(error.localizedDescription)")
                 }
-                return .success(provider: provider, message: "Validated and saved to Keychain · \(provider.title)")
+                return .success(provider: provider, message: "\(provider.title) works. Your key is saved in the Keychain.")
             case 401, 403:
                 return .failure(message: "Authentication failed (HTTP \(response.statusCode)). Check the API key.")
             case 429:

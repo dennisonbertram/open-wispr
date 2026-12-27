@@ -77,7 +77,7 @@ public struct SettingsView: View {
         Section {
             LabeledContent("Processing") { PrivacyPillView(status: viewModel.privacyStatus) }
         } footer: {
-            footer("Everything runs on this Mac unless you add and validate your own provider below.")
+            footer("Everything runs on this Mac unless you add your own AI provider below.")
         }
     }
 
@@ -111,9 +111,9 @@ public struct SettingsView: View {
             LabeledContent("After changing a permission") {
                 HStack(spacing: 8) {
                     Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
-                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                    Button("Restart Open Wispr") { AppRelauncher.restartIfAppBundle() }
-                        .accessibilityLabel("Restart Open Wispr to apply permissions")
+                        .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
+                    Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
+                        .accessibilityLabel("Restart OpenWispr to apply permissions")
                 }
             }
         } header: {
@@ -170,11 +170,11 @@ public struct SettingsView: View {
     private var listenerStatusText: String {
         if model.hotkeyListenerActive {
             if accessibilityLimited {
-                return "Shortcut listener: Armed — but dictation insertion is limited to your chosen apps. Change Open Wispr to “Control your entire Mac and all apps” in System & App Protection Override to paste anywhere."
+                return "The shortcut works, but only in the apps you chose. To dictate anywhere, change OpenWispr to “Control your entire Mac and all apps” in System & App Protection Override."
             }
-            return "Shortcut listener: Active — hold your push-to-talk key to dictate."
+            return "Ready. Hold your push-to-talk key and speak."
         }
-        return "Shortcut listener: Not active — grant Input Monitoring and \(ControlPermission.settingsName), then click Restart Open Wispr."
+        return "The shortcut is off. Allow Input Monitoring and \(ControlPermission.settingsName), then click Restart OpenWispr."
     }
 
     private var listenerIcon: String {
@@ -189,14 +189,14 @@ public struct SettingsView: View {
 
     private var systemSettingsHint: String {
         if ControlPermission.usesProtectionOverride {
-            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). Open Wispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” by removing it with “−” and re-adding it with “+” (choosing all apps) — or add each app you dictate into. Click Restart Open Wispr: macOS applies Input Monitoring and System & App Protection Override changes only to a newly launched process."
+            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). OpenWispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” by removing it with “−” and re-adding it with “+” (choosing all apps), or add each app you dictate into. Then click Restart OpenWispr so the change takes effect."
         }
-        return "If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart Open Wispr — macOS applies Input Monitoring and Accessibility only to a newly launched process. Builds are signed with a stable identity so grants persist across rebuilds."
+        return "If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart OpenWispr so the change takes effect."
     }
 
     private func permissionLabel(kind: PermissionKind, state: PermissionState) -> String {
         if kind == .systemAudio {
-            return state == .granted ? "Verified" : "Verify in Setup"
+            return state == .granted ? "Working" : "Test in Setup"
         }
         switch state {
         case .granted: return "Granted"
@@ -319,7 +319,7 @@ public struct SettingsView: View {
         } header: {
             Text("Microphones")
         } footer: {
-            footer("Open Wispr uses the first microphone in this list that is connected.")
+            footer("OpenWispr uses the first microphone in this list that is connected.")
         }
     }
 
@@ -391,13 +391,13 @@ public struct SettingsView: View {
         }
         Section("Saved Voices") {
             if viewModel.savedVoiceprints.isEmpty {
-                Text("No saved voices. Turn on “Remember voice locally” when you name a speaker.")
+                Text("No saved voices. Turn on “Remember this voice” when you name a speaker.")
                     .foregroundStyle(.secondary)
             }
             ForEach(viewModel.savedVoiceprints) { voiceprint in
                 LabeledContent {
                     Button("Forget") { viewModel.forgetVoiceprint(id: voiceprint.id) }
-                        .accessibilityLabel("Forget voiceprint \(voiceprint.displayName)")
+                        .accessibilityLabel("Forget the voice of \(voiceprint.displayName)")
                 } label: {
                     rowLabel(voiceprint.displayName, "\(voiceprint.sampleCount) sample\(voiceprint.sampleCount == 1 ? "" : "s")")
                 }
@@ -410,7 +410,7 @@ public struct SettingsView: View {
             LabeledContent {
                 Button("Erase…", role: .destructive) { viewModel.requestWipe() }
                     .foregroundStyle(EditorialPaper.accentDangerText)
-                    .accessibilityLabel("Uninstall Open Wispr and wipe all data")
+                    .accessibilityLabel("Uninstall OpenWispr and wipe all data")
             } label: {
                 rowLabel("Uninstall and erase all data", "Removes models, meetings, audio, saved API keys, preferences and the login item.")
             }

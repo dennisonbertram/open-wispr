@@ -17,7 +17,7 @@ public struct MenuBarPopoverView: View {
             recordingControl
             copyLastDictationControl
             hairline
-            infoRow(label: "Active Mic", value: model.activeMicrophoneName)
+            infoRow(label: "Active mic", value: model.activeMicrophoneName)
             HStack {
                 PrivacyPillView(status: model.privacyStatus)
                 Spacer(minLength: 0)
@@ -31,13 +31,13 @@ public struct MenuBarPopoverView: View {
         .frame(width: 300, alignment: .leading)
         .onExitCommand { actions.closePopover() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Open Wispr menu bar")
+        .accessibilityLabel("OpenWispr menu bar")
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text("Open Wispr")
+                Text("OpenWispr")
                     .font(EditorialPaper.sectionHeading)
                     .foregroundStyle(EditorialPaper.textPrimary)
                 Spacer(minLength: 0)
@@ -45,7 +45,7 @@ public struct MenuBarPopoverView: View {
             }
             Text(statusLine)
                 .font(EditorialPaper.caption)
-                .foregroundStyle(model.isRecordingMeeting ? EditorialPaper.accentDangerText : EditorialPaper.textPrimary)
+                .foregroundStyle(model.isRecordingMeeting ? EditorialPaper.accentCoral : EditorialPaper.textPrimary)
         }
     }
 
@@ -57,13 +57,13 @@ public struct MenuBarPopoverView: View {
             }
             return "● REC"
         }
-        return model.privacyStatus.isLocalOnly ? "Local voice dictation & meetings" : "BYO cloud routing active"
+        return model.privacyStatus.isLocalOnly ? "Talk instead of type." : "Using your own AI provider"
     }
 
     @ViewBuilder
     private var recordingControl: some View {
         if model.isRecordingMeeting {
-            PaperButton("Stop Recording", systemImage: "stop.fill", role: .danger, expands: true) {
+            PaperButton("Stop Recording", systemImage: "stop.fill", role: .recording, expands: true) {
                 actions.stopRecording()
             }
             .accessibilityLabel("Stop recording meeting")

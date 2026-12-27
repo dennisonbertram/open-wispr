@@ -22,7 +22,7 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
             button.imagePosition = .imageOnly
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.setAccessibilityLabel("Open Wispr menu bar")
+            button.setAccessibilityLabel("OpenWispr menu bar")
             button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
 
@@ -97,17 +97,26 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
             button.image = Self.statusImage()
             button.imagePosition = .imageLeading
             button.title = " ● REC \(DurationFormatter.clock(elapsed))"
-            button.setAccessibilityLabel("Open Wispr — recording \(DurationFormatter.clock(elapsed))")
+            button.setAccessibilityLabel("OpenWispr — recording \(DurationFormatter.clock(elapsed))")
         } else {
             button.title = ""
             button.image = Self.statusImage()
             button.imagePosition = .imageOnly
-            button.setAccessibilityLabel("Open Wispr menu bar")
+            button.setAccessibilityLabel("OpenWispr menu bar")
         }
     }
 
     private static func statusImage() -> NSImage? {
-        let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Open Wispr")
+        // Copied into the app by Scripts/dev-bundle.sh; a bare `swift run` has no bundle resources.
+        if let url = Bundle.main.url(forResource: "menu-bar", withExtension: "svg"),
+           let mark = NSImage(contentsOf: url), mark.size.height > 0 {
+            let height: CGFloat = 14
+            mark.size = NSSize(width: height * mark.size.width / mark.size.height, height: height)
+            mark.isTemplate = true
+            mark.accessibilityDescription = "OpenWispr"
+            return mark
+        }
+        let image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "OpenWispr")
         image?.isTemplate = true
         return image
     }

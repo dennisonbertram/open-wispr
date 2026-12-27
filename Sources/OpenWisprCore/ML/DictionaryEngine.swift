@@ -64,7 +64,7 @@ public enum PersonalDictionaryEngine {
         }
     }
 
-    /// `"CoreAudio"` → `"Core Audio"`, `"HTTPServer"` → `"HTTP Server"`, `"OpenWispr"` → `"Open Wispr"`.
+    /// `"CoreAudio"` → `"Core Audio"`, `"HTTPServer"` → `"HTTP Server"`, `"OpenWispr"` → `"OpenWispr"`.
     public static func camelSpacedForm(_ term: String) -> String {
         let characters = Array(term)
         var result = ""

@@ -203,14 +203,14 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(menuBar.contains("Stop Recording"))
         XCTAssertTrue(menuBar.contains("PrivacyPillView"))
         XCTAssertTrue(menuBar.contains("TCCHealthBadge"))
-        XCTAssertTrue(menuBar.contains("Active Mic"))
+        XCTAssertTrue(menuBar.contains("Active mic"))
         let appMenu = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/App/AppMenu.swift"), encoding: .utf8)
         XCTAssertTrue(appMenu.contains("keyEquivalent: \"k\""), "⌘K search")
         XCTAssertTrue(appMenu.contains("keyEquivalent: \",\""), "⌘, settings")
         XCTAssertTrue(appMenu.contains("Onboarding & Permissions"))
         let palette = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Design/EditorialPaper.swift"), encoding: .utf8)
         XCTAssertTrue(palette.contains("rgba") == false)
-        for hex in ["#FAF9F5", "#034F46", "#1A1A19", "#C84B28", "#A63418", "#9A6300", "#141413"] {
+        for hex in ["#FAF9F5", "#034F46", "#1A1A19", "#C84B28", "#B3202E", "#9A6300", "#141413"] {
             XCTAssertTrue(palette.contains(hex), "Missing Editorial Paper token \(hex)")
         }
     }

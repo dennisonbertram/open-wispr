@@ -217,7 +217,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertTrue(exactly8.isSufficient)
         let below8 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 7_999_999_999)).evaluate(tier: .full, destination: dest)
         XCTAssertFalse(below8.isSufficient)
-        XCTAssertTrue(below8.message.contains("8 GB") || below8.message.contains("Light Install"))
+        XCTAssertTrue(below8.message.contains("8 GB") || below8.message.contains("Choose Light"))
         let exactly3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 3_000_000_000)).evaluate(tier: .light, destination: dest)
         XCTAssertTrue(exactly3.isSufficient)
         let below3 = DiskSpaceGuard(provider: FakeDiskSpace(bytes: 2_900_000_000)).evaluate(tier: .light, destination: dest)

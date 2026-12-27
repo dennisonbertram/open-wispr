@@ -120,7 +120,7 @@ public protocol SystemAudioTapVerifying: Sendable {
     func verifySystemAudioTap(timeoutMs: Int) async -> TapVerificationResult
 }
 
-/// Creates a temporary CoreAudio process tap on Open Wispr's own process, plays
+/// Creates a temporary CoreAudio process tap on OpenWispr's own process, plays
 /// the deterministic chime locally, and asserts non-silence within `timeoutMs`
 /// so macOS's silent TCC denial bug is caught during onboarding.
 public final class CoreAudioTapVerifier: SystemAudioTapVerifying, @unchecked Sendable {
@@ -131,12 +131,12 @@ public final class CoreAudioTapVerifier: SystemAudioTapVerifying, @unchecked Sen
     public func verifySystemAudioTap(timeoutMs: Int = 1500) async -> TapVerificationResult {
         let selfObjectID = Self.selfProcessObjectID()
         guard selfObjectID != AudioObjectID(kAudioObjectUnknown) else {
-            return .failed(reason: "Could not resolve Open Wispr's CoreAudio process object")
+            return .failed(reason: "Could not resolve OpenWispr's CoreAudio process object")
         }
 
         let tapDescription = CATapDescription(stereoMixdownOfProcesses: [selfObjectID])
         tapDescription.uuid = UUID()
-        tapDescription.name = "Open Wispr Verification Tap"
+        tapDescription.name = "OpenWispr Verification Tap"
         tapDescription.isPrivate = true
 
         var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -148,7 +148,7 @@ public final class CoreAudioTapVerifier: SystemAudioTapVerifying, @unchecked Sen
 
         let aggregateUID = "com.openwispr.verify.\(UUID().uuidString)"
         let aggregateDescription: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Open Wispr Verification",
+            kAudioAggregateDeviceNameKey: "OpenWispr Verification",
             kAudioAggregateDeviceUIDKey: aggregateUID,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapAutoStartKey: true,

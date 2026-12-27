@@ -68,7 +68,7 @@ public struct MeetingsWorkspaceView: View {
             if model.isRecordingMeeting {
                 Button("Stop Recording", systemImage: "stop.fill") { actions.stopRecording() }
                     .labelStyle(.titleAndIcon)
-                    .tint(EditorialPaper.dangerFill)
+                    .tint(EditorialPaper.recordingFill)
                     .modifier(ProminentToolbarButton())
                     .accessibilityLabel("Stop recording meeting")
             } else {
@@ -113,7 +113,7 @@ public struct MeetingsWorkspaceView: View {
 
     private var subtitle: String {
         if model.isRecordingMeeting {
-            return matchCount.map { "Recording · \($0)" } ?? "Recording — everything stays on this Mac"
+            return matchCount.map { "Recording · \($0)" } ?? "Recording. Everything stays on this Mac."
         }
         if let matchCount { return matchCount }
         let count = model.meetings.count
@@ -130,15 +130,15 @@ public struct MeetingsWorkspaceView: View {
             EmptyStateView(
                 symbol: "waveform.badge.plus",
                 title: "No meetings yet",
-                message: "Start a manual recording, or join a Zoom, Google Meet, or Slack Huddle call — Open Wispr detects it without a bot and keeps everything on this Mac.",
-                actionTitle: "Record Meeting Now",
+                message: "Join a call on Zoom, Google Meet or Slack and OpenWispr offers to take notes, with no bot in the call. Or record one yourself.",
+                actionTitle: "Record Meeting",
                 action: actions.startRecording
             )
         } else if results.hits.isEmpty {
             EmptyStateView(
                 symbol: "magnifyingglass",
                 title: "No meetings match",
-                message: "Try a different search term or clear the platform filter.",
+                message: "Try a different search term or clear the filter.",
                 actionTitle: "Clear Search",
                 action: {
                     model.searchQuery = ""
@@ -250,7 +250,7 @@ private struct MeetingRow: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Label(recordingLabel(at: context.date), systemImage: "record.circle.fill")
                         .monospacedDigit()
-                        .foregroundStyle(EditorialPaper.accentDangerText)
+                        .foregroundStyle(EditorialPaper.accentCoral)
                 }
             } else {
                 Text(details)

@@ -108,7 +108,7 @@ public final class HotkeyCoordinator {
                 if let text, !text.isEmpty { saved = model.recordDictation(text, spokenAt: spokenAt) }
                 guard !Task.isCancelled else { return }
                 guard let text, !text.isEmpty else {
-                    model.flowBarState = .toast("Didn't catch that — hold fn and speak")
+                    model.flowBarState = .toast("Didn’t catch that. Hold fn and speak.")
                     AccessibilityAnnouncer.post("No speech detected.")
                     return
                 }
@@ -117,15 +117,15 @@ public final class HotkeyCoordinator {
                 guard !Task.isCancelled else { return }
                 switch outcome {
                 case .directAX, .transientPaste:
-                    model.flowBarState = saved ? .idle : .error("Couldn't save this dictation to History")
+                    model.flowBarState = saved ? .idle : .error("Couldn’t save this dictation to History")
                 case .unfocusedFallback:
                     if self.insertionService.lastFallbackReason == .secureInput {
-                        model.flowBarState = .toast("Secure input is active — press ⌃⌘C to copy")
+                        model.flowBarState = .toast("Pasting is blocked here. Press ⌃⌘C to copy.")
                     } else {
-                        model.flowBarState = .toast("No text field focused — press ⌃⌘C to copy")
+                        model.flowBarState = .toast("No text field focused. Press ⌃⌘C to copy.")
                     }
                 case .largeClipboardFallback:
-                    model.flowBarState = .toast("Clipboard too large to preserve — press ⌃⌘C to copy")
+                    model.flowBarState = .toast("Your clipboard is too large to restore. Press ⌃⌘C to copy.")
                 }
                 // VoiceOver announcement only after the microphone and pipeline are done.
                 AccessibilityAnnouncer.announcePostMic(outcome: outcome)

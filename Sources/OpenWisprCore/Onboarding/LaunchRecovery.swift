@@ -100,7 +100,7 @@ public enum LaunchRecovery {
                 id: "tcc-reset",
                 kind: .tccReset,
                 title: "macOS permissions need attention",
-                message: "\(names) \(verb) not granted for Open Wispr. Grant access in System Settings, or copy the reset command below, run it in Terminal, and re-grant.",
+                message: "\(names) \(verb) not granted for OpenWispr. Grant access in System Settings, or copy the reset command below, run it in Terminal, and re-grant.",
                 tccutilHint: hint,
                 actions: actions
             ))
@@ -135,7 +135,7 @@ public enum LaunchRecovery {
                 id: "orphan-\(meeting.id)",
                 kind: .orphanedMeeting,
                 title: "Interrupted meeting recovered (\(label))",
-                message: "“\(meeting.title)” was still recording when Open Wispr stopped. The saved audio chunks and SQLite transcript are intact.",
+                message: "“\(meeting.title)” was still recording when OpenWispr stopped. The saved audio and transcript are intact.",
                 tccutilHint: nil,
                 actions: actions
             ))

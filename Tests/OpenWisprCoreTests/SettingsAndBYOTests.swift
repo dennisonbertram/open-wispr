@@ -393,7 +393,7 @@ final class SettingsAndBYOTests: XCTestCase {
 
         let initial = viewModel.privacyStatus
         XCTAssertEqual(initial, .localOnly)
-        XCTAssertEqual(initial.pillText, "100% Local · 0 B cloud")
+        XCTAssertEqual(initial.pillText, "Runs on this Mac")
         XCTAssertTrue(initial.isLocalOnly)
 
         // Selecting BYO Anthropic before validation must NOT switch the badges.
@@ -426,7 +426,7 @@ final class SettingsAndBYOTests: XCTestCase {
         let active = viewModel.privacyStatus
         XCTAssertEqual(active, .byo(summaryProvider: "Anthropic", dictationProvider: nil))
         XCTAssertFalse(active.isLocalOnly)
-        XCTAssertEqual(active.pillText, "BYO Summaries (Anthropic)")
+        XCTAssertEqual(active.pillText, "Summaries: Anthropic")
         XCTAssertEqual(privacyRecorder.last, active, "All surfaces receive the same honest privacy state")
         XCTAssertEqual(keychain.load(service: "com.openwispr.app.byo.anthropic", account: "apiKey"), Data("sk-ant-good".utf8))
         XCTAssertTrue(settingsStore.isProviderActive(.anthropic, keychain: keychain))
@@ -1055,12 +1055,12 @@ final class SettingsAndBYOTests: XCTestCase {
         XCTAssertTrue(store.isProviderActive(.anthropic, keychain: keychain))
         let summaryOnly = store.privacyStatus(keychain: keychain)
         XCTAssertEqual(summaryOnly, .byo(summaryProvider: "Anthropic", dictationProvider: nil))
-        XCTAssertEqual(summaryOnly.pillText, "BYO Summaries (Anthropic)")
+        XCTAssertEqual(summaryOnly.pillText, "Summaries: Anthropic")
 
         store.dictationSelection = .anthropic
         let both = store.privacyStatus(keychain: keychain)
         XCTAssertEqual(both, .byo(summaryProvider: "Anthropic", dictationProvider: "Anthropic"))
-        XCTAssertEqual(both.pillText, "BYO Summaries (Anthropic) · Dictation (Anthropic)")
+        XCTAssertEqual(both.pillText, "Summaries: Anthropic · Dictation: Anthropic")
         XCTAssertFalse(both.isLocalOnly)
         let config = try XCTUnwrap(store.config(for: .anthropic, keychain: keychain))
         XCTAssertEqual(config.apiKey, "sk-ant")

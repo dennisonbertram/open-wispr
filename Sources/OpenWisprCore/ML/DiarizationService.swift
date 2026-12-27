@@ -28,8 +28,8 @@ public enum DiarizationError: Error, Equatable, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyAudio: return "No remote audio was retained for diarization."
-        case let .failed(reason): return "Diarization failed: \(reason)"
+        case .emptyAudio: return "There is no saved call audio to tell speakers apart."
+        case let .failed(reason): return "Couldn’t tell the speakers apart: \(reason)"
         }
     }
 }

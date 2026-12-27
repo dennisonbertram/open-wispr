@@ -177,7 +177,7 @@ public enum MeetingSummaryError: Error, Equatable, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case let .generationFailed(reason): return "Couldn't generate a local summary: \(reason)"
+        case let .generationFailed(reason): return "Couldn’t write a summary: \(reason)"
         }
     }
 }

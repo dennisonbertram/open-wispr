@@ -19,16 +19,16 @@ struct BYOSettingsSection: View {
                 get: { viewModel.byoEndpoint },
                 set: { viewModel.updateBYOEndpoint($0) }
             ), prompt: Text(viewModel.editingProvider.defaultEndpoint))
-            .accessibilityLabel("BYO endpoint URL")
+            .accessibilityLabel("Endpoint URL")
             TextField("Model name", text: Binding(
                 get: { viewModel.byoModelName },
                 set: { viewModel.updateBYOModelName($0) }
             ), prompt: Text(viewModel.editingProvider.defaultModelName))
-            .accessibilityLabel("BYO model name")
+            .accessibilityLabel("Model name")
             SecureField(viewModel.editingProvider.requiresAPIKey ? "API key" : "API key (optional)", text: Binding(
                 get: { viewModel.byoAPIKey },
                 set: { viewModel.updateBYOAPIKey($0) }
-            ), prompt: Text(viewModel.editingProvider.requiresAPIKey ? "Required" : "Not needed for local Ollama"))
+            ), prompt: Text(viewModel.editingProvider.requiresAPIKey ? "Required" : "Not needed for Ollama"))
             .accessibilityLabel("API key")
             if let message = viewModel.byoValidationMessage {
                 Label(message, systemImage: viewModel.byoValidationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -41,14 +41,14 @@ struct BYOSettingsSection: View {
                     ProgressView().controlSize(.small)
                     Text("Checking the connection…").foregroundStyle(.secondary)
                 }
-                Button("Validate & Save") { Task { await viewModel.validateAndSaveBYO() } }
+                Button("Check & Save") { Task { await viewModel.validateAndSaveBYO() } }
                     .disabled(viewModel.isValidatingBYO)
-                    .accessibilityLabel("Validate and save BYO API key to Keychain")
+                    .accessibilityLabel("Check and save the API key")
             }
         } header: {
             Text("Your Own AI Provider")
         } footer: {
-            Text("Optional. The provider is used only after a one-token test succeeds. Keys are stored in the macOS Keychain.")
+            Text("Optional. OpenWispr sends a one-word test first and uses the provider only if it works. Your key is kept in the macOS Keychain.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,15 +66,15 @@ struct WipeConfirmationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Uninstall Open Wispr and erase all data?")
+            Text("Uninstall OpenWispr and erase all data?")
                 .font(.headline)
             Text("This permanently deletes \(viewModel.footprintLabel) from this Mac:")
             VStack(alignment: .leading, spacing: 3) {
-                bullet("Downloaded local models (Qwen3-4B, Parakeet, diarization)")
-                bullet("SQLite database with all meetings, transcripts, summaries, dictations, dictionary, and voiceprints")
-                bullet("Retained meeting audio chunks")
-                bullet("BYO API keys in macOS Keychain")
-                bullet("Preferences and the Login Item")
+                bullet("Downloaded speech and AI models")
+                bullet("All meetings, transcripts, summaries, dictations, dictionary terms and saved voices")
+                bullet("Saved meeting audio")
+                bullet("API keys in the macOS Keychain")
+                bullet("Preferences and the login item")
             }
             Text("This cannot be undone.")
                 .foregroundStyle(EditorialPaper.accentDangerText)

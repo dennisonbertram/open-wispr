@@ -30,7 +30,7 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
 | `--brand-teal-hover` | `#023B34` | **11.9:1** (AAA) | Primary button hover |
 | `--brand-teal-tint` | `#E6F2F0` | — | Active nav fill, `You` pill background |
 | `--accent-coral` | `#C84B28` | **5.0:1** (AA) | Recording dot (`● REC`), audio waveform highlight on white/paper |
-| `--accent-danger-text` | `#A63418` | **5.4:1** on `#FDEEE9` (AA) | Destructive button text (`Stop Recording`, `Delete`, `Uninstall / Wipe`) on tinted backgrounds |
+| `--accent-danger-text` | `#B3202E` | **5.9:1** on `#FDEEE9` (AA) | Destructive button text (`Stop Recording`, `Delete`, `Uninstall / Wipe`) on tinted backgrounds |
 | `--accent-amber` | `#9A6300` | **5.1:1** (AA) | Unidentified speaker pill (`Speaker 2`), recovery warning |
 | `--accent-amber-tint` | `#FEF6E4` | — | Recovery banner & unidentified speaker pill bg |
 | `--pill-bg` | `#141413` | — | Floating Flow Bar capsule (always dark for universal contrast) |

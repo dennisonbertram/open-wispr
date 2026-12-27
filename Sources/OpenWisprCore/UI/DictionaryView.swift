@@ -37,6 +37,7 @@ public struct DictionaryView: View {
                 title: "No dictionary terms yet",
                 message: "Add names, products and acronyms so dictation spells them the way you do.",
                 actionTitle: "Add Term",
+                role: .primary,
                 action: { isAdding = true }
             )
         } else if filteredEntries.isEmpty {
@@ -130,7 +131,7 @@ struct AddTermSheet: View {
     private func addEntry() {
         validationError = nil
         guard let database = model.database else {
-            validationError = "Local database is unavailable."
+            validationError = "Couldn’t open your dictionary. Restart OpenWispr and try again."
             return
         }
         do {
