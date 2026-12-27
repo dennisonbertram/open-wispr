@@ -94,7 +94,7 @@ def pages():
         f'<h3>{name}</h3><p style="font-size:21px;min-height:92px">{role}</p><p style="font-size:21px;font-variant-numeric:tabular-nums">{C[n]}</p></div>')
     add("", '<div class="abs" style="inset:0;display:flex">' + sw("lilac", "Lilac", "The field we speak in. Our most recognizable color.", C["deep"], 3.2)
         + sw("teal", "Teal", "The voice. The mark, buttons and links.", "#fff", 2.6) + sw("deep", "Deep", "Night. Dark fields and body text.", "#fff", 1.7)
-        + sw("mint", "Mint", "Teal for dark mode.", C["deep"], 1.2) + sw("fog", "Fog", "Quiet surfaces.", C["deep"], 1.1) + sw("coral", "Coral", "Recording only. Errors use red, warnings amber.", "#fff", 1) + "</div>")
+        + sw("mint", "Mint", "Teal for dark mode.", C["deep"], 1.2) + sw("fog", "Fog", "Quiet surfaces.", C["deep"], 1.1) + sw("coral", "Coral", "Recording only.", "#fff", 1) + "</div>")
 
     pairs = [("teal", "lilac"), ("lilac", "teal"), ("mint", "deep"), ("deep", "fog"), ("white", "teal"), ("white", "coral")]
     cards = "".join(f'<div style="background:{C[b]};color:{C[f]};border-radius:28px;padding:32px 36px;height:252px;display:flex;flex-direction:column;justify-content:space-between;{"border:1px solid #ddd" if b=="white" else ""}">'
@@ -131,7 +131,7 @@ def pages():
     add("lilac", '''<h2 style="color:#034F46">The app stays quiet</h2>
 <img src="book/app-light.png" alt="Meetings in light mode" class="abs" style="left:96px;top:236px;width:900px;filter:drop-shadow(0 24px 40px #06231F40)">
 <img src="book/app-dark.png" alt="History in dark mode" class="abs" style="left:560px;top:470px;width:900px;filter:drop-shadow(0 24px 40px #06231F59)">
-<div class="abs" style="left:1050px;top:236px;width:460px"><p>Use native macOS controls and let the system supply the glass. Teal marks the one main action. Lilac stays outside the window.</p></div>''')
+<div class="abs" style="left:1050px;top:236px;width:460px"><p>Use native macOS controls and let the system supply the glass. Teal marks the one main action. Coral means recording; errors are red and warnings amber. Lilac stays outside the window.</p></div>''')
 
     add("teal", f'''<div class="abs" style="left:96px;top:88px;width:660px;height:724px;border-radius:32px;background:#D9CFFA;color:#034F46;padding:52px;display:flex;flex-direction:column;justify-content:space-between">{logo(style="width:150px")}<div><h2 style="font-size:100px">{rise("Talk instead")}<br>{rise("of type.")}</h2></div></div>
 <div class="abs" style="left:796px;top:88px;width:708px;height:372px;border-radius:32px;overflow:hidden"><img src="social-card.png" alt="Social card" style="width:100%;display:block"></div>
