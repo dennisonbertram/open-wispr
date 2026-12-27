@@ -636,4 +636,24 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(mock.restoreCalls, 1, "Cancelling a new dictation must not skip the previous clipboard restore")
         XCTAssertEqual(mock.stringValue, "PROD_KEY_9921")
     }
+
+    /// Pressing the key again cancels the previous dictation; its text must still reach the history.
+    @MainActor
+    func testInterruptedDictationIsKeptInHistory() async throws {
+        let model = AppModel(database: nil)
+        let started = expectation(description: "transcribing")
+        let finished = expectation(description: "transcribed")
+        let coordinator = HotkeyCoordinator(model: model) { _ in
+            started.fulfill()
+            try? await Task.sleep(nanoseconds: 60_000_000_000) // ends early when cancelled
+            finished.fulfill()
+            return "Do not lose this"
+        }
+        coordinator.watchdog.onAction?(.stopDictation(heldMs: 500))
+        await fulfillment(of: [started], timeout: 5)
+        coordinator.watchdog.onAction?(.cancelDictation(reason: .userCancel))
+        await fulfillment(of: [finished], timeout: 5)
+        for _ in 0..<50 where model.dictations.isEmpty { await Task.yield() }
+        XCTAssertEqual(model.dictations.map(\.text), ["Do not lose this"])
+    }
 }

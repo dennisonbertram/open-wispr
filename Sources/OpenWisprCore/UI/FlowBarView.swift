@@ -17,6 +17,9 @@ public struct FlowBarView: View {
                 Color.clear
                     .frame(width: 56, height: 8)
                     .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .help("Open dictation history")
             case let .listening(levels):
                 listeningPill(levels: levels)
             case .warming:

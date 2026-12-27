@@ -133,6 +133,24 @@ final class SourceHygieneTests: XCTestCase {
     // MARK: - VIEW-02 non-activating overlays (REQ-020)
 
     @MainActor
+    func testFlowBarTakesClicksOnlyWhenTheyOpenHistory() throws {
+        let controller = FlowBarController()
+        defer { controller.hide() }
+        var clicks = 0
+        controller.panel.onClick = { clicks += 1 }
+        controller.render(.listening(levels: []))
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
+        controller.render(.idle)
+        XCTAssertFalse(controller.panel.ignoresMouseEvents)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: controller.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+        ))
+        controller.panel.sendEvent(click)
+        XCTAssertEqual(clicks, 1)
+    }
+
+    @MainActor
     func testFlowBarPanelIsNonActivatingAndJoinsAllSpaces() {
         let panel = FlowBarPanel(size: CGSize(width: 160, height: 36))
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))

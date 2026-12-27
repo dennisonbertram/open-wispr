@@ -189,11 +189,20 @@ public enum SchemaV1 {
 
 public enum SchemaMigrations {
     /// Latest schema version shipped by this build.
-    public static let currentVersion = SchemaV1.version
+    public static let currentVersion = 2
 
     public static let all: [SchemaMigration] = [
         SchemaMigration(version: SchemaV1.version, name: "v1_initial") { db in
             try SchemaV1.migrate(db)
+        },
+        SchemaMigration(version: 2, name: "v2_dictation_history") { db in
+            try db.execute(sql: """
+            CREATE TABLE dictations (
+                id TEXT PRIMARY KEY NOT NULL,
+                text TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """)
         }
     ]
 }

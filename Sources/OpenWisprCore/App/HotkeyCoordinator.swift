@@ -93,6 +93,9 @@ public final class HotkeyCoordinator {
             processingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 let text = await self.dictationProvider(heldMs)
+                // Save before the cancellation check: starting another dictation
+                // cancels this one, and its text would otherwise be lost.
+                if let text, !text.isEmpty { model.recordDictation(text) }
                 guard !Task.isCancelled else { return }
                 guard let text, !text.isEmpty else {
                     model.flowBarState = .toast("Didn't catch that — hold fn and speak")

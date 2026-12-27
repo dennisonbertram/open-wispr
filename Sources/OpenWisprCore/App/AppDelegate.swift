@@ -90,6 +90,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 self.renderFlowBar(self.model.flowBarState)
             }
             .store(in: &cancellables)
+        flowBar.panel.onClick = { [weak self] in
+            self?.actions.openMainWindow(.history)
+        }
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle
         }

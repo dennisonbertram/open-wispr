@@ -380,6 +380,28 @@ public extension DatabaseManager {
     }
 }
 
+// MARK: - Dictation history
+
+public extension DatabaseManager {
+    func insertDictation(_ dictation: Dictation) throws {
+        try dbPool.write { db in try dictation.insert(db) }
+    }
+
+    func dictations() throws -> [Dictation] {
+        try dbPool.read { db in
+            try Dictation.fetchAll(db, sql: "SELECT * FROM dictations ORDER BY created_at DESC, rowid DESC")
+        }
+    }
+
+    func deleteDictation(id: String) throws {
+        _ = try dbPool.write { db in try Dictation.deleteOne(db, key: id) }
+    }
+
+    func deleteAllDictations() throws {
+        _ = try dbPool.write { db in try Dictation.deleteAll(db) }
+    }
+}
+
 // MARK: - Voiceprints
 
 public extension DatabaseManager {
@@ -462,6 +484,7 @@ public extension DatabaseManager {
             try db.execute(sql: "DELETE FROM voiceprints")
             try db.execute(sql: "DELETE FROM dictionary_entries")
             try db.execute(sql: "DELETE FROM ignored_apps")
+            try db.execute(sql: "DELETE FROM dictations")
             try db.execute(sql: "DELETE FROM meetings_fts")
         }
     }

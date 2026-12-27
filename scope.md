@@ -29,7 +29,7 @@ This document maps all 26 Wispr Flow user journeys plus reviewer-surfaced macOS 
 | ID | Feature / Story | Reason Postponed |
 |---|---|---|
 | `STORY-004` | Hands-Free Long Dictation (`fn + Space`, double-tap, 20m timer, Cancel Undo) | Multi-gesture `CGEventTap` state machines are the primary cause of Wispr Flow's `fn` freezes; v1 ships rock-solid Hold-to-Talk + simple Tap-to-Toggle first. |
-| `STORY-005` | Dictation History View & 14-Day Audio Retry | Retaining raw WAVs for every 3-second dictation adds storage/UI complexity; v1 keeps in-memory "Copy Last Dictation" (`Ctrl+Cmd+C`) in `STORY-003`. |
+| `STORY-005` | 14-Day Dictation Audio Retry | Text history shipped (History section, opened from the sidebar or by clicking the Flow Bar). Retaining raw WAVs for every 3-second dictation adds storage/UI complexity. |
 | `STORY-014` | Multi-Engine Model Switching (WhisperKit 99-language switcher & code-switching profiles) | Supporting two ASR engines doubles testing/chunking overhead; v1 ships one opinionated Apple Silicon stack (`FluidAudio` Parakeet-TDT-0.6B-v3, 25 European languages). |
 | `STORY-016` | Wispr Flow Power Features: Snippets (voice shortcuts), App-Aware Styles, Command Mode (edit highlighted text by voice), Vibe Coding (IDE variable/`@filename` tagging), Scratchpad & WPM/Streak Insights | Valuable enhancements, but orthogonal to the two v1 core jobs. |
 | `STORY-017` | Bulk Archive Backup/Restore, Calendar Exclusion Rules, Cross-Meeting Q&A Chat & Local MCP Server | Great v2 additions for Obsidian/Claude Code power users once core capture and SQLite schema stabilize. |

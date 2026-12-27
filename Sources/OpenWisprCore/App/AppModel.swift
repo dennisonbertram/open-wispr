@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case meetings
+        case history
         case dictionary
         case settings
 
@@ -15,6 +16,7 @@ public final class AppModel: ObservableObject {
         public var title: String {
             switch self {
             case .meetings: return "Meetings"
+            case .history: return "History"
             case .dictionary: return "Dictionary"
             case .settings: return "Settings"
             }
@@ -23,6 +25,7 @@ public final class AppModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .meetings: return "waveform"
+            case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
             case .settings: return "gearshape"
             }
@@ -37,6 +40,8 @@ public final class AppModel: ObservableObject {
     @Published public var selectedMeetingID: String?
     @Published public var dictionaryEntries: [DictionaryEntry] = []
     @Published public var voiceprints: [Voiceprint] = []
+    /// Dictation history, newest first.
+    @Published public private(set) var dictations: [Dictation] = []
 
     // Shell state
     @Published public var flowBarState: FlowBarState = .idle
@@ -70,6 +75,7 @@ public final class AppModel: ObservableObject {
     public init(database: DatabaseManager?) {
         self.database = database
         reloadAll()
+        lastDictation = dictations.first?.text
     }
 
     // MARK: - Data loading
@@ -78,6 +84,7 @@ public final class AppModel: ObservableObject {
         reloadMeetings()
         reloadDictionary()
         reloadVoiceprints()
+        dictations = (try? database?.dictations()) ?? []
     }
 
     public func reloadMeetings() {
@@ -191,6 +198,35 @@ public final class AppModel: ObservableObject {
 
     public func setLastDictation(_ text: String) {
         lastDictation = text
+    }
+
+    /// Adds finished text to the history. It stays listed for this session even if saving fails.
+    public func recordDictation(_ text: String) {
+        let dictation = Dictation(text: text)
+        dictations.insert(dictation, at: 0)
+        do {
+            try database?.insertDictation(dictation)
+        } catch {
+            logger.log(.databaseOpened, detail: "save dictation failed")
+        }
+    }
+
+    public func deleteDictation(id: String) {
+        do {
+            try database?.deleteDictation(id: id)
+            dictations.removeAll { $0.id == id }
+        } catch {
+            flowBarState = .error("Couldn't delete that dictation")
+        }
+    }
+
+    public func clearDictations() {
+        do {
+            try database?.deleteAllDictations()
+            dictations = []
+        } catch {
+            flowBarState = .error("Couldn't clear the history")
+        }
     }
 
     public func deleteMeeting(id: String) {
