@@ -1,48 +1,64 @@
-"""Draws the OpenWispr mark: one stroke that swells from a whisper into a text cursor."""
+"""Draws the OpenWispr mark: a rounded w whose stroke swells from a whisper, followed by a text cursor."""
 import math
 
-def _sm(t): return t * t * (3 - 2 * t)
 
-def wave(theta=78, R=26, L=44, w0=8, w1=30, a0=1.0, a1=1.0, n=400):
-    """Centreline of a 'w' by integrating heading; returns [(x, y, heading, halfwidth)]. y points down."""
-    th = math.radians(theta)
-    turn = R * 2 * th * 1.0
-    segs = [(L * a0, th, th), (turn, th, -th), (L, -th, -th), (turn, -th, th), (L, th, th), (turn, th, -th), (L * a1, -th, -th)]
-    total = sum(s[0] for s in segs)
-    pts, x, y, ds = [], 0.0, 0.0, total / n
-    for i in range(n + 1):
-        s = i * ds; acc = 0
-        for ln, a, b in segs:
-            if s <= acc + ln + 1e-9:
-                u = min(1, max(0, (s - acc) / ln)); h = a + (b - a) * (.5 * u + .5 * _sm(u)); break
-            acc += ln
-        pts.append((x, y, h, (w0 + (w1 - w0) * (s / total) ** 1.0) / 2))
-        x += math.cos(h) * ds; y += math.sin(h) * ds
-    return pts
+def _path(pts, step):
+    """Outline of a variable-width stroke. pts: (x, y, heading, half-width). Round caps."""
+    k = pts[::step] + ([pts[-1]] if (len(pts) - 1) % step else [])
+    side = {g: [(x - g * math.sin(h) * r, y + g * math.cos(h) * r) for x, y, h, r in k] for g in (1, -1)}
 
-def outline(pts, step=10):
-    """Variable-width stroke as a compact cubic path with round caps."""
-    k = pts[::step]
-    side = {}
-    for sg in (1, -1):
-        side[sg] = [(x - sg * math.sin(h) * r, y + sg * math.cos(h) * r) for x, y, h, r in k]
     def curve(p):
-        out = []
+        out = ""
         for i in range(len(p) - 1):
-            a, b = p[max(i - 1, 0)], p[i]; c, d = p[i + 1], p[min(i + 2, len(p) - 1)]
-            out.append(f"C{b[0]+(c[0]-a[0])/6:.2f} {b[1]+(c[1]-a[1])/6:.2f} {c[0]-(d[0]-b[0])/6:.2f} {c[1]-(d[1]-b[1])/6:.2f} {c[0]:.2f} {c[1]:.2f}")
-        return "".join(out)
-    L, Rr = side[-1], side[1][::-1]
-    re, rs = k[-1][3], k[0][3]
-    return (f"M{L[0][0]:.2f} {L[0][1]:.2f}" + curve(L) + f"A{re:.2f} {re:.2f} 0 0 1 {Rr[0][0]:.2f} {Rr[0][1]:.2f}"
-            + curve(Rr) + f"A{rs:.2f} {rs:.2f} 0 0 1 {L[0][0]:.2f} {L[0][1]:.2f}Z")
+            a, b, c, d = p[max(i - 1, 0)], p[i], p[i + 1], p[min(i + 2, len(p) - 1)]
+            out += (f"C{b[0]+(c[0]-a[0])/6:.2f} {b[1]+(c[1]-a[1])/6:.2f} "
+                    f"{c[0]-(d[0]-b[0])/6:.2f} {c[1]-(d[1]-b[1])/6:.2f} {c[0]:.2f} {c[1]:.2f}")
+        return out
+    left, right = side[-1], side[1][::-1]
+    r0, r1 = k[0][3], k[-1][3]
+    return (f"M{left[0][0]:.2f} {left[0][1]:.2f}" + curve(left)
+            + f"A{r1:.2f} {r1:.2f} 0 0 1 {right[0][0]:.2f} {right[0][1]:.2f}" + curve(right)
+            + f"A{r0:.2f} {r0:.2f} 0 0 1 {left[0][0]:.2f} {left[0][1]:.2f}Z")
 
-def mark(gap=20, over=0, cw=None, **kw):
-    """Returns (path, x0, y0, width, height): wave plus separate cursor bar."""
-    p = wave(**kw); w1 = kw.get("w1", 30); cw = cw or w1
-    xs = [q[0] for q in p]; top = min(q[1] - q[3] for q in p); bot = max(q[1] + q[3] for q in p)
-    x = max(q[0] + abs(math.sin(q[2])) * q[3] for q in p) + gap
-    y0, y1, r = top - over, bot + over, cw / 2
-    bar = f"M{x:.2f} {y0+r:.2f}a{r:.2f} {r:.2f} 0 0 1 {cw:.2f} 0V{y1-r:.2f}a{r:.2f} {r:.2f} 0 0 1 {-cw:.2f} 0Z"
-    left = min(q[0] - q[3] for q in p)
-    return outline(p) + bar, left, y0, x + cw - left, y1 - y0
+
+def _bar(x, y0, y1, w):
+    r = w / 2
+    return f"M{x-r:.2f} {y0+r:.2f}a{r:.2f} {r:.2f} 0 0 1 {w:.2f} 0V{y1-r:.2f}a{r:.2f} {r:.2f} 0 0 1 {-w:.2f} 0Z"
+
+
+def mark(w0=6, w1=26, R=25, H=84, over=16, gap=17, power=1.0, n=240):
+    """Returns (path, x, y, width, height). Every stem of the w ends on the same top and
+    bottom line; the cursor passes both by `over`."""
+    total = 4 * R
+    width = lambda x: w0 + (w1 - w0) * max(0, min(1, x / total)) ** power
+    d = ""
+    for cup in (0, 1):
+        x0, cy, xy = cup * 2 * R, H - R - w1 / 2, []
+        length = 2 * cy + math.pi * R
+        for i in range(n + 1):
+            s = length * i / n
+            t = (s - cy) / R
+            if t < 0:
+                r = width(x0) / 2
+                xy.append((x0, r + (cy - r) * s / cy))
+            elif t < math.pi:
+                x = x0 + R - R * math.cos(t)
+                xy.append((x, cy + (H - width(x) / 2 - cy) * math.sin(t)))
+            else:
+                x = x0 + 2 * R
+                r = width(x) / 2
+                xy.append((x, cy - (cy - r) * (s - cy - math.pi * R) / cy))
+        pts = []
+        for i, (x, y) in enumerate(xy):
+            a, b = xy[max(i - 1, 0)], xy[min(i + 1, n)]
+            pts.append((x, y, math.atan2(b[1] - a[1], b[0] - a[0]), width(x) / 2))
+        d += _path(pts, 6)
+    cx = total + w1 + gap
+    d += _bar(cx, -over, H + over, w1)
+    left = -w0 / 2
+    return d, left, -over, cx + w1 / 2 - left, H + 2 * over
+
+
+def small_mark():
+    """Sturdier drawing for 24 px and below, where the hairline would vanish."""
+    return mark(w0=13, w1=25, R=26, H=80, over=14, gap=17)
