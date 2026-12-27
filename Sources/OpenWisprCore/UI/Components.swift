@@ -43,6 +43,7 @@ public struct PaperButton<Label: View>: View {
                 .fixedSize(horizontal: !expands, vertical: false)
                 .frame(maxWidth: expands ? .infinity : nil)
         }
+        Group {
         switch role {
         case .primary: button.buttonStyle(.borderedProminent).tint(EditorialPaper.brandFill)
         case .recording: button.buttonStyle(.borderedProminent).tint(EditorialPaper.recordingFill)
@@ -51,6 +52,9 @@ public struct PaperButton<Label: View>: View {
         case .dangerQuiet: button.buttonStyle(.bordered).tint(EditorialPaper.accentDangerText).foregroundStyle(EditorialPaper.accentDangerText)
         case .ghost: button.buttonStyle(.borderless)
         }
+        }
+        // Same shape as the toolbar, tabs and search field, at every size.
+        .buttonBorderShape(.capsule)
     }
 }
 

@@ -33,6 +33,8 @@ public struct SettingsView: View {
         ))
     }
 
+    @State private var width: CGFloat = 0
+
     public var body: some View {
         Form {
             Section {} header: { LandscapeSpace(state: landscape, height: 96) }
@@ -46,6 +48,10 @@ public struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        // The system centres a form. The margin keeps its text where it starts on the other screens.
+        .contentMargins(.trailing, max(0, width - 744), for: .scrollContent)
+        .padding(.leading, 2)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle("Settings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

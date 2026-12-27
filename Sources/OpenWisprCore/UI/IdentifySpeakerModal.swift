@@ -69,6 +69,7 @@ public struct IdentifySpeakerModal: View {
                             Text(candidate).tag(String?.some(candidate))
                         }
                     }
+                    .buttonBorderShape(.capsule)
                     .labelsHidden()
                     .fixedSize()
                     .accessibilityLabel("Merge with another speaker in this meeting")
