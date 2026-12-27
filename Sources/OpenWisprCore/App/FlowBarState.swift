@@ -17,6 +17,14 @@ public enum FlowBarState: Equatable, Sendable {
         return true
     }
 
+    /// Clicking these opens the dictation history. The rest let clicks through to the app below.
+    public var opensHistory: Bool {
+        switch self {
+        case .idle, .toast: return true
+        default: return false
+        }
+    }
+
     public var accessibilityLabel: String {
         switch self {
         case .hidden: return "Flow Bar hidden"

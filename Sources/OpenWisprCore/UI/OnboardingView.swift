@@ -23,13 +23,12 @@ public struct OnboardingView: View {
                 practiceSection
                 footer
             }
-            .padding([.horizontal, .bottom], 24)
-            .padding(.top, -12)
+            .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .frame(minWidth: 680, minHeight: 620)
-        .background { AppWindowGlassBackground() }
+        .tint(EditorialPaper.brandTeal)
         .onAppear {
             model.refreshPermissions()
             startInitialModelDownloadIfNeeded()
@@ -81,27 +80,25 @@ public struct OnboardingView: View {
             permissionCard(kind: .accessibility, state: model.tcc.accessibility, isCore: true)
             systemAudioCard
             calendarCard
-            VStack(alignment: .leading, spacing: 10) {
-                Text(systemSettingsHint)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(systemSettingsAddHint)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                if model.coreGrantedCount < 3 {
-                    GlassCluster(spacing: 8) {
-                        HStack(spacing: 8) {
-                            PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
-                                AppRelauncher.revealAppInFinder()
-                            }
-                            .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                            PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                                AppRelauncher.restartIfAppBundle()
-                            }
-                            .accessibilityLabel("Restart Open Wispr to apply permissions")
+            if model.coreGrantedCount < 3 {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(systemSettingsHint)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(systemSettingsAddHint)
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
+                            AppRelauncher.revealAppInFinder()
                         }
+                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                        PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
+                            AppRelauncher.restartIfAppBundle()
+                        }
+                        .accessibilityLabel("Restart Open Wispr to apply permissions")
                     }
                 }
             }
@@ -160,18 +157,16 @@ public struct OnboardingView: View {
             if state.isGranted {
                 EmptyView()
             } else {
-                GlassCluster(spacing: 8) {
-                    HStack(spacing: 8) {
-                        if state == .denied {
-                            PaperButton("Open Settings", role: .secondary) {
-                                model.openSystemSettings(for: kind)
-                            }
+                HStack(spacing: 8) {
+                    if state == .denied {
+                        PaperButton("Open Settings", role: .secondary) {
+                            model.openSystemSettings(for: kind)
                         }
-                        PaperButton(grantTitle(for: kind), role: .primary) {
-                            Task { await model.requestPermission(kind) }
-                        }
-                        .accessibilityLabel("Grant \(kind.title)")
                     }
+                    PaperButton(grantTitle(for: kind), role: .primary) {
+                        Task { await model.requestPermission(kind) }
+                    }
+                    .accessibilityLabel("Grant \(kind.title)")
                 }
             }
         }

@@ -205,6 +205,27 @@ final class StorageTests: XCTestCase {
         try upgraded.close()
     }
 
+    func testV1DatabaseGainsDictationHistoryAndKeepsMeetings() throws {
+        let url = try makeTempDirectory().appendingPathComponent("openwispr.sqlite")
+        let old = try DatabaseManager(url: url, migrations: [SchemaMigrations.all[0]])
+        _ = try old.insertMeeting(Meeting(id: "m-old", title: "Old meeting", platform: .zoom, startedAt: 42))
+        try old.close()
+
+        let upgraded = try DatabaseManager(url: url)
+        XCTAssertEqual(try upgraded.meeting(id: "m-old")?.title, "Old meeting")
+        try upgraded.insertDictation(Dictation(id: "a", text: "first", createdAt: 1))
+        try upgraded.insertDictation(Dictation(id: "b", text: "second", createdAt: 2))
+        try upgraded.close()
+
+        let reopened = try DatabaseManager(url: url)
+        XCTAssertEqual(try reopened.dictations().map(\.text), ["second", "first"])
+        try reopened.deleteDictation(id: "b")
+        XCTAssertEqual(try reopened.dictations().map(\.id), ["a"])
+        try reopened.wipeAllContent()
+        XCTAssertTrue(try reopened.dictations().isEmpty)
+        try reopened.close()
+    }
+
     func testFreshDatabaseDoesNotCreateBackup() throws {
         let dir = try makeTempDirectory()
         let url = dir.appendingPathComponent("openwispr.sqlite")

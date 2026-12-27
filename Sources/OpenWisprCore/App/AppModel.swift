@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case meetings
+        case history
         case dictionary
         case settings
 
@@ -15,6 +16,7 @@ public final class AppModel: ObservableObject {
         public var title: String {
             switch self {
             case .meetings: return "Meetings"
+            case .history: return "History"
             case .dictionary: return "Dictionary"
             case .settings: return "Settings"
             }
@@ -23,6 +25,7 @@ public final class AppModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .meetings: return "waveform"
+            case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
             case .settings: return "gearshape"
             }
@@ -37,6 +40,8 @@ public final class AppModel: ObservableObject {
     @Published public var selectedMeetingID: String?
     @Published public var dictionaryEntries: [DictionaryEntry] = []
     @Published public var voiceprints: [Voiceprint] = []
+    /// Dictation history, newest first.
+    @Published public private(set) var dictations: [Dictation] = []
 
     // Shell state
     @Published public var flowBarState: FlowBarState = .idle
@@ -46,7 +51,7 @@ public final class AppModel: ObservableObject {
     @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
-    @Published public var lastDictation: String?
+    public var lastDictation: String? { dictations.first?.text }
     @Published public var activeMicrophoneName: String = "System Default"
 
     // Launch recovery banners (REQ-018) & live meeting warnings
@@ -78,6 +83,7 @@ public final class AppModel: ObservableObject {
         reloadMeetings()
         reloadDictionary()
         reloadVoiceprints()
+        dictations = (try? database?.dictations()) ?? []
     }
 
     public func reloadMeetings() {
@@ -189,8 +195,39 @@ public final class AppModel: ObservableObject {
 
     // MARK: - Shared helpers
 
-    public func setLastDictation(_ text: String) {
-        lastDictation = text
+    /// Adds finished text to the history, ordered by when the user spoke: an interrupted
+    /// dictation can finish after a newer one. Returns false if it could not be saved to
+    /// disk; it then stays listed only until the app quits.
+    public func recordDictation(_ text: String, spokenAt: Int64) -> Bool {
+        let dictation = Dictation(text: text, createdAt: spokenAt)
+        let index = dictations.firstIndex { $0.createdAt <= spokenAt } ?? dictations.endIndex
+        dictations.insert(dictation, at: index)
+        do {
+            guard let database else { return false }
+            try database.insertDictation(dictation)
+            return true
+        } catch {
+            logger.log(.databaseOpened, detail: "save dictation failed")
+            return false
+        }
+    }
+
+    public func deleteDictation(id: String) {
+        do {
+            try database?.deleteDictation(id: id)
+            dictations.removeAll { $0.id == id }
+        } catch {
+            flowBarState = .error("Couldn't delete that dictation")
+        }
+    }
+
+    public func clearDictations() {
+        do {
+            try database?.deleteAllDictations()
+            dictations = []
+        } catch {
+            flowBarState = .error("Couldn't clear the history")
+        }
     }
 
     public func deleteMeeting(id: String) {

@@ -21,46 +21,26 @@ Principles applied to Open Wispr:
 5. **Native system typography.** SF Pro replaces the editorial serif display face; timestamps use SF monospaced digits. No web fonts or custom typefaces.
 6. **Platform fallback.** Deployment target remains macOS 14.2+. On macOS 26+ the app uses native SwiftUI Liquid Glass; on macOS 14–15 it falls back to `NSVisualEffectView` / standard materials with the same visual hierarchy.
 
-## 2. Before → After mapping
+## 2. Rules
 
-| Area | Editorial Paper (before) | Liquid Glass (after) |
-|---|---|---|
-| Window | Opaque `#FAF9F5`, forced light appearance | Translucent clear window + `AppWindowGlassBackground()`, transparent titlebar, adaptive appearance |
-| Sidebar | Opaque canvas + 1px divider | Floating inset panel using native `glassEffect`; selected nav row is a tinted fill, not glass on glass |
-| Cards/content | Flat white fill + hairline border | Quiet translucent fill on the window material, no fake rim or shadow (`paperCard()` / `glassContentSurface()`) |
-| Buttons | Custom flat fill + border | macOS 26: native `.buttonStyle(.glass)` / `.glassProminent` tinted brand/danger; macOS 14–15: capsule material fallback with hover/press scale, specular rim, 2px focus ring |
-| Text fields | Opaque white + border | Translucent material field with adaptive tint, visible `borderControl` boundary, 2px teal focus ring |
-| Pills/badges | Opaque tint fills | Translucent material capsules with semantic tint + specular rim (privacy pill, TCC badge, platform badge, limited status, speaker pills) |
-| Flow Bar | Jet-black opaque capsule | Dark-tinted floating Liquid Glass capsule with specular rim/shadow; geometry unchanged (56×8 idle, ~160×36 active) |
-| Meeting banner | Opaque warm card | Liquid Glass floating card (radius 20) with amber/coral countdown accent |
-| Popover | Opaque surface, forced light | Native popover vibrancy + fallback `VisualEffectView(.popover)`; no forced appearance |
-| Onboarding / Settings | Opaque background, flat cards | Glass window background, content-material cards, glass button clusters, limited-permission numbered callout preserved |
-| Meetings / Dictionary | Opaque panes and rows | Transparent roots over window glass; full-height material panes for transcript readability; translucent selectable rows; glass modal |
-| Typography | SF system + New York serif display + SF Mono | SF Pro display/headings/body/labels; SF monospaced digits for timestamps |
+1. Use the system component first: split view, toolbar, `.searchable`, `List`, `Table`, grouped `Form`, sheet. It brings Liquid Glass on macOS 26+ and the standard look on macOS 14–15.
+2. Draw glass by hand only for surfaces with no system equivalent: the Flow Bar and the meeting banner.
+3. No glass in content. Buttons there are `PaperButton` (standard bordered styles).
+4. One tinted control per toolbar.
+5. Show status only when something needs attention. The privacy pill is the exception: it is always visible.
+
+See [native-glass-review.md](native-glass-review.md) for the review behind these rules, with before and after images.
 
 ## 3. Tokens & files
 
-- `Sources/OpenWisprCore/Design/EditorialPaper.swift`
-  - `DesignTokens`: original WCAG-tested light values preserved as single source of truth; dark counterparts added (`darkBgCanvas`, `darkTextPrimary`, …); `requiredContrastPairs` unchanged.
-  - `EditorialPaper`: facade colors are now dynamic `NSColor` providers for light/dark; new glass tokens (`glassHighlight`, `glassStroke`, `glassShadow`, `windowTint`, `overlayTint`, `contentSurfaceTint`, `controlSurfaceTint`, `onBrand`).
-- `Sources/OpenWisprCore/Design/GlassDesign.swift`
-  - `VisualEffectView`, `AppWindowGlassBackground`, `GlassWindowChrome`
-  - `.glassContentSurface(cornerRadius:tint:)` — content layer
-  - `.glassChromeSurface(...)` / `.glassCapsuleChrome(...)` — functional layer (`glassEffect` on macOS 26+, material + tint fallback below)
-  - `GlassCluster` — `GlassEffectContainer` wrapper for adjacent glass controls
-  - focus ring and hover scale helpers
-- `Sources/OpenWisprCore/UI/Components.swift` — shared restyled controls (`PaperButton`, `PaperTextField`, `paperCard()`, `PrivacyPillView`, `PlatformBadge`, `TCCHealthBadge`, `GuidanceStepsCallout`, `EmptyStateView`) keep their public API so screens stay consistent.
+- `Design/EditorialPaper.swift`: colors. `DesignTokens` holds the WCAG-tested values. `brandFill` and `dangerFill` sit behind white button labels.
+- `Design/GlassDesign.swift`: `.glassChromeSurface` / `.glassCapsuleChrome` for floating surfaces, `.glassContentSurface` for grouped fills and callouts, `.statusCapsule`.
+- `UI/Components.swift`: `PaperButton`, `PaperTextField`, `FilterChip`, status pills, callouts and the empty state.
 
 ## 4. Accessibility
 
 - WCAG 2.2 AA contrast pairs continue to be validated by `StorageTests.testEditorialPaperContrastMeetsWCAG22AA`; light and dark token pairs meet AA.
 - Liquid Glass effects fall back to solid/material surfaces when `accessibilityReduceTransparency` is enabled.
-- `accessibilityDisplayShouldIncreaseContrast` strengthens specular borders via `GlassDesign.specularBorder(increaseContrast:)`.
-- Keyboard focus remains visible with a 2px brand-teal ring on buttons/fields/controls.
+- On macOS 14–15, `accessibilityDisplayShouldIncreaseContrast` strengthens specular borders via `GlassDesign.specularBorder(increaseContrast:)`.
+- Buttons use the system focus ring; `PaperTextField` draws a 2px brand-teal ring.
 - All copy and VoiceOver labels from the existing flows are preserved; the limited-permission layout remains a vertical card with numbered guidance steps.
-
-## 5. Verification
-
-- `swift test` — 157 tests passed after the first restyle (c5be6d7); see `glass-visual-review.md` for the later polish pass (including WCAG contrast and source-hygiene checks).
-- `Scripts/dev-bundle.sh` — Xcode build succeeds, MLX Metal library bundled, installed to `/Applications/OpenWispr.app`.
-- Verified open-launched app UI: translucent main window + meeting workspace, redesigned onboarding permission card, Flow Bar listening geometry preserved (`161×36` during hold, `56×8` idle).

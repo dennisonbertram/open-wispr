@@ -14,7 +14,7 @@ public final class FlowBarController {
     public init(initialState: FlowBarState = .idle) {
         self.currentState = initialState
         self.panel = FlowBarPanel(size: FlowBarMetrics.size(for: initialState))
-        let hosting = NSHostingView(rootView: FlowBarView(state: initialState))
+        let hosting = NSHostingView(rootView: FlowBarView(state: initialState) { [weak panel] in panel?.onClick?() })
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         panel.setFrame(frame(for: initialState), display: false)
@@ -25,6 +25,7 @@ public final class FlowBarController {
         dismissTask?.cancel()
         dismissTask = nil
         currentState = state
+        panel.ignoresMouseEvents = !state.opensHistory
 
         guard state.isVisible else {
             panel.orderOut(nil)
@@ -33,7 +34,7 @@ public final class FlowBarController {
 
         let targetFrame = frame(for: state)
         if let hosting = panel.contentView as? NSHostingView<FlowBarView> {
-            hosting.rootView = FlowBarView(state: state)
+            hosting.rootView = FlowBarView(state: state) { [weak panel] in panel?.onClick?() }
         }
 
         if panel.isVisible {
@@ -72,7 +73,9 @@ public final class FlowBarController {
         let screen = screenForFocus() ?? NSScreen.screens.first
         let visibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let origin = FlowBarMetrics.origin(for: size, in: visibleFrame)
-        return CGRect(origin: origin, size: size)
+        let frame = CGRect(origin: origin, size: size)
+        // The idle pill is 8 pt tall; a larger invisible margin makes it easy to click.
+        return state == .idle ? frame.insetBy(dx: -8, dy: -8) : frame
     }
 
     private func screenForFocus() -> NSScreen? {

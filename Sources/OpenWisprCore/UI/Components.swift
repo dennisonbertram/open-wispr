@@ -7,26 +7,18 @@ public enum PaperButtonRole: Sendable {
     case secondary
     /// Filled destructive action: stop recording, final confirmation.
     case danger
-    /// Destructive action at rest (Delete, Remove): neutral glass, red label.
+    /// Destructive action at rest (Delete, Remove): neutral button, red label.
     case dangerQuiet
     case ghost
 }
 
-/// Liquid Glass button with an explicit `2px` brand-teal keyboard focus ring
-/// (REQ-020). Uses native `.buttonStyle(.glass)` / `.glassProminent` on
-/// macOS 26+, and a translucent material capsule fallback on macOS 14–15.
-/// Use instead of raw `Button` for all interactive controls.
+/// Standard macOS button with the app's roles. The system draws the shape, focus
+/// ring, hover, press, disabled and inactive-window states.
 public struct PaperButton<Label: View>: View {
     private let role: PaperButtonRole
     private let action: () -> Void
     private let label: Label
     private let expands: Bool
-    @FocusState private var isFocused: Bool
-    @State private var isHovering = false
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.appearsActive) private var appearsActive
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     public init(
         role: PaperButtonRole = .secondary,
@@ -40,194 +32,21 @@ public struct PaperButton<Label: View>: View {
         self.expands = expands
     }
 
-    public var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                nativeGlassButton
-            } else {
-                legacyGlassButton
-            }
-        }
-        .accessibilityAddTraits(.isButton)
-    }
-
-    // MARK: macOS 26+ native Liquid Glass
-
-    /// The system styles own material, specular edge, hover, press and disabled
-    /// rendering; only shape, size, tint and label are set here.
-    @available(macOS 26.0, *)
     @ViewBuilder
-    private var nativeGlassButton: some View {
-        let button = Button(role: role.isDestructive ? .destructive : nil, action: action) {
+    public var body: some View {
+        let isDestructive = role == .danger || role == .dangerQuiet
+        let button = Button(role: isDestructive ? .destructive : nil, action: action) {
             label
-                .font(EditorialPaper.label)
-                .foregroundStyle(nativeLabelColor)
                 .lineLimit(1)
                 .fixedSize(horizontal: !expands, vertical: false)
                 .frame(maxWidth: expands ? .infinity : nil)
         }
-        Group {
-            switch role {
-            case .primary:
-                button.buttonStyle(.glassProminent).tint(EditorialPaper.brandTeal)
-            case .danger:
-                button.buttonStyle(.glassProminent).tint(EditorialPaper.accentDangerText)
-            case .secondary, .dangerQuiet:
-                button.buttonStyle(.glass)
-            case .ghost:
-                button.buttonStyle(GhostButtonStyle(isHovering: isHovering))
-                    .onHover { isHovering = $0 }
-            }
-        }
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .focusEffectDisabled()
-        .focused($isFocused)
-        .glassCapsuleFocusRing(isFocused)
-    }
-
-    /// `.glassProminent` drops its tint in inactive windows, so on-tint ink would
-    /// be unreadable there.
-    private var nativeLabelColor: Color {
-        guard isEnabled else { return EditorialPaper.textMuted }
-        let isProminent = role == .primary || role == .danger
-        return isProminent && !appearsActive ? EditorialPaper.textPrimary : role.labelColor
-    }
-
-    // MARK: macOS 14–15 material fallback
-
-    private var legacyGlassButton: some View {
-        Button(action: action) {
-            label
-        }
-        .buttonStyle(
-            LegacyGlassButtonStyle(
-                role: role,
-                expands: expands,
-                isHovering: isHovering,
-                isFocused: isFocused,
-                reduceTransparency: reduceTransparency,
-                increaseContrast: colorSchemeContrast == .increased
-            )
-        )
-        .focused($isFocused)
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: GlassDesign.animationDuration)) {
-                isHovering = hovering
-            }
-        }
-    }
-}
-
-private extension PaperButtonRole {
-    var isDestructive: Bool { self == .danger || self == .dangerQuiet }
-
-    var labelColor: Color {
-        switch self {
-        case .primary, .danger: return EditorialPaper.onBrand
-        case .secondary, .ghost: return EditorialPaper.textPrimary
-        case .dangerQuiet: return EditorialPaper.accentDangerText
-        }
-    }
-}
-
-/// Borderless text button with a hover/press wash, matching native toolbar text buttons.
-private struct GhostButtonStyle: ButtonStyle {
-    let isHovering: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(Capsule().fill(EditorialPaper.textPrimary.opacity(configuration.isPressed ? 0.16 : (isHovering ? 0.08 : 0))))
-            .contentShape(Capsule())
-    }
-}
-
-private struct LegacyGlassButtonStyle: ButtonStyle {
-    let role: PaperButtonRole
-    let expands: Bool
-    let isHovering: Bool
-    let isFocused: Bool
-    let reduceTransparency: Bool
-    let increaseContrast: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(EditorialPaper.label)
-            .foregroundStyle(role.labelColor)
-            .frame(maxWidth: expands ? .infinity : nil)
-            .padding(.horizontal, role == .ghost ? 10 : 14)
-            .padding(.vertical, 8)
-            .background {
-                ZStack {
-                    if reduceTransparency {
-                        Capsule().fill(solidBackground)
-                    } else {
-                        if role != .ghost { Capsule().fill(.regularMaterial) }
-                        Capsule().fill(fallbackTint)
-                    }
-                    if isHovering && !configuration.isPressed {
-                        Capsule().fill(EditorialPaper.glassHighlight.opacity(role == .ghost ? 0.10 : 0.08))
-                    }
-                }
-            }
-            .overlay(
-                Capsule().strokeBorder(
-                    GlassDesign.specularBorder(increaseContrast: increaseContrast),
-                    lineWidth: increaseContrast ? GlassDesign.highContrastBorderWidth : GlassDesign.borderWidth
-                )
-            )
-            .overlay(
-                Capsule()
-                    .stroke(
-                        EditorialPaper.focusRing,
-                        lineWidth: isFocused ? GlassDesign.focusRingWidth : 0
-                    )
-                    .padding(-GlassDesign.focusRingOffset)
-                    .allowsHitTesting(false)
-            )
-            .compositingGroup()
-            .shadow(
-                color: shadowColor,
-                radius: configuration.isPressed ? 4 : 10,
-                x: 0,
-                y: configuration.isPressed ? 2 : 5
-            )
-            .scaleEffect(
-                configuration.isPressed
-                    ? GlassDesign.pressScale
-                    : (isHovering ? GlassDesign.hoverScale : 1)
-            )
-            .animation(.easeOut(duration: GlassDesign.animationDuration), value: configuration.isPressed)
-            .animation(.easeOut(duration: GlassDesign.animationDuration), value: isHovering)
-            .contentShape(Capsule())
-    }
-
-    private var fallbackTint: Color {
         switch role {
-        case .primary: return EditorialPaper.brandTeal.opacity(0.86)
-        case .secondary, .dangerQuiet: return EditorialPaper.controlSurfaceTint
-        case .danger: return EditorialPaper.accentDangerText.opacity(0.86)
-        case .ghost: return .clear
-        }
-    }
-
-    private var solidBackground: Color {
-        switch role {
-        case .primary: return EditorialPaper.brandTeal
-        case .secondary, .dangerQuiet: return EditorialPaper.bgSurface
-        case .danger: return EditorialPaper.accentDangerText
-        case .ghost: return .clear
-        }
-    }
-
-    private var shadowColor: Color {
-        switch role {
-        case .primary: return EditorialPaper.brandTeal.opacity(0.28)
-        case .danger: return EditorialPaper.accentDangerText.opacity(0.20)
-        case .secondary, .dangerQuiet: return EditorialPaper.glassShadow
-        case .ghost: return .clear
+        case .primary: button.buttonStyle(.borderedProminent).tint(EditorialPaper.brandFill)
+        case .danger: button.buttonStyle(.borderedProminent).tint(EditorialPaper.dangerFill)
+        case .secondary: button.buttonStyle(.bordered)
+        case .dangerQuiet: button.buttonStyle(.bordered).foregroundStyle(EditorialPaper.accentDangerText)
+        case .ghost: button.buttonStyle(.borderless)
         }
     }
 }
@@ -259,7 +78,6 @@ public struct PaperButtonLabel: View {
         HStack(spacing: 6) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .semibold))
             }
             Text(title)
         }
@@ -339,55 +157,18 @@ public struct PaperTextField: View {
     public func focusBinding() -> FocusState<Bool>.Binding { $isFocused }
 }
 
-// MARK: - Segmented control
+// MARK: - Choice chip
 
-/// Two-or-more way switch whose selection is a Liquid Glass thumb that morphs
-/// between segments (`glassEffectID`) on macOS 26+.
-struct GlassSegmentedControl<Value: Hashable>: View {
-    let segments: [(value: Value, title: String)]
-    @Binding var selection: Value
-    @Namespace private var namespace
+/// Small selectable button for BYO providers and speaker suggestions.
+struct FilterChip: View {
+    let title: String
+    var systemImage: String?
+    let isSelected: Bool
+    let action: () -> Void
 
     var body: some View {
-        GlassCluster(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(segments, id: \.value) { segment in
-                    let isSelected = selection == segment.value
-                    Button {
-                        withAnimation(.snappy(duration: 0.25)) { selection = segment.value }
-                    } label: {
-                        Text(segment.title)
-                            .font(EditorialPaper.label)
-                            .foregroundStyle(isSelected ? EditorialPaper.textPrimary : EditorialPaper.textSecondary)
-                            .padding(.horizontal, 16)
-                            .frame(height: 26)
-                            .contentShape(Capsule())
-                            .modifier(GlassThumb(isSelected: isSelected, namespace: namespace))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(segment.title)
-                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-                }
-            }
-        }
-        .padding(2)
-        .background(Capsule().fill(EditorialPaper.textPrimary.opacity(0.07)))
-    }
-}
-
-private struct GlassThumb: ViewModifier {
-    let isSelected: Bool
-    let namespace: Namespace.ID
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if !isSelected {
-            content
-        } else if #available(macOS 26.0, *) {
-            content.glassCapsuleChrome(interactive: true).glassEffectID("thumb", in: namespace)
-        } else {
-            content.glassCapsuleChrome()
-        }
+        PaperButton(title, systemImage: systemImage, role: isSelected ? .primary : .secondary, action: action)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -623,30 +404,17 @@ public struct EmptyStateView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(EditorialPaper.brandTeal)
-                .frame(width: 64, height: 64)
-                .background(Circle().fill(EditorialPaper.brandTeal.opacity(0.14)))
-                .accessibilityHidden(true)
-
-            Text(title)
-                .font(EditorialPaper.sectionHeading)
-                .foregroundStyle(EditorialPaper.textPrimary)
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
             Text(message)
-                .font(EditorialPaper.body)
-                .foregroundStyle(EditorialPaper.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-                .fixedSize(horizontal: false, vertical: true)
+        } actions: {
             if let actionTitle, let action {
                 PaperButton(actionTitle, role: .primary, action: action)
-                    .padding(.top, 4)
+                    .controlSize(.large)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(32)
     }
 }
 

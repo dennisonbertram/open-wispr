@@ -19,6 +19,8 @@ public final class HotkeyCoordinator {
     /// is recording so the Flow Bar shows "Meeting mic paused" (D-06).
     public var beginMeetingPrivateDictation: @MainActor () -> Bool = { false }
     public var endMeetingPrivateDictation: @MainActor () -> Void = {}
+    /// True from key-down until the text is inserted. Opening a window then would move the cursor's target.
+    public private(set) var isDictating = false
     private var processingTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .hotkey)
 
@@ -65,9 +67,12 @@ public final class HotkeyCoordinator {
     /// Entry point for menu/menu-bar "Copy Last Dictation" actions.
     public func copyLastDictation() {
         guard let model else { return }
-        if insertionService.lastDictationText == nil, let last = model.lastDictation {
-            insertionService.storeLastDictation(last)
+        // The history is the only source, so deleted text can't be copied again.
+        guard let last = model.lastDictation else {
+            model.flowBarState = .toast("No last dictation yet")
+            return
         }
+        insertionService.storeLastDictation(last)
         let copied = insertionService.copyLastDictationToPasteboard()
         model.flowBarState = copied ? .toast("Copied last dictation") : .toast("No last dictation yet")
     }
@@ -78,6 +83,7 @@ public final class HotkeyCoordinator {
         guard let model else { return }
         switch action {
         case let .startDictation(trigger):
+            isDictating = true
             processingTask?.cancel()
             logger.log(.hotkeyState, detail: "start \(trigger.rawValue)")
             // Capture begins immediately, before the ANE model wakes (REQ-004).
@@ -89,10 +95,17 @@ public final class HotkeyCoordinator {
             endMeetingPrivateDictation()
             logger.log(.hotkeyState, detail: "stop heldMs=\(heldMs)")
             model.flowBarState = .processing
+            let spokenAt = EpochClock.nowMs()
             processingTask?.cancel()
             processingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
+                // A cancelled task was replaced by a newer dictation, which owns the flag now.
+                defer { if !Task.isCancelled { self.isDictating = false } }
                 let text = await self.dictationProvider(heldMs)
+                // Save before the cancellation check: starting another dictation
+                // cancels this one, and its text would otherwise be lost.
+                var saved = true
+                if let text, !text.isEmpty { saved = model.recordDictation(text, spokenAt: spokenAt) }
                 guard !Task.isCancelled else { return }
                 guard let text, !text.isEmpty else {
                     model.flowBarState = .toast("Didn't catch that — hold fn and speak")
@@ -102,10 +115,9 @@ public final class HotkeyCoordinator {
                 let restoreDelay = self.watchdog.configuration.pasteRestoreDelayMs
                 let outcome = await self.insertionService.insertAtCursor(text: text, restoreDelayMs: restoreDelay)
                 guard !Task.isCancelled else { return }
-                model.setLastDictation(text)
                 switch outcome {
                 case .directAX, .transientPaste:
-                    model.flowBarState = .idle
+                    model.flowBarState = saved ? .idle : .error("Couldn't save this dictation to History")
                 case .unfocusedFallback:
                     if self.insertionService.lastFallbackReason == .secureInput {
                         model.flowBarState = .toast("Secure input is active — press ⌃⌘C to copy")
@@ -120,12 +132,14 @@ public final class HotkeyCoordinator {
             }
 
         case let .shortTapIgnored(heldMs):
+            isDictating = false
             endMeetingPrivateDictation()
             cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
             model.flowBarState = .toast("Hold fn while speaking")
 
         case let .cancelDictation(reason):
+            isDictating = false
             processingTask?.cancel()
             cancelAudioCapture()
             endMeetingPrivateDictation()
