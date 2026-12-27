@@ -5,101 +5,28 @@ import SwiftUI
 /// post-ASR and as vocabulary hints in LLM cleanup prompts.
 public struct DictionaryView: View {
     @ObservedObject private var model: AppModel
-    private let actions: AppActions
 
-    @State private var misspelling = ""
-    @State private var replacement = ""
     @State private var filterText = ""
-    @State private var validationError: String?
+    @State private var isAdding = false
 
-    public init(model: AppModel, actions: AppActions) {
+    public init(model: AppModel) {
         self.model = model
-        self.actions = actions
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            header
-            addForm
-            filterBar
-            content
-        }
-        .padding(24)
-        .padding(.top, -10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { model.reloadDictionary() }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Personal Dictionary")
-                    .font(EditorialPaper.displayTitle(26))
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text("Custom terms and Misspelling → Correct rules applied to every dictation.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-            }
-            Spacer()
-            Text("\(model.dictionaryEntries.count) / \(PersonalDictionaryEngine.maxActiveEntries) active")
-                .statusCapsule(EditorialPaper.textSecondary)
-                .accessibilityLabel("\(model.dictionaryEntries.count) of \(PersonalDictionaryEngine.maxActiveEntries) active dictionary terms")
-        }
-    }
-
-    private var addForm: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Add a term")
-                .font(EditorialPaper.sectionHeading)
-                .foregroundStyle(EditorialPaper.textPrimary)
-            HStack(spacing: 10) {
-                PaperTextField(placeholder: "Misspelling (optional)", text: $misspelling)
-                    .frame(maxWidth: 240)
-                    .accessibilityLabel("Misspelling, optional")
-                PaperTextField(placeholder: "Exact term", text: $replacement) {
-                    addEntry()
-                }
-                .frame(maxWidth: 240)
-                .accessibilityLabel("Exact term")
-                PaperButton("Add Term", systemImage: "plus", role: .primary) {
-                    addEntry()
-                }
-                .accessibilityLabel("Add dictionary term")
-            }
-            if let validationError {
-                Text(validationError)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.accentDangerText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Validation error: \(validationError)")
-            } else {
-                Text("Leave Misspelling blank to only fix capitalization/spacing of the exact term (e.g. “core audio” → “CoreAudio”).")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
-    }
-
-    private var filterBar: some View {
-        HStack(spacing: 10) {
-            GlassCluster(spacing: 8) {
-                HStack(spacing: 10) {
-                    PaperTextField(placeholder: "Filter terms", text: $filterText)
-                        .frame(maxWidth: 280)
-                        .accessibilityLabel("Filter dictionary terms")
-                    if !filterText.isEmpty {
-                        PaperButton("Clear", role: .ghost) {
-                            filterText = ""
-                        }
-                    }
+        content
+            .navigationTitle("Dictionary")
+            .navigationSubtitle("\(model.dictionaryEntries.count) of \(PersonalDictionaryEngine.maxActiveEntries) terms")
+            .searchable(text: $filterText, placement: .toolbar, prompt: "Search terms")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Term", systemImage: "plus") { isAdding = true }
+                        .help("Add a term")
+                        .accessibilityLabel("Add dictionary term")
                 }
             }
-            Spacer()
-        }
+            .sheet(isPresented: $isAdding) { AddTermSheet(model: model) }
+            .onAppear { model.reloadDictionary() }
     }
 
     @ViewBuilder
@@ -108,25 +35,37 @@ public struct DictionaryView: View {
             EmptyStateView(
                 symbol: "character.book.closed",
                 title: "No dictionary terms yet",
-                message: "Add custom technical jargon, acronyms, or Misspelling → Correct rules so dictation spells them exactly right in both Raw ASR and Qwen3-4B cleanup modes."
+                message: "Add names, products and acronyms so dictation spells them the way you do.",
+                actionTitle: "Add Term",
+                action: { isAdding = true }
             )
         } else if filteredEntries.isEmpty {
             EmptyStateView(
                 symbol: "magnifyingglass",
                 title: "No terms match",
                 message: "No saved terms contain “\(filterText)”.",
-                actionTitle: "Clear Filter",
+                actionTitle: "Clear Search",
                 action: { filterText = "" }
             )
         } else {
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(filteredEntries) { entry in
-                        entryRow(entry)
-                    }
+            Table(filteredEntries) {
+                TableColumn("Write") { entry in
+                    Text(entry.replacement).fontWeight(.medium)
                 }
-                .padding(.bottom, 8)
+                TableColumn("When you say") { entry in
+                    Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
+                        .foregroundStyle(.secondary)
+                }
+                TableColumn("") { entry in
+                    Button("Remove \(entry.replacement)", systemImage: "trash") { removeEntry(entry) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("Remove \(entry.replacement)")
+                }
+                .width(32)
             }
+            .alternatingRowBackgrounds(.disabled)
         }
     }
 
@@ -139,42 +78,54 @@ public struct DictionaryView: View {
         }
     }
 
-    private func entryRow(_ entry: DictionaryEntry) -> some View {
-        HStack(spacing: 10) {
-            if entry.misspelling.isEmpty {
-                Text(entry.replacement)
-                    .font(EditorialPaper.bodyEmphasis)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text("exact term")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-            } else {
-                Text(entry.misspelling)
-                    .font(EditorialPaper.body)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .accessibilityHidden(true)
-                Text(entry.replacement)
-                    .font(EditorialPaper.bodyEmphasis)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-            }
-            Spacer(minLength: 12)
-            PaperButton("Remove", systemImage: "trash", role: .dangerQuiet) {
-                removeEntry(entry)
-            }
-            .accessibilityLabel("Remove \(entry.replacement)")
-        }
-        .padding(12)
-        .paperCard()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(entry.misspelling.isEmpty
-            ? "Exact term \(entry.replacement)"
-            : "\(entry.misspelling) becomes \(entry.replacement)")
+    private func removeEntry(_ entry: DictionaryEntry) {
+        try? model.database?.deleteDictionaryEntry(id: entry.id)
+        model.reloadDictionary()
     }
+}
 
-    // MARK: - Actions
+/// Two-field form for a new term.
+struct AddTermSheet: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var misspelling = ""
+    @State private var replacement = ""
+    @State private var validationError: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField("Write", text: $replacement, prompt: Text("CoreAudio"))
+                        .accessibilityLabel("Exact term")
+                    TextField("When you say", text: $misspelling, prompt: Text("Optional"))
+                        .accessibilityLabel("Misspelling, optional")
+                } header: {
+                    Text("Add Term")
+                } footer: {
+                    Text(validationError ?? "Leave “When you say” empty to fix only the capitals and spacing of the term.")
+                        .font(.callout)
+                        .foregroundStyle(validationError == nil ? Color.secondary : EditorialPaper.accentDangerText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(validationError.map { "Validation error: \($0)" } ?? "Leave When you say empty to fix only capitals and spacing")
+                }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            HStack(spacing: 8) {
+                Spacer()
+                PaperButton("Cancel", role: .secondary) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                PaperButton("Add", role: .primary) { addEntry() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding([.horizontal, .bottom], 20)
+        }
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+    }
 
     private func addEntry() {
         validationError = nil
@@ -184,9 +135,8 @@ public struct DictionaryView: View {
         }
         do {
             _ = try database.addDictionaryEntry(misspelling: misspelling, replacement: replacement)
-            misspelling = ""
-            replacement = ""
             model.reloadDictionary()
+            dismiss()
         } catch let error as StorageError {
             if case let .invalidDictionaryEntry(validation) = error {
                 validationError = validation.errorDescription
@@ -198,10 +148,5 @@ public struct DictionaryView: View {
         } catch {
             validationError = "Couldn't save that term. Try again."
         }
-    }
-
-    private func removeEntry(_ entry: DictionaryEntry) {
-        try? model.database?.deleteDictionaryEntry(id: entry.id)
-        model.reloadDictionary()
     }
 }

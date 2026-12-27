@@ -256,7 +256,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         )
         window.title = "Open Wispr Setup"
         window.minSize = NSSize(width: 680, height: 620)
-        GlassWindowChrome.apply(to: window)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.center()

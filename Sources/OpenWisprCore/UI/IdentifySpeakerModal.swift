@@ -93,23 +93,22 @@ public struct IdentifySpeakerModal: View {
 
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                GlassCluster(spacing: 8) {
-                    HStack(spacing: 8) {
+                HStack(spacing: 8) {
                         PaperButton("Cancel", role: .secondary, action: onCancel)
+                            .keyboardShortcut(.cancelAction)
                             .accessibilityLabel("Cancel speaker identification")
-                        PaperButton("Apply", systemImage: "checkmark", role: .primary) {
+                        PaperButton("Apply", role: .primary) {
                             guard let target = draft.resolvedTargetName else { return }
                             onApply(target, draft.isMerge ? draft.mergeInto : nil, draft.rememberVoice)
                         }
                         .disabled(!draft.canApply)
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityLabel("Apply speaker name")
-                    }
                 }
             }
         }
         .padding(20)
         .frame(width: 420, alignment: .leading)
-        .glassChromeSurface(cornerRadius: GlassDesign.modalRadius)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Identify Speaker")
     }
