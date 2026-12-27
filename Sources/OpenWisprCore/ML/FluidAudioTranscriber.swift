@@ -11,12 +11,14 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
         init(_ manager: AsrManager) { self.manager = manager }
     }
 
-    public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
+    public static let defaultIdleTimeoutMs = ModelResidency.idleTimeoutMs
 
     private let modelsRoot: URL
     private let idleTimeoutMs: Int64
     private var managerBox: ManagerBox?
     private var loadInFlight: Task<ManagerBox, Error>?
+    /// Transcriptions running now. FluidAudio crashes if its models are cleaned up under one.
+    private var activeUses = 0
     private var lastUsedMs: Int64 = 0
     private var idleUnloadTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .ml)
@@ -58,9 +60,18 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
     public func transcribe(samples: [Float]) async throws -> String {
         guard !samples.isEmpty else { throw DictationEngineError.emptyAudio }
         let box = try await ensureLoaded()
+        activeUses += 1
+        defer {
+            activeUses -= 1
+            touch()
+        }
         let result = try await box.manager.transcribe(samples, source: .microphone)
-        touch()
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func prepare() async {
+        guard (try? await ensureLoaded()) != nil else { return }
+        touch()
     }
 
     private func touch() {
@@ -76,7 +87,7 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
 
     /// Unloads the CoreML models after 15 minutes without use (`< 150 MB` idle RSS).
     public func unloadIfIdle() {
-        guard managerBox != nil else { return }
+        guard managerBox != nil, activeUses == 0 else { return }
         if EpochClock.nowMs() - lastUsedMs < idleTimeoutMs { return }
         unload()
         logger.log(.inference, detail: "parakeet unloaded after idle")
@@ -84,7 +95,8 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
 
     /// Unloads the CoreML models to reclaim ANE/CPU memory.
     public func unload() {
-        managerBox?.manager.cleanup()
+        // A running transcription keeps its own reference and frees the models when it ends.
+        if activeUses == 0 { managerBox?.manager.cleanup() }
         managerBox = nil
     }
 

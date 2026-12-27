@@ -157,6 +157,12 @@ public final class BYODictationCleaner: DictationCleaning, @unchecked Sendable {
         return outcome.text
     }
 
+    public func prepare(dictionary: [DictionaryEntry]) async {
+        // The provider does the cleanup; the local model loads only if the provider fails.
+        guard settings.config(for: settings.dictationSelection, keychain: keychain) == nil else { return }
+        await localFallback?.prepare(dictionary: dictionary)
+    }
+
     public func unloadIfIdle() async {
         await localFallback?.unloadIfIdle()
     }

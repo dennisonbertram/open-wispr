@@ -104,6 +104,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         probe: MockFocusProbe = MockFocusProbe(),
         bundleID: String? = "com.tinyspeck.slackmacgap",
         secureInput: Bool = false,
+        pasteSucceeds: Bool = true,
         log: EventLog,
         onWait: (@MainActor @Sendable () async -> Void)? = nil,
         onSleep: (@MainActor @Sendable () async -> Void)? = nil
@@ -118,7 +119,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
                 log.append("wait")
                 if let onWait { await onWait() }
             },
-            postPasteKeystroke: { log.append("paste") },
+            postPasteKeystroke: { log.append("paste"); return pasteSucceeds },
             sleep: { _ in
                 log.append("sleep")
                 if let onSleep { await onSleep() }
@@ -190,6 +191,31 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(mock.restoreCalls, 1)
         XCTAssertEqual(mock.stringValue, "NEW_COPY_DURING_WAIT", "Stale snapshot must not clobber a copy made during key-up wait")
         XCTAssertFalse(service.lastRestoreSkippedForChangeCountRace)
+    }
+
+    @MainActor
+    func testInsertionIsReportedBeforeTheClipboardIsRestored() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let service = makeService(pasteboard: mock, log: EventLog())
+        var restoresWhenReported: Int?
+        _ = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400) {
+            restoresWhenReported = mock.restoreCalls
+        }
+        XCTAssertEqual(restoresWhenReported, 0)
+        XCTAssertEqual(mock.restoreCalls, 1)
+    }
+
+    @MainActor
+    func testFailedPasteIsNotReportedAndRestoresTheClipboard() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let service = makeService(pasteboard: mock, pasteSucceeds: false, log: EventLog())
+        var reported = false
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400) { reported = true }
+        XCTAssertEqual(outcome, .unfocusedFallback)
+        XCTAssertFalse(reported)
+        XCTAssertEqual(mock.stringValue, "OLD_CLIPBOARD")
     }
 
     @MainActor
@@ -625,7 +651,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
             bundleIDProvider: { "com.tinyspeck.slackmacgap" },
             isSecureInputEnabled: { false },
             waitForModifierRelease: {},
-            postPasteKeystroke: {},
+            postPasteKeystroke: { true },
             sleep: { ms in await CursorInsertionDefaults.sleep(milliseconds: ms) }
         )
         let task = Task { @MainActor in
@@ -650,7 +676,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let coordinator = HotkeyCoordinator(model: model) { _ in
             started.fulfill()
             try? await Task.sleep(nanoseconds: 60_000_000_000) // ends early when cancelled
-            return "Do not lose this"
+            return ("Do not lose this", "um do not lose this")
         }
         let recorded = expectation(description: "recorded")
         let observer = model.$dictations.dropFirst().first().sink { _ in recorded.fulfill() }
@@ -662,12 +688,14 @@ final class InsertionAndHotkeyTests: XCTestCase {
         await fulfillment(of: [recorded], timeout: 5)
         await Task.yield()
         XCTAssertEqual(try database.dictations().map(\.text), ["Do not lose this"])
+        XCTAssertEqual(try database.dictations().first?.wasInserted, false, "It never reached a text field")
+        XCTAssertEqual(try database.dictations().first?.rawText, "um do not lose this")
         XCTAssertTrue(coordinator.isDictating, "The newer dictation is still running")
 
         // A slower, older dictation is listed below a newer one.
         let newest = EpochClock.nowMs() + 1000
-        XCTAssertTrue(model.recordDictation("newest", spokenAt: newest))
-        XCTAssertTrue(model.recordDictation("older", spokenAt: newest - 500))
+        XCTAssertTrue(model.recordDictation(Dictation(text: "newest", createdAt: newest)))
+        XCTAssertTrue(model.recordDictation(Dictation(text: "older", createdAt: newest - 500)))
         XCTAssertEqual(model.lastDictation, "newest")
 
         model.clearDictations()

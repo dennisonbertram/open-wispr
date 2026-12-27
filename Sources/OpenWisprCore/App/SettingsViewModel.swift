@@ -200,6 +200,7 @@ public final class SettingsViewModel: ObservableObject {
     public func setRawASROnly(_ enabled: Bool) {
         rawASROnly = enabled
         defaults.set(enabled, forKey: AppPreferenceKeys.rawASROnly)
+        defaults.removeObject(forKey: AppPreferenceKeys.rawASRSetBySetup)
         onPreferencesChanged()
     }
 

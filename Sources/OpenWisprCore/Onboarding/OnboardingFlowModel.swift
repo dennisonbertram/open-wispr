@@ -134,7 +134,7 @@ public final class OnboardingFlowModel: ObservableObject {
 
         let guardInstance = DiskSpaceGuard(provider: diskSpaceProvider)
         self.diskStatus = guardInstance.evaluate(tier: .full, destination: dataRoot)
-        if let downloader, let manifest {
+        if let downloader = self.downloader, let manifest {
             let expected = manifest.models(for: .full)
             if !expected.isEmpty, downloader.installedModels(for: .full).count == expected.count {
                 self.downloadPhase = .complete

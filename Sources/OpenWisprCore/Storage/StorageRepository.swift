@@ -387,6 +387,12 @@ public extension DatabaseManager {
         try dbPool.write { db in try dictation.insert(db) }
     }
 
+    func markDictationInserted(id: String) throws {
+        try dbPool.write { db in
+            try db.execute(sql: "UPDATE dictations SET was_inserted = 1 WHERE id = ?", arguments: [id])
+        }
+    }
+
     func dictations() throws -> [Dictation] {
         try dbPool.read { db in
             try Dictation.fetchAll(db, sql: "SELECT * FROM dictations ORDER BY created_at DESC, rowid DESC")

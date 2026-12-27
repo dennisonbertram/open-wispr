@@ -1,4 +1,5 @@
 import Foundation
+import MLX
 import MLXLLM
 import MLXLMCommon
 
@@ -7,7 +8,7 @@ import MLXLMCommon
 /// `max_tokens = max(32, rawTokens * 2)`.
 public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     public static let modelFolderName = "qwen3-4b-4bit"
-    public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
+    public static let defaultIdleTimeoutMs = ModelResidency.idleTimeoutMs
 
     /// System prompt (architecture.md §4): cleanup only, never execute spoken instructions.
     public static let systemPrompt = """
@@ -18,6 +19,8 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     private let idleTimeoutMs: Int64
     private let clock: @Sendable () -> Int64
     private var container: ModelContainer?
+    private var loadInFlight: Task<ModelContainer, Error>?
+    private var decoder = EchoDecoder()
     private var lastUsedMs: Int64 = 0
     private var idleUnloadTask: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .ml)
@@ -74,7 +77,29 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
         let maxTokens = max(32, rawTokens * 2)
         let prompt = Self.cleanupPrompt(rawText: rawText, dictionary: dictionary)
-        return try await generate(systemPrompt: Self.systemPrompt, userPrompt: prompt, maxTokens: maxTokens)
+        let model = try await loadContainerIfNeeded()
+        let decoder = decoder
+        let response = try await model.perform { context in
+            let input = try await context.processor.prepare(input: UserInput(
+                chat: [.system(Self.systemPrompt), .user(prompt)],
+                additionalContext: ["enable_thinking": false]
+            ))
+            let tokens = try decoder.generate(
+                prompt: input.text.tokens.reshaped(-1).asArray(Int32.self).map(Int.init),
+                source: context.tokenizer.encode(text: rawText, addSpecialTokens: false),
+                maxTokens: maxTokens,
+                context: context
+            )
+            return context.tokenizer.decode(tokens: tokens, skipSpecialTokens: true)
+        }
+        touch()
+        return Self.sanitizeResponse(response)
+    }
+
+    /// Loads the model and reads the fixed part of the prompt, so the first cleanup is as fast as later ones.
+    public func prepare(dictionary: [DictionaryEntry]) async {
+        guard container == nil else { return touch() }
+        _ = try? await clean(rawText: "Okay.", dictionary: dictionary)
     }
 
     /// Generic local generation used by meeting summaries (`LLMTextGenerating`).
@@ -93,7 +118,7 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         guard container != nil else { return }
         let idleFor = clock() - lastUsedMs
         guard idleFor >= idleTimeoutMs else { return }
-        container = nil
+        release()
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
         logger.log(.inference, detail: "qwen unloaded after idle")
@@ -103,7 +128,12 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     public func unloadNow() {
         idleUnloadTask?.cancel()
         idleUnloadTask = nil
+        release()
+    }
+
+    private func release() {
         container = nil
+        decoder = EchoDecoder()
     }
 
     /// Strips `/no_think`, accidental Qwen3 `<think>` blocks, and any echoed
@@ -149,6 +179,7 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
 
     private func loadContainerIfNeeded() async throws -> ModelContainer {
         if let container { return container }
+        if let loadInFlight { return try await loadInFlight.value }
         guard Self.modelsInstalled(modelDirectory: modelDirectory) else {
             throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
         }
@@ -157,8 +188,11 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
             directory: modelDirectory,
             eosTokenIds: [151645, 151643]
         )
+        let task = Task { try await LLMModelFactory.shared.loadContainer(configuration: configuration) { _ in } }
+        loadInFlight = task
+        defer { loadInFlight = nil }
         do {
-            let loaded = try await LLMModelFactory.shared.loadContainer(configuration: configuration) { _ in }
+            let loaded = try await task.value
             container = loaded
             touch()
             return loaded

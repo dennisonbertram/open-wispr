@@ -46,17 +46,34 @@ public struct DictationResult: Equatable, Sendable {
 /// Local ASR contract (`FluidAudio` Parakeet-TDT-0.6B-v3 on the ANE).
 public protocol DictationTranscribing: Sendable {
     func transcribe(samples: [Float]) async throws -> String
+    /// Loads the model ahead of use.
+    func prepare() async
+}
+
+public extension DictationTranscribing {
+    func prepare() async {}
+}
+
+/// How long unused models stay in memory.
+enum ModelResidency {
+    /// Reloading makes the next dictation wait, so Macs with plenty of memory keep the models all day.
+    static let idleTimeoutMs: Int64 = ProcessInfo.processInfo.physicalMemory >= 32 << 30
+        ? 12 * 60 * 60 * 1000
+        : 15 * 60 * 1000
 }
 
 /// Local LLM cleanup contract (`mlx-swift-lm` Qwen3-4B 4-bit on the Metal GPU).
 public protocol DictationCleaning: Sendable {
     /// Cleans raw ASR text using `/no_think` + `<dictionary>` hints.
     func clean(rawText: String, dictionary: [DictionaryEntry]) async throws -> String
-    /// Unloads the model when idle beyond the 15-minute residency window.
+    /// Loads the model ahead of use.
+    func prepare(dictionary: [DictionaryEntry]) async
+    /// Unloads the model when idle beyond the residency window.
     func unloadIfIdle() async
 }
 
 public extension DictationCleaning {
+    func prepare(dictionary: [DictionaryEntry]) async {}
     func unloadIfIdle() async {}
 }
 
@@ -77,6 +94,16 @@ public final class DictationPipeline: Sendable {
         self.transcriber = transcriber
         self.cleaner = cleaner
         self.dictionaryProvider = dictionaryProvider
+    }
+
+    /// Loads the models this dictation needs. Called at launch and on key-down, so loading
+    /// happens while the user is still speaking.
+    public func prepare(rawOnly: Bool) async {
+        async let speech: Void = transcriber.prepare()
+        if !rawOnly, let cleaner {
+            await cleaner.prepare(dictionary: Array(await dictionaryProvider().prefix(PersonalDictionaryEngine.maxActiveEntries)))
+        }
+        await speech
     }
 
     /// Runs the full dictation pipeline for one utterance.

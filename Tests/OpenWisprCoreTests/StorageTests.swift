@@ -226,6 +226,26 @@ final class StorageTests: XCTestCase {
         try reopened.close()
     }
 
+    func testDictationsFromVersionTwoStayAndNewOnesRecordWhetherTheyWereInserted() throws {
+        let url = try makeTempDirectory().appendingPathComponent("openwispr.sqlite")
+        let old = try DatabaseManager(url: url, migrations: Array(SchemaMigrations.all.prefix(2)))
+        try old.dbPool.write { db in
+            try db.execute(sql: "INSERT INTO dictations (id, text, created_at) VALUES ('old', 'kept', 1)")
+        }
+        try old.close()
+
+        let upgraded = try DatabaseManager(url: url)
+        let kept = try XCTUnwrap(upgraded.dictations().first)
+        XCTAssertEqual(kept.text, "kept")
+        XCTAssertTrue(kept.wasInserted, "Nothing is known about older dictations, so they must not be flagged")
+        try upgraded.insertDictation(Dictation(id: "new", text: "Hi.", createdAt: 2, wasInserted: false, rawText: "um hi"))
+        XCTAssertEqual(try upgraded.dictations().first?.wasInserted, false)
+        XCTAssertEqual(try upgraded.dictations().first?.rawText, "um hi")
+        try upgraded.markDictationInserted(id: "new")
+        XCTAssertEqual(try upgraded.dictations().first?.wasInserted, true)
+        try upgraded.close()
+    }
+
     func testFreshDatabaseDoesNotCreateBackup() throws {
         let dir = try makeTempDirectory()
         let url = dir.appendingPathComponent("openwispr.sqlite")

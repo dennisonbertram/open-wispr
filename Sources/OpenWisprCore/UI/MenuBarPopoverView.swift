@@ -117,9 +117,8 @@ public struct MenuBarPopoverView: View {
             PaperButton("Meetings", role: .ghost) {
                 actions.openMainWindow(.meetings)
             }
-            PaperButton("Setup…", role: .ghost) {
-                actions.closePopover()
-                actions.openOnboarding()
+            PaperButton("History", role: .ghost) {
+                actions.openMainWindow(.history)
             }
             Spacer(minLength: 0)
             PaperButton("Settings…", role: .ghost) {

@@ -10,8 +10,10 @@ public final class HotkeyCoordinator {
     public let watchdog: CGEventTapWatchdog
     public let insertionService: CursorInsertionService
     private weak var model: AppModel?
+    /// Text to insert, and what was heard before cleanup.
+    public typealias Transcript = (text: String, raw: String)
     /// Produces the text to insert for a completed push-to-talk utterance.
-    public var dictationProvider: @MainActor (Int64) async -> String?
+    public var dictationProvider: @MainActor (Int64) async -> Transcript?
     /// Cold-start audio capture hooks wired to `DictationAudioCapture` in STEP-04.
     public var beginAudioCapture: @MainActor () -> Void = {}
     public var cancelAudioCapture: @MainActor () -> Void = {}
@@ -28,12 +30,12 @@ public final class HotkeyCoordinator {
         model: AppModel,
         configuration: HotkeyConfiguration = HotkeyConfiguration(),
         insertionService: CursorInsertionService = CursorInsertionService(),
-        dictationProvider: (@MainActor (Int64) async -> String?)? = nil
+        dictationProvider: (@MainActor (Int64) async -> Transcript?)? = nil
     ) {
         self.model = model
         self.insertionService = insertionService
         self.watchdog = CGEventTapWatchdog(configuration: configuration)
-        self.dictationProvider = dictationProvider ?? { _ in "Test insertion" }
+        self.dictationProvider = dictationProvider ?? { _ in ("Test insertion", "Test insertion") }
         self.watchdog.onAction = { [weak self] action in
             Task { @MainActor [weak self] in
                 self?.handle(action)
@@ -101,23 +103,33 @@ public final class HotkeyCoordinator {
                 guard let self else { return }
                 // A cancelled task was replaced by a newer dictation, which owns the flag now.
                 defer { if !Task.isCancelled { self.isDictating = false } }
-                let text = await self.dictationProvider(heldMs)
+                let transcript = await self.dictationProvider(heldMs)
                 // Save before the cancellation check: starting another dictation
                 // cancels this one, and its text would otherwise be lost.
                 var saved = true
-                if let text, !text.isEmpty { saved = model.recordDictation(text, spokenAt: spokenAt) }
+                // It counts as not inserted until the paste goes through.
+                let dictation = transcript.flatMap { transcript in
+                    transcript.text.isEmpty ? nil : Dictation(
+                        text: transcript.text, createdAt: spokenAt, wasInserted: false, rawText: transcript.raw
+                    )
+                }
+                if let dictation { saved = model.recordDictation(dictation) }
                 guard !Task.isCancelled else { return }
-                guard let text, !text.isEmpty else {
+                guard let dictation else {
                     model.flowBarState = .toast("Didn’t catch that. Try again.")
                     AccessibilityAnnouncer.post("No speech detected.")
                     return
                 }
                 let restoreDelay = self.watchdog.configuration.pasteRestoreDelayMs
-                let outcome = await self.insertionService.insertAtCursor(text: text, restoreDelayMs: restoreDelay)
+                let outcome = await self.insertionService.insertAtCursor(text: dictation.text, restoreDelayMs: restoreDelay) {
+                    // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
+                    model.markDictationInserted(id: dictation.id)
+                    if !Task.isCancelled { model.flowBarState = .idle }
+                }
                 guard !Task.isCancelled else { return }
                 switch outcome {
                 case .directAX, .transientPaste:
-                    model.flowBarState = saved ? .idle : .error("Couldn’t save this dictation to History")
+                    if !saved { model.flowBarState = .error("Couldn’t save this dictation to History") }
                 case .unfocusedFallback:
                     if self.insertionService.lastFallbackReason == .secureInput {
                         model.flowBarState = .toast("Pasting is blocked here. Press ⌃⌘C to copy.")

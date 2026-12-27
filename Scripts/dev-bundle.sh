@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG="${1:-debug}"
+CONFIG="${1:-release}" # debug builds take about twice as long to clean up dictation
 cd "$ROOT"
 
 case "$CONFIG" in

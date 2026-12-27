@@ -62,17 +62,27 @@ struct HistoryView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .frame(width: 72, alignment: .leading)
-            Text(dictation.text)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Copy", systemImage: "doc.on.doc") { copy(dictation) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(dictation.text)
+                    .textSelection(.enabled)
+                if !dictation.wasInserted {
+                    Text("Not pasted")
+                        .font(EditorialPaper.caption)
+                        .foregroundStyle(EditorialPaper.accentAmber)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Copy", systemImage: "doc.on.doc") { copy(dictation.text) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .help("Copy")
         }
         .padding(.vertical, 6)
         .contextMenu {
-            Button("Copy") { copy(dictation) }
+            Button("Copy") { copy(dictation.text) }
+            if let raw = dictation.rawText {
+                Button("Copy Without Cleanup") { copy(raw) }
+            }
             Button("Delete", role: .destructive) { model.deleteDictation(id: dictation.id) }
         }
     }
@@ -89,9 +99,9 @@ struct HistoryView: View {
             .map { (day: $0.key, items: $0.value) }
     }
 
-    private func copy(_ dictation: Dictation) {
+    private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(dictation.text, forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
         model.flowBarState = .toast("Copied")
     }
 }

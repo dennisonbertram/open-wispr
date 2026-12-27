@@ -198,8 +198,8 @@ public final class AppModel: ObservableObject {
     /// Adds finished text to the history, ordered by when the user spoke: an interrupted
     /// dictation can finish after a newer one. Returns false if it could not be saved to
     /// disk; it then stays listed only until the app quits.
-    public func recordDictation(_ text: String, spokenAt: Int64) -> Bool {
-        let dictation = Dictation(text: text, createdAt: spokenAt)
+    public func recordDictation(_ dictation: Dictation) -> Bool {
+        let spokenAt = dictation.createdAt
         let index = dictations.firstIndex { $0.createdAt <= spokenAt } ?? dictations.endIndex
         dictations.insert(dictation, at: index)
         do {
@@ -209,6 +209,16 @@ public final class AppModel: ObservableObject {
         } catch {
             logger.log(.databaseOpened, detail: "save dictation failed")
             return false
+        }
+    }
+
+    public func markDictationInserted(id: String) {
+        guard let index = dictations.firstIndex(where: { $0.id == id }) else { return }
+        dictations[index].wasInserted = true
+        do {
+            try database?.markDictationInserted(id: id)
+        } catch {
+            logger.log(.databaseOpened, detail: "mark dictation inserted failed")
         }
     }
 
@@ -261,6 +271,8 @@ public struct AppActions {
     public var applyHotkeyConfiguration: (HotkeyConfiguration) -> Void = { _ in }
     public var applyPreferences: () -> Void = {}
     public var openOnboarding: () -> Void = {}
+    /// Lets a model finish loading before its files are erased.
+    public var waitForModelLoading: () async -> Void = {}
     public var prepareForWipe: () -> Void = {}
     public var wipeDidComplete: (WipeSummary) -> Void = { _ in }
 

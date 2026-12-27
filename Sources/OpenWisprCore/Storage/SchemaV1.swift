@@ -189,7 +189,7 @@ public enum SchemaV1 {
 
 public enum SchemaMigrations {
     /// Latest schema version shipped by this build.
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 
     public static let all: [SchemaMigration] = [
         SchemaMigration(version: SchemaV1.version, name: "v1_initial") { db in
@@ -203,6 +203,11 @@ public enum SchemaMigrations {
                 created_at INTEGER NOT NULL
             )
             """)
+        },
+        SchemaMigration(version: 3, name: "v3_dictation_recovery") { db in
+            // Older rows never recorded whether the text was inserted, so they are not flagged.
+            try db.execute(sql: "ALTER TABLE dictations ADD COLUMN was_inserted INTEGER NOT NULL DEFAULT 1")
+            try db.execute(sql: "ALTER TABLE dictations ADD COLUMN raw_text TEXT")
         }
     ]
 }

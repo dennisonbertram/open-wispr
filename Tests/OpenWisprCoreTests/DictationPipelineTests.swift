@@ -4,6 +4,23 @@ import os
 
 // MARK: - Fakes
 
+final class EchoDecoderTests: XCTestCase {
+    func testDraftFollowsTheSourceAndSkipsDroppedWords() {
+        // Source: um(9) can(1) you(2) the(3) the(3) send(4) it(5)
+        let source = [9, 1, 2, 3, 3, 4, 5]
+        XCTAssertEqual(EchoDecoder.draft(after: [], in: source, from: 0, size: 4).tokens, [9, 1, 2, 3])
+        // The filler word was dropped: the guess continues after "can".
+        let resumed = EchoDecoder.draft(after: [1], in: source, from: 0, size: 4)
+        XCTAssertEqual(resumed.tokens, [2, 3, 3, 4])
+        XCTAssertEqual(resumed.position, 2)
+        // A word that was never spoken gives no guess and keeps the place.
+        let unknown = EchoDecoder.draft(after: [1, 2, 7], in: source, from: 3, size: 4)
+        XCTAssertEqual(unknown.tokens, [])
+        XCTAssertEqual(unknown.position, 3)
+        XCTAssertEqual(EchoDecoder.draft(after: [4, 5], in: source, from: 5, size: 4).tokens, [])
+    }
+}
+
 struct FixedTranscriber: DictationTranscribing {
     let text: String
     func transcribe(samples: [Float]) async throws -> String { text }

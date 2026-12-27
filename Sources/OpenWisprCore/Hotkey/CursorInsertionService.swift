@@ -32,20 +32,19 @@ public enum CursorInsertionDefaults {
         }
     }
 
-    /// Posts a clean `Cmd+V` via `CGEvent`.
+    /// Posts a clean `Cmd+V` via `CGEvent`. Returns false if it could not be sent.
     @MainActor
-    public static func postCommandV() {
+    public static func postCommandV() -> Bool {
         // Dictating into OpenWispr itself (e.g. onboarding practice field or
         // Settings): paste in-process so we never depend on synthetic event
         // posting and never steal focus.
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
-            NSApp.sendAction(Selector(("paste:")), to: nil, from: nil)
-            return
+            return NSApp.sendAction(Selector(("paste:")), to: nil, from: nil)
         }
         let source = CGEventSource(stateID: .combinedSessionState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
-            return
+            return false
         }
         down.flags = .maskCommand
         up.flags = .maskCommand
@@ -57,11 +56,12 @@ public enum CursorInsertionDefaults {
             down.postToPid(targetPID)
             usleep(2_000)
             up.postToPid(targetPID)
-            return
+            return true
         }
         down.post(tap: .cghidEventTap)
         usleep(2_000)
         up.post(tap: .cghidEventTap)
+        return true
     }
 
     public static func sleep(milliseconds ms: Int) async {
@@ -89,7 +89,7 @@ public final class CursorInsertionService {
     private let bundleIDProvider: @MainActor @Sendable () -> String?
     private let isSecureInputEnabled: @MainActor @Sendable () -> Bool
     private let waitForModifierRelease: @MainActor @Sendable () async -> Void
-    private let postPasteKeystroke: @MainActor @Sendable () -> Void
+    private let postPasteKeystroke: @MainActor @Sendable () -> Bool
     private let sleep: @MainActor @Sendable (Int) async -> Void
 
     /// Last completed dictation text kept in memory for `⌃⌘C` / Menu Bar Copy Last Dictation.
@@ -108,7 +108,7 @@ public final class CursorInsertionService {
         waitForModifierRelease: @escaping @MainActor @Sendable () async -> Void = {
             await CursorInsertionDefaults.waitForModifierRelease()
         },
-        postPasteKeystroke: @escaping @MainActor @Sendable () -> Void = {
+        postPasteKeystroke: @escaping @MainActor @Sendable () -> Bool = {
             CursorInsertionDefaults.postCommandV()
         },
         sleep: @escaping @MainActor @Sendable (Int) async -> Void = { ms in
@@ -127,7 +127,12 @@ public final class CursorInsertionService {
     }
 
     /// Inserts `text` at the active cursor without polluting clipboard history.
-    public func insertAtCursor(text: String, restoreDelayMs: Int) async -> InsertionOutcome {
+    /// `onInserted` runs as soon as the text is sent, before the wait to restore the clipboard.
+    public func insertAtCursor(
+        text: String,
+        restoreDelayMs: Int,
+        onInserted: @MainActor () -> Void = {}
+    ) async -> InsertionOutcome {
         lastFallbackReason = nil
         lastRestoreSkippedForChangeCountRace = false
         lastDictationText = text
@@ -142,6 +147,7 @@ public final class CursorInsertionService {
         let frontmostBundle = bundleIDProvider()
         if AXDirectInserter.isAllowlisted(bundleID: frontmostBundle),
            axInserter.tryDirectInsert(text: text) {
+            onInserted()
             return .directAX
         }
 
@@ -176,7 +182,12 @@ public final class CursorInsertionService {
         pasteboard.clearContents()
         pasteboard.writeTransientString(text)
         let ourWriteChangeCount = pasteboard.changeCount
-        postPasteKeystroke()
+        guard postPasteKeystroke() else {
+            if pasteboard.changeCount == ourWriteChangeCount { pasteboard.restore(safeSnapshot) }
+            lastFallbackReason = .noFocusedField
+            return .unfocusedFallback
+        }
+        onInserted()
         await sleep(restoreDelayMs)
         if pasteboard.changeCount == ourWriteChangeCount {
             pasteboard.restore(safeSnapshot)
