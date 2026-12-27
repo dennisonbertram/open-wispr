@@ -329,6 +329,10 @@ public struct Dictation: Codable, FetchableRecord, PersistableRecord, Identifiab
     public var id: String
     public var text: String
     public var createdAt: Int64
+    /// False when the text never reached a text field.
+    public var wasInserted: Bool
+    /// What was heard, before cleanup. Nil when cleanup changed nothing.
+    public var rawText: String?
 
     public var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
 
@@ -336,12 +340,16 @@ public struct Dictation: Codable, FetchableRecord, PersistableRecord, Identifiab
         case id
         case text
         case createdAt = "created_at"
+        case wasInserted = "was_inserted"
+        case rawText = "raw_text"
     }
 
-    public init(id: String = UUID().uuidString, text: String, createdAt: Int64 = EpochClock.nowMs()) {
+    public init(id: String = UUID().uuidString, text: String, createdAt: Int64 = EpochClock.nowMs(), wasInserted: Bool = true, rawText: String? = nil) {
         self.id = id
         self.text = text
         self.createdAt = createdAt
+        self.wasInserted = wasInserted
+        self.rawText = rawText == text ? nil : rawText
     }
 }
 

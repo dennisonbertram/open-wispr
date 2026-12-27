@@ -24,8 +24,9 @@ public struct RecoveryBannersView: View {
                 get: { discarding != nil }, set: { if !$0 { discarding = nil } }
             ), presenting: discarding) { id in
                 Button("Discard", role: .destructive) { onAction(.discardMeeting(id)) }
-            } message: { _ in
-                Text("Its audio and transcript are deleted. This can’t be undone.")
+            } message: { id in
+                let banner = banners.first { $0.actions.contains { $0.action == .discardMeeting(id) } }
+                Text("\(banner?.message ?? "") Its audio and transcript will be deleted. This can’t be undone.")
             }
         }
     }

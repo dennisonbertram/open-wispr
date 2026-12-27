@@ -60,7 +60,7 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
    - Non-activating `NSPanel` (`.nonactivatingPanel`, `.canJoinAllSpaces`, `.fullScreenAuxiliary`), anchored bottom-center (`24px` above dock/bottom edge) on the focused display.
    - **Idle:** `56px × 8px` quiet dark capsule (optionally hidden in Settings).
    - **Listening:** Expands smoothly (`160px × 36px`) with 9 live audio-reactive vertical bars + keycap hint (`fn`).
-   - **Warming:** Shows subtle pulse + `"Warming model…"`, while audio capture runs immediately in parallel.
+   - **Warming:** Shows subtle pulse + `"Getting ready"`, while audio capture runs immediately in parallel.
    - **Processing:** 3 animated dots + `"Cleaning…"`.
    - **Mid-Meeting Pause:** Shows `fn` waveform + tiny `"Meeting mic paused"` tag.
    - **Toast / Error:** Expands to fit concise 1-line message (`"Hold the key while you speak"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.

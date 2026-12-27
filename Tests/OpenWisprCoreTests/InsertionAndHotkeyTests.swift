@@ -193,6 +193,19 @@ final class InsertionAndHotkeyTests: XCTestCase {
     }
 
     @MainActor
+    func testInsertionIsReportedBeforeTheClipboardIsRestored() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let service = makeService(pasteboard: mock, log: EventLog())
+        var restoresWhenReported: Int?
+        _ = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400) {
+            restoresWhenReported = mock.restoreCalls
+        }
+        XCTAssertEqual(restoresWhenReported, 0)
+        XCTAssertEqual(mock.restoreCalls, 1)
+    }
+
+    @MainActor
     func testLargeClipboardAppearingDuringModifierWaitFallsBack() async {
         let mock = MockPasteboard()
         mock.setString("OLD_CLIPBOARD")
@@ -650,7 +663,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let coordinator = HotkeyCoordinator(model: model) { _ in
             started.fulfill()
             try? await Task.sleep(nanoseconds: 60_000_000_000) // ends early when cancelled
-            return "Do not lose this"
+            return ("Do not lose this", "um do not lose this")
         }
         let recorded = expectation(description: "recorded")
         let observer = model.$dictations.dropFirst().first().sink { _ in recorded.fulfill() }
@@ -662,12 +675,14 @@ final class InsertionAndHotkeyTests: XCTestCase {
         await fulfillment(of: [recorded], timeout: 5)
         await Task.yield()
         XCTAssertEqual(try database.dictations().map(\.text), ["Do not lose this"])
+        XCTAssertEqual(try database.dictations().first?.wasInserted, false, "It never reached a text field")
+        XCTAssertEqual(try database.dictations().first?.rawText, "um do not lose this")
         XCTAssertTrue(coordinator.isDictating, "The newer dictation is still running")
 
         // A slower, older dictation is listed below a newer one.
         let newest = EpochClock.nowMs() + 1000
-        XCTAssertTrue(model.recordDictation("newest", spokenAt: newest))
-        XCTAssertTrue(model.recordDictation("older", spokenAt: newest - 500))
+        XCTAssertTrue(model.recordDictation(Dictation(text: "newest", createdAt: newest)))
+        XCTAssertTrue(model.recordDictation(Dictation(text: "older", createdAt: newest - 500)))
         XCTAssertEqual(model.lastDictation, "newest")
 
         model.clearDictations()

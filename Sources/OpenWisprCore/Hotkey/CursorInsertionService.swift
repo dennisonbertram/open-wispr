@@ -127,7 +127,12 @@ public final class CursorInsertionService {
     }
 
     /// Inserts `text` at the active cursor without polluting clipboard history.
-    public func insertAtCursor(text: String, restoreDelayMs: Int) async -> InsertionOutcome {
+    /// `onInserted` runs as soon as the text is sent, before the wait to restore the clipboard.
+    public func insertAtCursor(
+        text: String,
+        restoreDelayMs: Int,
+        onInserted: @MainActor () -> Void = {}
+    ) async -> InsertionOutcome {
         lastFallbackReason = nil
         lastRestoreSkippedForChangeCountRace = false
         lastDictationText = text
@@ -142,6 +147,7 @@ public final class CursorInsertionService {
         let frontmostBundle = bundleIDProvider()
         if AXDirectInserter.isAllowlisted(bundleID: frontmostBundle),
            axInserter.tryDirectInsert(text: text) {
+            onInserted()
             return .directAX
         }
 
@@ -177,6 +183,7 @@ public final class CursorInsertionService {
         pasteboard.writeTransientString(text)
         let ourWriteChangeCount = pasteboard.changeCount
         postPasteKeystroke()
+        onInserted()
         await sleep(restoreDelayMs)
         if pasteboard.changeCount == ourWriteChangeCount {
             pasteboard.restore(safeSnapshot)

@@ -11,7 +11,7 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
         init(_ manager: AsrManager) { self.manager = manager }
     }
 
-    public static let defaultIdleTimeoutMs: Int64 = 15 * 60 * 1000
+    public static let defaultIdleTimeoutMs = ModelResidency.idleTimeoutMs
 
     private let modelsRoot: URL
     private let idleTimeoutMs: Int64
@@ -61,6 +61,11 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
         let result = try await box.manager.transcribe(samples, source: .microphone)
         touch()
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func prepare() async {
+        guard (try? await ensureLoaded()) != nil else { return }
+        touch()
     }
 
     private func touch() {
