@@ -14,7 +14,7 @@ public final class FlowBarController {
     public init(initialState: FlowBarState = .idle) {
         self.currentState = initialState
         self.panel = FlowBarPanel(size: FlowBarMetrics.size(for: initialState))
-        let hosting = NSHostingView(rootView: FlowBarView(state: initialState))
+        let hosting = NSHostingView(rootView: FlowBarView(state: initialState) { [weak panel] in panel?.onClick?() })
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         panel.setFrame(frame(for: initialState), display: false)
@@ -34,7 +34,7 @@ public final class FlowBarController {
 
         let targetFrame = frame(for: state)
         if let hosting = panel.contentView as? NSHostingView<FlowBarView> {
-            hosting.rootView = FlowBarView(state: state)
+            hosting.rootView = FlowBarView(state: state) { [weak panel] in panel?.onClick?() }
         }
 
         if panel.isVisible {

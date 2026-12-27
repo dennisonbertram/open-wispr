@@ -91,7 +91,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             .store(in: &cancellables)
         flowBar.panel.onClick = { [weak self] in
-            self?.actions.openMainWindow(.history)
+            guard let self, self.hotkeyCoordinator?.isDictating != true else { return }
+            self.actions.openMainWindow(.history)
         }
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle

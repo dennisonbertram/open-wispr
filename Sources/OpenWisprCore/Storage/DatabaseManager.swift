@@ -103,26 +103,32 @@ public final class DatabaseManager: Sendable {
             try queue.writeWithoutTransaction { db in
                 try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")
             }
+            if oldVersion > 0 && oldVersion < targetVersion {
+                try writeBackup(of: queue, databaseURL: databaseURL, oldVersion: oldVersion)
+            }
             try queue.close()
         } catch {
             try? queue.close()
             throw error
         }
-
-        if oldVersion > 0 && oldVersion < targetVersion {
-            let backup = backupURL(for: databaseURL, oldSchemaVersion: oldVersion)
-            let temp = backup.appendingPathExtension("tmp")
-            let fm = FileManager.default
-            try? fm.removeItem(at: temp)
-            try fm.copyItem(at: databaseURL, to: temp)
-            if fm.fileExists(atPath: backup.path) {
-                _ = try fm.replaceItemAt(backup, withItemAt: temp)
-            } else {
-                try fm.moveItem(at: temp, to: backup)
-            }
-            PrivacyLogger(category: .storage).log(.migrationBackup, detail: "v\(oldVersion)")
-        }
         return oldVersion
+    }
+
+    /// Uses SQLite's backup API, which includes WAL frames that a blocked checkpoint left behind.
+    private static func writeBackup(of queue: DatabaseQueue, databaseURL: URL, oldVersion: Int) throws {
+        let backup = backupURL(for: databaseURL, oldSchemaVersion: oldVersion)
+        let temp = backup.appendingPathExtension("tmp")
+        let fm = FileManager.default
+        try? fm.removeItem(at: temp)
+        let copy = try DatabaseQueue(path: temp.path)
+        try queue.backup(to: copy)
+        try copy.close()
+        if fm.fileExists(atPath: backup.path) {
+            _ = try fm.replaceItemAt(backup, withItemAt: temp)
+        } else {
+            try fm.moveItem(at: temp, to: backup)
+        }
+        PrivacyLogger(category: .storage).log(.migrationBackup, detail: "v\(oldVersion)")
     }
 
     public static func currentUserVersion(_ pool: DatabasePool) throws -> Int {

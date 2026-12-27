@@ -4,8 +4,11 @@ import SwiftUI
 public struct FlowBarView: View {
     public let state: FlowBarState
 
-    public init(state: FlowBarState) {
+    private let openHistory: () -> Void
+
+    public init(state: FlowBarState, openHistory: @escaping () -> Void = {}) {
         self.state = state
+        self.openHistory = openHistory
     }
 
     public var body: some View {
@@ -80,6 +83,9 @@ public struct FlowBarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.accessibilityLabel)
+        .accessibilityAddTraits(state.opensHistory ? .isButton : [])
+        .accessibilityHint(state.opensHistory ? "Opens dictation history" : "")
+        .accessibilityAction { if state.opensHistory { openHistory() } }
     }
 
     private func listeningPill(levels: [CGFloat]) -> some View {

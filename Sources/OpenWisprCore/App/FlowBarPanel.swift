@@ -15,7 +15,8 @@ public final class FlowBarPanel: NSPanel {
     // Handled here, not in SwiftUI, so the first click works while another app is active.
     public override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseUp {
-            onClick?()
+            // Releasing outside the pill cancels the click, like any button.
+            if CGRect(origin: .zero, size: frame.size).contains(event.locationInWindow) { onClick?() }
         } else {
             super.sendEvent(event)
         }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Combine
 import XCTest
 @testable import OpenWisprCore
 
@@ -639,21 +640,39 @@ final class InsertionAndHotkeyTests: XCTestCase {
 
     /// Pressing the key again cancels the previous dictation; its text must still reach the history.
     @MainActor
-    func testInterruptedDictationIsKeptInHistory() async throws {
-        let model = AppModel(database: nil)
+    func testInterruptedDictationIsSavedAndDeletedTextCannotBeCopied() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("openwispr-history-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try DatabaseManager(url: directory.appendingPathComponent("openwispr.sqlite"))
+        let model = AppModel(database: database)
         let started = expectation(description: "transcribing")
-        let finished = expectation(description: "transcribed")
         let coordinator = HotkeyCoordinator(model: model) { _ in
             started.fulfill()
             try? await Task.sleep(nanoseconds: 60_000_000_000) // ends early when cancelled
-            finished.fulfill()
             return "Do not lose this"
         }
+        let recorded = expectation(description: "recorded")
+        let observer = model.$dictations.dropFirst().first().sink { _ in recorded.fulfill() }
+        defer { observer.cancel() }
+
         coordinator.watchdog.onAction?(.stopDictation(heldMs: 500))
         await fulfillment(of: [started], timeout: 5)
-        coordinator.watchdog.onAction?(.cancelDictation(reason: .userCancel))
-        await fulfillment(of: [finished], timeout: 5)
-        for _ in 0..<50 where model.dictations.isEmpty { await Task.yield() }
-        XCTAssertEqual(model.dictations.map(\.text), ["Do not lose this"])
+        coordinator.watchdog.onAction?(.startDictation(trigger: .fn))
+        await fulfillment(of: [recorded], timeout: 5)
+        await Task.yield()
+        XCTAssertEqual(try database.dictations().map(\.text), ["Do not lose this"])
+        XCTAssertTrue(coordinator.isDictating, "The newer dictation is still running")
+
+        // A slower, older dictation is listed below a newer one.
+        let newest = EpochClock.nowMs() + 1000
+        XCTAssertTrue(model.recordDictation("newest", spokenAt: newest))
+        XCTAssertTrue(model.recordDictation("older", spokenAt: newest - 500))
+        XCTAssertEqual(model.lastDictation, "newest")
+
+        model.clearDictations()
+        coordinator.copyLastDictation()
+        XCTAssertEqual(model.flowBarState, .toast("No last dictation yet"))
+        try database.close()
     }
 }

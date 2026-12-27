@@ -148,6 +148,8 @@ final class SourceHygieneTests: XCTestCase {
         ))
         controller.panel.sendEvent(click)
         XCTAssertEqual(clicks, 1)
+        controller.render(.processing)
+        XCTAssertTrue(controller.panel.ignoresMouseEvents)
     }
 
     @MainActor

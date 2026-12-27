@@ -28,7 +28,7 @@ public enum FlowBarState: Equatable, Sendable {
     public var accessibilityLabel: String {
         switch self {
         case .hidden: return "Flow Bar hidden"
-        case .idle: return "Open dictation history"
+        case .idle: return "Flow Bar idle"
         case .listening: return "Listening. Hold fn and speak."
         case .warming: return "Warming model"
         case .processing: return "Cleaning dictation"

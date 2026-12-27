@@ -51,7 +51,7 @@ public final class AppModel: ObservableObject {
     @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
-    @Published public var lastDictation: String?
+    public var lastDictation: String? { dictations.first?.text }
     @Published public var activeMicrophoneName: String = "System Default"
 
     // Launch recovery banners (REQ-018) & live meeting warnings
@@ -75,7 +75,6 @@ public final class AppModel: ObservableObject {
     public init(database: DatabaseManager?) {
         self.database = database
         reloadAll()
-        lastDictation = dictations.first?.text
     }
 
     // MARK: - Data loading
@@ -196,18 +195,20 @@ public final class AppModel: ObservableObject {
 
     // MARK: - Shared helpers
 
-    public func setLastDictation(_ text: String) {
-        lastDictation = text
-    }
-
-    /// Adds finished text to the history. It stays listed for this session even if saving fails.
-    public func recordDictation(_ text: String) {
-        let dictation = Dictation(text: text)
-        dictations.insert(dictation, at: 0)
+    /// Adds finished text to the history, ordered by when the user spoke: an interrupted
+    /// dictation can finish after a newer one. Returns false if it could not be saved to
+    /// disk; it then stays listed only until the app quits.
+    public func recordDictation(_ text: String, spokenAt: Int64) -> Bool {
+        let dictation = Dictation(text: text, createdAt: spokenAt)
+        let index = dictations.firstIndex { $0.createdAt <= spokenAt } ?? dictations.endIndex
+        dictations.insert(dictation, at: index)
         do {
-            try database?.insertDictation(dictation)
+            guard let database else { return false }
+            try database.insertDictation(dictation)
+            return true
         } catch {
             logger.log(.databaseOpened, detail: "save dictation failed")
+            return false
         }
     }
 
