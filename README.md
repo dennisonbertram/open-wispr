@@ -36,10 +36,16 @@ OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 - Apple silicon Mac (`arm64`) — Intel Macs are not supported.
 - macOS 14.2 Sonoma or later.
-- About 1.3 GB of disk space for the **Light** model tier, or about 2.2 GB for the **Full** tier.
+- About 1.3 GB of disk space for the **Light** model tier, or about 3.9 GB for the **Full** tier.
 - Microphone, Input Monitoring, and Accessibility permission (shown as **System & App Protection Override** on newer macOS releases).
 
-## Install / Build from source
+## Install
+
+1. [Download OpenWispr 1.0.0](https://github.com/dennisonbertram/open-wispr/releases/download/v1.0.0/OpenWispr-1.0.0.dmg). It is signed, and notarized by Apple.
+2. Open the file and drag OpenWispr to Applications.
+3. Open OpenWispr. It walks you through the permissions and downloads the speech models.
+
+## Build from source
 
 OpenWispr is built with Swift Package Manager and Xcode 26. To build the app bundle, sign it, and install it into `/Applications`:
 

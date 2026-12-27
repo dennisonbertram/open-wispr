@@ -65,6 +65,16 @@ if [[ "$BUILT_WITH_XCODE" == "1" && ! -f "$APP/Contents/Resources/mlx-swift_Cmlx
     echo "WARNING: MLX default.metallib missing from the app bundle; Qwen3-4B GPU inference may fail." >&2
 fi
 
+# macOS before 26 lacks this Swift library, so the app carries its own copy.
+SPAN_LIB="$(dirname "$(xcrun --find swiftc)")/../lib/swift-6.2/macosx/libswiftCompatibilitySpan.dylib"
+if [[ -f "$SPAN_LIB" ]]; then
+    mkdir -p "$APP/Contents/Frameworks"
+    cp "$SPAN_LIB" "$APP/Contents/Frameworks/"
+    install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/OpenWispr"
+else
+    echo "WARNING: libswiftCompatibilitySpan.dylib not found; this build may need macOS 26 or later." >&2
+fi
+
 # Sign with a stable local identity so macOS TCC grants (Input Monitoring,
 # Accessibility, Microphone) survive rebuilds. Ad-hoc signatures change their
 # CDHash on every build, which silently invalidates those grants.
@@ -80,6 +90,9 @@ fi
 
 if [[ -n "$CODESIGN_IDENTITY" ]]; then
     echo "==> Signing with: $CODESIGN_IDENTITY"
+    if [[ -d "$APP/Contents/Frameworks" ]]; then
+        codesign --force --sign "$CODESIGN_IDENTITY" --timestamp=none "$APP/Contents/Frameworks/"*.dylib
+    fi
     codesign --force --sign "$CODESIGN_IDENTITY" --options runtime --timestamp=none \
         --entitlements "$ROOT/Resources/OpenWispr.entitlements" "$APP"
 else
