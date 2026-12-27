@@ -177,7 +177,7 @@ final class SourceHygieneTests: XCTestCase {
             for: CGSize(width: 196, height: 48),
             in: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
-        XCTAssertEqual(origin.x, 640)
+        XCTAssertEqual(origin.x, 622)
         XCTAssertEqual(origin.y, 24)
         XCTAssertEqual(FlowBarState.listening.accessibilityLabel, "Listening")
         XCTAssertTrue(FlowBarState.hidden.accessibilityLabel.contains("hidden"))

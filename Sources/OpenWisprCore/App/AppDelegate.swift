@@ -39,6 +39,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var diarizer: FluidAudioDiarizer?
     private var postMeetingDiarizer: PostMeetingDiarizer?
     private var pendingPostProcessing: Set<String> = []
+    private var hasMeasuredOldMeetings = false
     private var onboardingInitialKeys: (primary: OnboardingPTTKey, secondary: OnboardingPTTKey)?
     /// Whether the open Setup window is the first run, not a later visit.
     private var isFirstSetup = false
@@ -72,11 +73,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         refreshPrivacyStatus()
         if let openedDatabase {
             // Loudness has to be measured before old audio is deleted.
-            Task.detached(priority: .utility) { [weak model] in
-                let added = VoiceLevels.saveMissing(database: openedDatabase)
-                AudioRetentionService(database: openedDatabase, dataRoot: DatabaseManager.defaultDataDirectory())
-                    .purgeExpiredAudio()
-                if added { await model?.bumpDataRevision() }
+            Task { [weak self] in
+                let added = await Task.detached(priority: .utility) {
+                    VoiceLevels.saveMissing(database: openedDatabase)
+                }.value
+                self?.hasMeasuredOldMeetings = true
+                self?.purgeExpiredAudio()
+                if added { self?.model.bumpDataRevision() }
             }
         }
 
@@ -683,11 +686,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             // STEP-07: auto-summarize meetings >= 30 s locally with Qwen3-4B or validated BYO.
             self.autoSummarizeIfEligible(meetingID: meetingID)
             // Retention policy cleanup (SQLite transcripts always remain intact).
-            if let database = self.database {
-                AudioRetentionService(database: database, dataRoot: DatabaseManager.defaultDataDirectory())
-                    .purgeExpiredAudio()
-            }
+            self.purgeExpiredAudio(after: meetingID)
         }
+    }
+
+    /// Waits until nothing still has to read the audio. The last meeting to finish processing calls this again.
+    private func purgeExpiredAudio(after meetingID: String? = nil) {
+        guard let database, hasMeasuredOldMeetings, pendingPostProcessing.allSatisfy({ $0 == meetingID }) else { return }
+        AudioRetentionService(database: database, dataRoot: DatabaseManager.defaultDataDirectory())
+            .purgeExpiredAudio()
     }
 
     // MARK: - STEP-07 summaries, Markdown export & search helpers

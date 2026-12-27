@@ -55,6 +55,7 @@ public struct DictionaryView: View {
                 action: { filterText = "" }
             )
         } else {
+            let entries = filteredEntries
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LandscapeSpace(state: landscape, height: 124)
@@ -62,8 +63,8 @@ public struct DictionaryView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .padding(.bottom, 4)
-                    ForEach(filteredEntries) { entry in
-                        if entry.id != filteredEntries.first?.id { Divider() }
+                    ForEach(entries) { entry in
+                        if entry.id != entries.first?.id { Divider() }
                         row(entry)
                     }
                 }

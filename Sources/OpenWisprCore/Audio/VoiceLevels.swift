@@ -93,7 +93,7 @@ public struct VoiceMap: Equatable, Sendable {
 
     /// A finished meeting. Without `levels` (older meetings), everyone who speaks is equally loud.
     public init(turns: [Turn], levels: VoiceLevels?) {
-        let spoken = turns.filter { $0.channelValue != .pause && $0.endMs > $0.startMs }
+        let spoken = turns.filter { $0.channelValue != .pause && $0.endMs > $0.startMs && !$0.text.isEmpty }
         durationMs = max(levels?.durationMs ?? 0, spoken.map(\.endMs).max() ?? 0)
         guard durationMs > 0 else { return }
 

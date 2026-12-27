@@ -193,9 +193,12 @@ struct MeetingDetailPane: View {
     /// Who was speaking then, or whoever spoke closest to it.
     private func turn(at position: CGFloat) -> Turn? {
         let ms = Int64(position * CGFloat(map.durationMs))
-        return turns.filter { $0.channelValue != .pause }.min {
-            max($0.startMs - ms, ms - $0.endMs, 0) < max($1.startMs - ms, ms - $1.endMs, 0)
+        let voices = map.voices[min(VoiceMap.steps - 1, Int(position * CGFloat(VoiceMap.steps)))]
+        // When people talk over each other, the louder one wins.
+        func rank(_ turn: Turn) -> (Int64, Float) {
+            (max(turn.startMs - ms, ms - turn.endMs, 0), -(map.person(named: turn.speakerName).map { voices[$0] } ?? 0))
         }
+        return turns.filter { $0.channelValue != .pause && !$0.text.isEmpty }.min { rank($0) < rank($1) }
     }
 
     // MARK: - Header

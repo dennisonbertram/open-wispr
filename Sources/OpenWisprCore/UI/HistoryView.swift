@@ -79,7 +79,8 @@ struct HistoryView: View {
     }
 
     private func latestDictation(_ dictation: Dictation) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let isShort = dictation.text.count <= 280
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("\(Self.heading(dictation.date)), \(dictation.date.formatted(date: .omitted, time: .shortened))")
                     .foregroundStyle(EditorialPaper.textSecondary)
@@ -89,12 +90,11 @@ struct HistoryView: View {
             }
             .font(.callout)
             Text(dictation.text)
-                .font(.system(size: 28, weight: .semibold))
-                .tracking(-0.4)
+                // A long dictation is set smaller, so it does not push the rest out of the window.
+                .font(isShort ? .system(size: 28, weight: .semibold) : .system(size: 16))
+                .tracking(isShort ? -0.4 : 0)
                 .foregroundStyle(EditorialPaper.textPrimary)
                 .lineSpacing(3)
-                // A long dictation would push the rest of the history out of the window.
-                .lineLimit(6)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             PaperButton("Copy", systemImage: "doc.on.doc", role: .secondary) { copy(dictation.text) }

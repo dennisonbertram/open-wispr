@@ -125,7 +125,7 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         self.state = state
         let device = MTLCreateSystemDefaultDevice()
         queue = device?.makeCommandQueue()
-        pipeline = device.flatMap(Self.makePipeline)
+        pipeline = Self.sharedPipeline
         super.init(frame: .zero, device: device)
         colorPixelFormat = .bgra8Unorm
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
@@ -137,6 +137,9 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
 
     @available(*, unavailable)
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Compiled once, however often the window's views are rebuilt.
+    private static let sharedPipeline = MTLCreateSystemDefaultDevice().flatMap { makePipeline($0) }
 
     /// Compiled here because `swift build` cannot compile .metal files.
     private static func makePipeline(_ device: any MTLDevice) -> (any MTLRenderPipelineState)? {
@@ -161,6 +164,9 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
                 MainActor.assumeIsolated { self?.updatePace() }
             }
         }
+        observers.append(NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePace() }
+        })
         updatePace()
     }
 
@@ -225,7 +231,9 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
-        if !isPaused, preferredFramesPerSecond == 60, !state.isMoving(at: now) {
+        // Slow down after a transition, and stop once the art has left the screen.
+        let isGone = state.foot <= 0 && shownFoot <= 0
+        if !isPaused, isGone || (preferredFramesPerSecond == 60 && !state.isMoving(at: now)) {
             DispatchQueue.main.async { [weak self] in self?.updatePace() }
         }
     }
