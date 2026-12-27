@@ -20,6 +20,7 @@ cask "open-wispr" do
   app "OpenWispr.app"
 
   zap trash: [
+    "~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.openwispr.meet.json",
     "~/Library/Application Support/OpenWispr",
     "~/Library/Caches/OpenWispr",
     "~/Library/Preferences/com.openwispr.app.plist",

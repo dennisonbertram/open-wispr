@@ -311,7 +311,8 @@ public enum SpeakerIdentificationService {
         voiceprints: [Voiceprint],
         threshold: Double,
         nameOffset: Int,
-        namePrefix: String = "Speaker"
+        namePrefix: String = "Speaker",
+        meetNames: [String: String] = [:]
     ) -> [SpeakerAssignment] {
         clusters.enumerated().map { index, clusterID in
             let embedding = clusterEmbedding(clusterID: clusterID, segments: segments)
@@ -326,7 +327,7 @@ public enum SpeakerIdentificationService {
             }
             return SpeakerAssignment(
                 clusterID: clusterID,
-                speakerName: "\(namePrefix) \(index + nameOffset)",
+                speakerName: meetNames[clusterID] ?? "\(namePrefix) \(index + nameOffset)",
                 voiceprintID: nil,
                 matchConfidence: nil,
                 embedding: embedding
@@ -335,17 +336,20 @@ public enum SpeakerIdentificationService {
     }
 
     /// Maps remote diarization clusters onto `remote` turns by time overlap.
-    /// `You` and `pause` turns are never modified. Unmatched clusters are labeled
+    /// `You` and `pause` turns are never modified. A saved voice names a cluster first, then
+    /// Google Meet's speaking times. Unmatched clusters are labeled
     /// `Speaker 2`, `Speaker 3`, ... (You is always #1).
     public static func assignRemoteTurns(
         meetingID: String,
         turns: [Turn],
         diarizedSegments: [DiarizedSegment],
         voiceprints: [Voiceprint],
+        meetSpeech: [MeetSpeech] = [],
         threshold: Double = CosineVoiceprintMatcher.matchThreshold
     ) -> [Turn] {
         let clusters = orderedClusterIDs(in: diarizedSegments)
-        let map = assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: 2)
+        let meetNames = MeetSpeakerNames.names(for: diarizedSegments, speech: meetSpeech)
+        let map = assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: 2, meetNames: meetNames)
         let byCluster = Dictionary(uniqueKeysWithValues: map.map { ($0.clusterID, $0) })
         let sortedSegments = diarizedSegments.sorted { $0.startMs < $1.startMs }
 
@@ -648,7 +652,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
     /// With `transcriber == nil` this behaves as speaker-only diarization and keeps
     /// any existing turn text intact. Returns `true` when turns changed.
     @discardableResult
-    public func processMeeting(meetingID: String, remoteSamples: [Float], youSamples: [Float] = []) async -> Bool {
+    public func processMeeting(meetingID: String, remoteSamples: [Float], youSamples: [Float] = [], meetSpeech: [MeetSpeech] = []) async -> Bool {
         guard (try? database.meeting(id: meetingID)) != nil else { return false }
         let existingTurns = (try? database.turns(meetingID: meetingID)) ?? []
         let voiceprints = (try? database.voiceprints()) ?? []
@@ -739,7 +743,8 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                             meetingID: meetingID,
                             turns: remoteTurns,
                             diarizedSegments: segments,
-                            voiceprints: voiceprints
+                            voiceprints: voiceprints,
+                            meetSpeech: meetSpeech
                         ))
                         changed = true
                         handledRemote = true
@@ -749,7 +754,8 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                         meetingID: meetingID,
                         turns: existingTurns,
                         diarizedSegments: segments,
-                        voiceprints: voiceprints
+                        voiceprints: voiceprints,
+                        meetSpeech: meetSpeech
                     ).filter { $0.channelValue == .remote }
                     newTurns.append(contentsOf: assigned)
                     changed = true

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>OpenWispr Meet Names</title>
+<style>
+  :root { color-scheme: light dark; --ink: #06231F; --soft: #4A5F5B; --paper: #F4F2FA; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #F4F2FA; --soft: #B4C2BF; --paper: #06231F; } }
+  body { width: 264px; margin: 0; padding: 16px; background: var(--paper); color: var(--ink); font: 13px/18px system-ui; }
+  main { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; min-height: 40px; }
+  h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+  p { margin: 2px 0 0; color: var(--soft); }
+</style>
+<main>
+  <img src="icons/128.png" width="32" height="32" alt="">
+  <div role="status"><h1 id="title"></h1><p id="detail"></p></div>
+</main>
+<script src="popup.js"></script>
+</html>

@@ -125,6 +125,7 @@ public final class UninstallService: @unchecked Sendable {
     public let bundleIdentifier: String?
     public let launchAtLogin: (any LaunchAtLoginControlling)?
     public let database: DatabaseManager?
+    public let meetExtension: MeetExtension?
 
     public init(
         dataRoot: URL = DatabaseManager.defaultDataDirectory(),
@@ -132,7 +133,8 @@ public final class UninstallService: @unchecked Sendable {
         defaults: UserDefaults = .standard,
         launchAtLogin: (any LaunchAtLoginControlling)? = SystemLaunchAtLogin(),
         database: DatabaseManager? = nil,
-        bundleIdentifier: String? = nil
+        bundleIdentifier: String? = nil,
+        meetExtension: MeetExtension? = nil
     ) {
         self.dataRoot = dataRoot
         self.keychain = keychain
@@ -140,6 +142,7 @@ public final class UninstallService: @unchecked Sendable {
         self.launchAtLogin = launchAtLogin
         self.database = database
         self.bundleIdentifier = bundleIdentifier
+        self.meetExtension = meetExtension
     }
 
     private func directorySize(_ url: URL) -> Int64 {
@@ -245,7 +248,10 @@ public final class UninstallService: @unchecked Sendable {
             }
         }
 
-        // 7. Remove local caches (best effort).
+        // 7. Remove the connection to Chrome (best effort).
+        try? meetExtension?.turnOff()
+
+        // 8. Remove local caches (best effort).
         if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             let cacheDirectory = caches.appendingPathComponent("OpenWispr", isDirectory: true)
             if fileManager.fileExists(atPath: cacheDirectory.path) {

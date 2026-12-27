@@ -16,6 +16,7 @@ public struct SettingsView: View {
         self.actions = actions
         _viewModel = StateObject(wrappedValue: SettingsViewModel(
             database: model.database,
+            meetExtension: MeetExtension(),
             onHotkeysChanged: { config in
                 actions.applyHotkeyConfiguration(config)
             },
@@ -36,6 +37,7 @@ public struct SettingsView: View {
             permissionsSection
             shortcutsSection
             audioSection
+            meetSection
             aiSection
             storageSection
             uninstallSection
@@ -348,6 +350,41 @@ public struct SettingsView: View {
             footer("Everything runs on this Mac unless you add your own AI provider.")
         }
         BYOSettingsSection(viewModel: viewModel)
+    }
+
+    // MARK: - Google Meet
+
+    private var meetSection: some View {
+        Section {
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if viewModel.meetNamesOn {
+                        Button("Turn Off") { viewModel.turnOffMeetNames() }
+                            .accessibilityLabel("Turn off names from Google Meet")
+                        Button("Show Folder") { showMeetFolder() }
+                            .accessibilityLabel("Show the Chrome extension folder")
+                    } else {
+                        Button("Set Up") { showMeetFolder() }
+                            .accessibilityLabel("Set up names from Google Meet")
+                    }
+                }
+            } label: {
+                rowLabel("Use names from Google Meet", "Transcripts show who spoke in calls you join in Chrome.")
+            }
+        } header: {
+            Text("Google Meet")
+        } footer: {
+            if let error = viewModel.meetNamesError {
+                Text(error).foregroundStyle(EditorialPaper.accentDangerText)
+            } else if viewModel.meetNamesOn {
+                footer("To add the extension, open chrome://extensions in Chrome, turn on Developer mode, click Load unpacked and choose the MeetExtension folder.")
+            }
+        }
+    }
+
+    private func showMeetFolder() {
+        guard let folder = viewModel.setUpMeetNames() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
     // MARK: - Storage

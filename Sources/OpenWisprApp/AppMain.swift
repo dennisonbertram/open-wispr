@@ -5,6 +5,7 @@ import OpenWisprCore
 enum OpenWisprAppMain {
     @MainActor
     static func main() {
+        if MeetBridge.runIfStartedByChrome() { return }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

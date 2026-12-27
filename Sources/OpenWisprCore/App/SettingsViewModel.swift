@@ -45,6 +45,9 @@ public final class SettingsViewModel: ObservableObject {
     public let client: OptionalBYOClient
     public let defaults: UserDefaults
     public let launchAtLogin: any LaunchAtLoginControlling
+    public let meetExtension: MeetExtension?
+    @Published public private(set) var meetNamesOn = false
+    @Published public private(set) var meetNamesError: String?
 
     private let database: DatabaseManager?
     private let uninstallService: UninstallService
@@ -62,6 +65,7 @@ public final class SettingsViewModel: ObservableObject {
         dataRoot: URL = DatabaseManager.defaultDataDirectory(),
         client: OptionalBYOClient? = nil,
         launchAtLogin: (any LaunchAtLoginControlling)? = nil,
+        meetExtension: MeetExtension? = nil,
         onHotkeysChanged: @escaping (HotkeyConfiguration) -> Void = { _ in },
         onPreferencesChanged: @escaping () -> Void = {},
         onWipeWillBegin: @escaping () -> Void = {},
@@ -75,6 +79,7 @@ public final class SettingsViewModel: ObservableObject {
         self.client = client ?? OptionalBYOClient(keychain: keychain)
         let resolvedLaunchAtLogin: any LaunchAtLoginControlling = launchAtLogin ?? SystemLaunchAtLogin()
         self.launchAtLogin = resolvedLaunchAtLogin
+        self.meetExtension = meetExtension
         self.onHotkeysChanged = onHotkeysChanged
         self.onPreferencesChanged = onPreferencesChanged
         self.onWipeWillBegin = onWipeWillBegin
@@ -106,7 +111,8 @@ public final class SettingsViewModel: ObservableObject {
             defaults: defaults,
             launchAtLogin: resolvedLaunchAtLogin,
             database: database,
-            bundleIdentifier: defaults === UserDefaults.standard ? Bundle.main.bundleIdentifier : nil
+            bundleIdentifier: defaults === UserDefaults.standard ? Bundle.main.bundleIdentifier : nil,
+            meetExtension: meetExtension
         )
         refresh()
     }
@@ -117,8 +123,34 @@ public final class SettingsViewModel: ObservableObject {
         loadProviderEditor()
         savedVoiceprints = (try? database?.voiceprints()) ?? []
         refreshPrivacyStatus()
+        meetNamesOn = meetExtension?.isSetUp ?? false
         loadInputDevices()
         footprintBytes = uninstallService.computeFootprintBytes()
+    }
+
+    // MARK: - Google Meet names
+
+    /// Connects Chrome to this app. Returns the folder that the user loads in Chrome.
+    public func setUpMeetNames() -> URL? {
+        defer { meetNamesOn = meetExtension?.isSetUp ?? false }
+        do {
+            try meetExtension?.setUp()
+            meetNamesError = nil
+            return meetExtension?.folder
+        } catch {
+            meetNamesError = "Couldn’t connect Chrome: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    public func turnOffMeetNames() {
+        defer { meetNamesOn = meetExtension?.isSetUp ?? false }
+        do {
+            try meetExtension?.turnOff()
+            meetNamesError = nil
+        } catch {
+            meetNamesError = "Couldn’t turn off Google Meet names: \(error.localizedDescription)"
+        }
     }
 
     public func refreshPrivacyStatus() {
