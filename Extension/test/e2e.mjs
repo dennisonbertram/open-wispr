@@ -19,8 +19,8 @@ mkdirSync(audio, { recursive: true });
 mkdirSync(join(profile, 'NativeMessagingHosts'), { recursive: true });
 cpSync('Extension', join(data, 'MeetExtension'), { recursive: true });
 const sql = (text) => execFileSync('sqlite3', [join(data, 'openwispr.sqlite'), text]);
-sql(`CREATE TABLE meetings (audio_dir TEXT, status TEXT, started_at INTEGER);
-     INSERT INTO meetings VALUES ('${audio}', 'completed', 1);`);
+sql(`CREATE TABLE meetings (audio_dir TEXT, status TEXT, started_at INTEGER, platform TEXT);
+     INSERT INTO meetings VALUES ('${audio}', 'completed', 1, 'Google Meet');`);
 const chunk = join(audio, 'remote-00001.caf');
 writeFileSync(chunk, '');
 const keepAudioFresh = setInterval(() => utimesSync(chunk, new Date(), new Date()), 1000);
@@ -44,6 +44,8 @@ const page = `<!doctype html><title>Meet</title>${tile(1, 'Me', '<i data-self-na
     setTimeout(() => { clearInterval(t); e.className = 'DYfzY cYKTje gjg47c'; done(); }, ms);
   });
 </script>`;
+
+const helpers = () => execFileSync('sh', ['-c', `ps -axo command | grep -F '${resolve(app)} chrome-extension' | grep -v grep | wc -l`]).toString().trim();
 
 const context = await chromium.launchPersistentContext(profile, {
   executablePath: chrome, headless: false, viewport: null, ignoreDefaultArgs: ['--disable-extensions'],
@@ -100,12 +102,11 @@ try {
   assert.equal(await badge(), '!', 'a changed Meet page shows a warning');
   assert.match(await popup('unreadable'), /Can’t read names/);
 
-  await meet.close();
-  await wait(1000);
+  // The call ends but the tab stays open: the helper must end too.
+  await meet.evaluate(() => document.querySelectorAll('[data-participant-id]').forEach((e) => e.remove()));
+  await wait(3500);
+  assert.equal(helpers(), '0', 'the helper process ends with the call');
   assert.equal(await popup('idle'), 'Connected to OpenWispr');
-  await wait(1500);
-  const left = execFileSync('sh', ['-c', `ps -axo command | grep -F '${resolve(app)} chrome-extension' | grep -v grep | wc -l`]).toString().trim();
-  assert.equal(left, '0', 'the helper process ends with the call');
   console.log('PASS');
 } finally {
   clearInterval(keepAudioFresh);

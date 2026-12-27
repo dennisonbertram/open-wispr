@@ -10,6 +10,10 @@
     #open = new Map(); // participant id -> { name, start, seen }
     #done = [];
 
+    isSpeaking(id) {
+      return this.#open.has(id);
+    }
+
     speaking(id, name, now) {
       const turn = this.#open.get(id);
       if (turn && now - turn.seen <= STALE) {
@@ -18,6 +22,7 @@
         return;
       }
       if (turn) this.#close(id, turn.seen);
+      name ||= turn?.name;
       this.#open.set(id, { name, start: now - START_LAG, seen: now });
     }
 

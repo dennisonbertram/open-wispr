@@ -348,8 +348,14 @@ public enum SpeakerIdentificationService {
         threshold: Double = CosineVoiceprintMatcher.matchThreshold
     ) -> [Turn] {
         let clusters = orderedClusterIDs(in: diarizedSegments)
-        let meetNames = MeetSpeakerNames.names(for: diarizedSegments, speech: meetSpeech)
-        let map = assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: 2, meetNames: meetNames)
+        func assign(_ meetNames: [String: String]) -> [SpeakerAssignment] {
+            assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: 2, meetNames: meetNames)
+        }
+        var map = assign([:])
+        if !meetSpeech.isEmpty {
+            let saved = Dictionary(uniqueKeysWithValues: map.filter { $0.voiceprintID != nil }.map { ($0.clusterID, $0.speakerName) })
+            map = assign(MeetSpeakerNames.names(for: diarizedSegments, speech: meetSpeech, savedNames: saved))
+        }
         let byCluster = Dictionary(uniqueKeysWithValues: map.map { ($0.clusterID, $0) })
         let sortedSegments = diarizedSegments.sorted { $0.startMs < $1.startMs }
 

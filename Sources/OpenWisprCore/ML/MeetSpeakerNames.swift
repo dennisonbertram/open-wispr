@@ -80,55 +80,88 @@ public enum MeetSpeakerNames {
 
     // MARK: Naming
 
-    /// Names each voice that has clear evidence. Other voices are left out.
-    public static func names(for segments: [DiarizedSegment], speech: [MeetSpeech]) -> [String: String] {
+    /// Names each voice that has clear evidence. Other voices are left out. `savedNames` are the
+    /// voices that already have a name, by cluster.
+    public static func names(
+        for segments: [DiarizedSegment],
+        speech: [MeetSpeech],
+        savedNames: [String: String] = [:]
+    ) -> [String: String] {
         let shown = speech.filter { !$0.id.isEmpty }
         // Speech from two calls: there is no telling which one was recorded.
         guard Set(shown.map(\.call)).count == 1 else { return [:] }
+        var participantNames: [String: String] = [:]
+        for entry in shown {
+            if let name = cleaned(entry.name) { participantNames[entry.id] = name }
+        }
 
+        let clusters = SpeakerIdentificationService.orderedClusterIDs(in: segments)
+        let participants = participants(for: segments, speech: speech)
+        // Saved names go first, so that nobody else gets the same label.
+        var labels: [String: String] = [:] // by participant
+        var taken = Set<String>()
+        for cluster in clusters {
+            guard let name = savedNames[cluster] else { continue }
+            taken.insert(name.lowercased())
+            if let participant = participants[cluster] { labels[participant] = name }
+        }
+        var result: [String: String] = [:]
+        for cluster in clusters where savedNames[cluster] == nil {
+            guard let participant = participants[cluster], let name = participantNames[participant] else { continue }
+            if labels[participant] == nil {
+                var label = name
+                var number = 2
+                while !taken.insert(label.lowercased()).inserted {
+                    label = "\(name) \(number)"
+                    number += 1
+                }
+                labels[participant] = label
+            }
+            result[cluster] = labels[participant]
+        }
+        return result
+    }
+
+    /// The participant behind each voice. Only time counts in which the page was watched and
+    /// this was the only voice in the audio.
+    private static func participants(for segments: [DiarizedSegment], speech: [MeetSpeech]) -> [String: String] {
         func bins(_ start: Int64, _ end: Int64) -> Range<Int64> {
             let first = max(0, start) / binMs
             return first..<max(first, end / binMs)
         }
-        var talking: [Int64: Set<String>] = [:]
-        for entry in shown {
-            for bin in bins(entry.start, entry.end) { talking[bin, default: []].insert(entry.id) }
-        }
         var watched = Set<Int64>()
-        for entry in speech where entry.id.isEmpty { watched.formUnion(bins(entry.start, entry.end)) }
-
-        var names: [String: String] = [:]
-        for entry in shown {
-            if let name = cleaned(entry.name) { names[entry.id] = name }
-        }
-
-        var result: [String: String] = [:]
-        var owners: [String] = [] // participants already named, in order
-        for cluster in SpeakerIdentificationService.orderedClusterIDs(in: segments) {
-            var voiceBins = Set<Int64>()
-            for segment in segments where segment.clusterID == cluster { voiceBins.formUnion(bins(segment.startMs, segment.endMs)) }
-
-            var alone: [String: Int] = [:]
-            var shownBins = 0
-            for bin in voiceBins {
-                guard let ids = talking[bin] else { continue }
-                shownBins += 1
-                if ids.count == 1, let id = ids.first { alone[id, default: 0] += 1 }
+        var talking: [Int64: Set<String>] = [:]
+        for entry in speech {
+            if entry.id.isEmpty {
+                watched.formUnion(bins(entry.start, entry.end))
+            } else {
+                for bin in bins(entry.start, entry.end) { talking[bin, default: []].insert(entry.id) }
             }
-            guard let (id, count) = alone.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }),
-                  let name = names[id],
-                  Int64(count) * binMs >= minimumAloneMs,
-                  Double(count) >= Double(shownBins) * minimumShareOfShownSpeech,
-                  Double(count) >= Double(voiceBins.intersection(watched).count) * minimumShareOfWatchedTime
-            else { continue }
-
-            if !owners.contains(id) { owners.append(id) }
-            // Two participants can have the same name.
-            let sameName = owners.filter { names[$0]?.caseInsensitiveCompare(name) == .orderedSame }
-            let position = sameName.firstIndex(of: id) ?? 0
-            result[cluster] = position == 0 ? name : "\(name) \(position + 1)"
         }
-        return result
+        var voices: [Int64: Set<String>] = [:]
+        for segment in segments {
+            for bin in bins(segment.startMs, segment.endMs) where watched.contains(bin) {
+                voices[bin, default: []].insert(segment.clusterID)
+            }
+        }
+
+        var watchedBins: [String: Int] = [:]
+        var shownBins: [String: Int] = [:]
+        var alone: [String: [String: Int]] = [:]
+        for (bin, clusters) in voices {
+            guard clusters.count == 1, let cluster = clusters.first else { continue }
+            watchedBins[cluster, default: 0] += 1
+            guard let ids = talking[bin] else { continue }
+            shownBins[cluster, default: 0] += 1
+            if ids.count == 1, let id = ids.first { alone[cluster, default: [:]][id, default: 0] += 1 }
+        }
+        return alone.compactMapValues { counts in
+            counts.max { ($0.value, $1.key) < ($1.value, $0.key) }
+        }.filter { cluster, best in
+            Int64(best.value) * binMs >= minimumAloneMs
+                && Double(best.value) >= Double(shownBins[cluster] ?? 0) * minimumShareOfShownSpeech
+                && Double(best.value) >= Double(watchedBins[cluster] ?? 0) * minimumShareOfWatchedTime
+        }.mapValues(\.key)
     }
 
     /// A participant chooses their own Meet name, so it can't be one of OpenWispr's own labels.

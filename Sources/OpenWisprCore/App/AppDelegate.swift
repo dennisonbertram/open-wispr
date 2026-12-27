@@ -645,7 +645,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 var meetSpeech: [MeetSpeech] = []
                 if let meeting = try? database?.meeting(id: meetingID), let audioDir = meeting.audioDir,
                    ![MeetingPlatform.zoom, .slackHuddle].map(\.rawValue).contains(meeting.platform) {
-                    meetSpeech = MeetSpeakerNames.speech(inAudioDirectory: URL(fileURLWithPath: audioDir, isDirectory: true))
+                    meetSpeech = await Task.detached {
+                        MeetSpeakerNames.speech(inAudioDirectory: URL(fileURLWithPath: audioDir, isDirectory: true))
+                    }.value
                 }
                 if !remoteSamples.isEmpty || !micSamples.isEmpty {
                     changed = await post.processMeeting(

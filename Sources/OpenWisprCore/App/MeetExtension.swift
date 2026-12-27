@@ -36,8 +36,12 @@ public struct MeetExtension: Sendable {
         }
         if !files.contentsEqual(atPath: bundledFolder.path, andPath: folder.path) {
             try files.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Copy first, so that a failed copy leaves the working files alone.
+            let copy = folder.appendingPathExtension("new")
+            try? files.removeItem(at: copy)
+            try files.copyItem(at: bundledFolder, to: copy)
             if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
-            try files.copyItem(at: bundledFolder, to: folder)
+            try files.moveItem(at: copy, to: folder)
         }
         let manifest: [String: Any] = [
             "name": Self.hostName,
@@ -46,6 +50,7 @@ public struct MeetExtension: Sendable {
             "type": "stdio",
             "allowed_origins": [Self.origin]
         ]
+        try? files.removeItem(at: Self.offMarker(in: folder.deletingLastPathComponent()))
         try files.createDirectory(at: registration.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
             .write(to: registration, options: .atomic)
@@ -57,7 +62,13 @@ public struct MeetExtension: Sendable {
     }
 
     public func turnOff() throws {
+        // A connection that is open now doesn't notice that its registration is gone.
+        try? Data().write(to: Self.offMarker(in: folder.deletingLastPathComponent()))
         if isSetUp { try FileManager.default.removeItem(at: registration) }
+    }
+
+    static func offMarker(in dataDirectory: URL) -> URL {
+        dataDirectory.appendingPathComponent("MeetExtension.off")
     }
 
     var installedVersion: String? {
@@ -95,16 +106,19 @@ public enum MeetBridge {
     }
 
     static func run(input: FileHandle, output: FileHandle, dataDirectory: URL) {
-        let version = MeetExtension(folder: dataDirectory.appendingPathComponent("MeetExtension")).installedVersion
+        let meetExtension = MeetExtension(folder: dataDirectory.appendingPathComponent("MeetExtension"))
+        let offMarker = MeetExtension.offMarker(in: dataDirectory).path
         while let header = read(4, from: input) {
             let length = header.enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
             guard length <= maximumMessageBytes, let body = read(length, from: input) else { return }
-            let directory = recordingDirectory(dataDirectory: dataDirectory)
-            if let directory, let message = try? JSONDecoder().decode(Message.self, from: body) {
-                append(message, to: directory)
+            guard !FileManager.default.fileExists(atPath: offMarker) else { return }
+            var saved = false
+            if let directory = recordingDirectory(dataDirectory: dataDirectory),
+               let message = try? JSONDecoder().decode(Message.self, from: body) {
+                saved = append(message, to: directory)
             }
-            var reply: [String: Any] = ["recording": directory != nil]
-            reply["extensionVersion"] = version
+            var reply: [String: Any] = ["recording": saved]
+            reply["extensionVersion"] = meetExtension.installedVersion
             guard let data = try? JSONSerialization.data(withJSONObject: reply) else { return }
             let size = withUnsafeBytes(of: UInt32(data.count).littleEndian) { Data($0) }
             do { try output.write(contentsOf: size + data) } catch { return }
@@ -124,13 +138,15 @@ public enum MeetBridge {
     static func recordingDirectory(dataDirectory: URL, now: Date = Date()) -> URL? {
         var configuration = Configuration()
         configuration.readonly = true
+        configuration.busyMode = .timeout(1)
         let path = dataDirectory.appendingPathComponent("openwispr.sqlite").path
         guard FileManager.default.fileExists(atPath: path),
               let queue = try? DatabaseQueue(path: path, configuration: configuration),
               let directories = try? queue.read({ db in
                   try String.fetchAll(db, sql: """
                       SELECT audio_dir FROM meetings
-                      WHERE status = 'recording' AND audio_dir IS NOT NULL ORDER BY started_at DESC
+                      WHERE status = 'recording' AND audio_dir IS NOT NULL
+                        AND platform NOT IN ('Zoom', 'Slack Huddle') ORDER BY started_at DESC
                       """)
               }) else { return nil }
         return directories.lazy.map { URL(fileURLWithPath: $0, isDirectory: true) }.first { directory in
@@ -143,7 +159,8 @@ public enum MeetBridge {
         }
     }
 
-    private static func append(_ message: Message, to directory: URL) {
+    /// Returns false when speech could not be saved.
+    private static func append(_ message: Message, to directory: URL) -> Bool {
         let encoder = JSONEncoder()
         var lines = Data()
         for speech in message.speech ?? [] {
@@ -158,12 +175,12 @@ public enum MeetBridge {
             lines.append(line)
             lines.append(0x0A)
         }
-        guard !lines.isEmpty else { return }
+        guard !lines.isEmpty else { return true }
         // O_APPEND keeps lines whole when two Chrome profiles write at once.
         let file = open(directory.appendingPathComponent(MeetSpeakerNames.fileName).path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
-        guard file >= 0 else { return }
+        guard file >= 0 else { return false }
         let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
-        guard let size = try? handle.seekToEnd(), size < maximumFileBytes else { return }
-        try? handle.write(contentsOf: lines)
+        guard let size = try? handle.seekToEnd(), size < maximumFileBytes else { return false }
+        return (try? handle.write(contentsOf: lines)) != nil
     }
 }

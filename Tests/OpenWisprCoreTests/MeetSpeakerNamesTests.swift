@@ -22,7 +22,9 @@ final class MeetSpeakerNamesTests: XCTestCase {
     }
 
     private func names(_ segments: [DiarizedSegment], _ speech: [MeetSpeech]) -> [String: String] {
-        MeetSpeakerNames.names(for: segments, speech: speech)
+        // Unless a test says what was watched, the page was watched all the time.
+        let watched = speech.contains { $0.id.isEmpty } ? [] : [said("", "", 0, 60_000)]
+        return MeetSpeakerNames.names(for: segments, speech: speech + watched)
     }
 
     // MARK: Naming
@@ -46,6 +48,15 @@ final class MeetSpeakerNamesTests: XCTestCase {
         XCTAssertEqual(
             names(long, [said("1", "Ana", 0, 10_000), said("2", "Zoe", 0, 100, call: "bbb")]), [:],
             "two calls at once"
+        )
+        XCTAssertEqual(
+            names(long, [said("1", "Ana", 5_000, 15_000), said("", "", 0, 4_000)]), [:],
+            "shown while the page was hidden"
+        )
+        // Meet shows only Ana, but two voices are heard together for most of that time.
+        XCTAssertEqual(
+            names([voice("A", 0, 5_000), voice("B", 1_000, 6_000)], [said("1", "Ana", 0, 5_000)]), [:],
+            "two voices at once"
         )
     }
 
@@ -86,6 +97,17 @@ final class MeetSpeakerNamesTests: XCTestCase {
         XCTAssertEqual(label([saved]), "Ana")
     }
 
+    func testMeetNameKeepsClearOfASavedName() {
+        let segments = [voice("A", 0, 5_000), voice("B", 5_000, 10_000), voice("C", 10_000, 15_000)]
+        let speech = [
+            said("1", "Alex", 0, 5_000), said("2", "Alex Smith", 5_000, 10_000), said("2", "Alex Smith", 10_000, 15_000),
+            said("", "", 0, 15_000)
+        ]
+        // B is a saved voice named "Alex". A is someone else. C is the same participant as B.
+        let result = MeetSpeakerNames.names(for: segments, speech: speech, savedNames: ["B": "Alex"])
+        XCTAssertEqual(result, ["A": "Alex 2", "C": "Alex"])
+    }
+
     // MARK: Chrome connection
 
     private func exchange(_ messages: [String]) throws -> [[String: Any]] {
@@ -113,7 +135,7 @@ final class MeetSpeakerNamesTests: XCTestCase {
         let database = try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
         try database.insertMeeting(Meeting(id: "m1", title: "Call", platform: .googleMeet, startedAt: 1, audioDir: audio.path))
         let now = EpochClock.nowMs()
-        let message = #"{"call":"aaa","speech":[{"id":"1","name":"Ana","start":\#(now).4,"end":\#(now + 4_000)},{"id":"1","name":"Ana","start":5,"end":4}]}"#
+        let message = #"{"call":"aaa","speech":[{"id":"1","name":"Ana","start":\#(now).4,"end":\#(now + 4_000)},{"id":"1","name":"Ana","start":5,"end":4},{"id":"","name":"","start":\#(now - 1_000),"end":\#(now + 9_000)}]}"#
 
         // The meeting is marked as recording, but nothing writes audio: a leftover from a crash.
         XCTAssertEqual(try exchange([message]).first?["recording"] as? Bool, false)
@@ -123,11 +145,14 @@ final class MeetSpeakerNamesTests: XCTestCase {
         try store.append([Float](repeating: 0.1, count: 80_000), channel: .remote, atMs: now)
         try store.closeAll()
         let replies = try exchange(["not json", message, "{}"])
-        XCTAssertEqual(replies.map { $0["recording"] as? Bool }, [true, true, true])
+        XCTAssertEqual(replies.map { $0["recording"] as? Bool }, [false, true, true], "a message that can't be read is not reported as saved")
 
         let speech = MeetSpeakerNames.speech(inAudioDirectory: audio)
-        XCTAssertEqual(speech.map(\.name), ["Ana"])
+        XCTAssertEqual(speech.map(\.name), ["Ana", ""])
         XCTAssertEqual(names([voice("A", 0, 5_000)], speech), ["A": "Ana"])
+
+        try Data().write(to: MeetExtension.offMarker(in: root))
+        XCTAssertTrue(try exchange([message]).isEmpty, "Turn Off ends a connection that is already open")
     }
 
     func testSetUpRepairAndTurnOff() throws {

@@ -25,7 +25,7 @@
     return '';
   }
 
-  new MutationObserver((changes) => {
+  const observer = new MutationObserver((changes) => {
     const now = Date.now();
     for (const { target } of changes) {
       const classes = target.getAttribute('class') || '';
@@ -33,10 +33,11 @@
       if (!speaking && !SILENT.test(classes)) continue;
       const tile = target.closest(TILE);
       if (!tile || self.has(idOf(tile))) continue;
-      if (speaking) tracker.speaking(idOf(tile), nameOf(tile), now);
+      if (speaking) tracker.speaking(idOf(tile), tracker.isSpeaking(idOf(tile)) ? '' : nameOf(tile), now);
       else tracker.silent(idOf(tile), now);
     }
-  }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+  observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'] });
 
   function connect() {
     port = chrome.runtime.connect({ name: 'meet' });
@@ -45,7 +46,11 @@
 
   function report() {
     // The extension was reloaded or removed; this copy of the script can do nothing more.
-    if (!chrome.runtime?.id) return clearInterval(timer);
+    if (!chrome.runtime?.id) {
+      observer.disconnect();
+      clearInterval(timer);
+      return;
+    }
     const now = Date.now();
     const tiles = [...document.querySelectorAll(TILE)];
     for (const tile of tiles) {
