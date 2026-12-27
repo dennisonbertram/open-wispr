@@ -84,11 +84,13 @@ public struct MeetingDetectionBannerView: View {
                 }
                 HStack(spacing: 8) {
                     PaperButton("Ignore App", systemImage: "hand.raised", role: .ghost, action: onIgnoreApp)
-                        .padding(.leading, -10) // optically align the borderless label
                     Spacer(minLength: 0)
                 }
             }
-            .padding(14)
+            .controlSize(.large)
+            // The banner's panel never becomes key; without this its main button is drawn grey.
+            .environment(\.controlActiveState, .key)
+            .padding(16)
             .frame(width: 340, alignment: .leading)
             .glassChromeSurface(cornerRadius: GlassDesign.modalRadius, tint: EditorialPaper.overlayTint)
             .padding(Self.shadowMargin)

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Hosts the Liquid Glass main window and toggles the Dock policy:
+/// Hosts the main window and toggles the Dock policy:
 /// `.accessory` while closed, `.regular` while the window is open.
 @MainActor
 public final class MainWindowController: NSObject, NSWindowDelegate {
@@ -14,14 +14,14 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
         self.actions = actions
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1120, height: 720),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "Open Wispr"
         window.minSize = NSSize(width: 900, height: 640)
         window.contentMinSize = NSSize(width: 900, height: 640)
-        GlassWindowChrome.apply(to: window)
+        window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.center()
@@ -31,7 +31,10 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
         if !Self.isUsablyOnScreen(window.frame) {
             window.center()
         }
-        window.contentView = NSHostingView(rootView: MainWindowView(model: model, actions: actions))
+        let hostingView = NSHostingView(rootView: MainWindowView(model: model, actions: actions))
+        // Lets SwiftUI's `.toolbar`, `.searchable` and `.navigationTitle` drive this window.
+        hostingView.sceneBridgingOptions = .all
+        window.contentView = hostingView
         self.window = window
         super.init()
         window.delegate = self

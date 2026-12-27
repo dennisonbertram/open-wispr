@@ -5,188 +5,92 @@ struct BYOSettingsSection: View {
     @ObservedObject var viewModel: SettingsViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        Section {
+            Picker("Provider", selection: Binding(
+                get: { viewModel.editingProvider },
+                set: { viewModel.selectEditingProvider($0) }
+            )) {
                 ForEach(BYOProvider.allCases) { provider in
-                    FilterChip(
-                        title: provider.title,
-                        systemImage: isProviderActive(provider) ? "checkmark.circle.fill" : nil,
-                        isSelected: viewModel.editingProvider == provider
-                    ) {
-                        viewModel.selectEditingProvider(provider)
-                    }
-                    .accessibilityLabel("Edit \(provider.title) BYO settings")
+                    Text(isProviderActive(provider) ? "\(provider.title) (active)" : provider.title).tag(provider)
                 }
             }
-            HStack(spacing: 6) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(EditorialPaper.textSecondary)
-                Text("Keys are stored only in macOS Keychain (com.openwispr.app.byo.\(viewModel.editingProvider.rawValue)). Never in UserDefaults, SQLite, or logs.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
+            .accessibilityLabel("Provider to edit")
+            TextField("Endpoint URL", text: Binding(
+                get: { viewModel.byoEndpoint },
+                set: { viewModel.updateBYOEndpoint($0) }
+            ), prompt: Text(viewModel.editingProvider.defaultEndpoint))
+            .accessibilityLabel("BYO endpoint URL")
+            TextField("Model name", text: Binding(
+                get: { viewModel.byoModelName },
+                set: { viewModel.updateBYOModelName($0) }
+            ), prompt: Text(viewModel.editingProvider.defaultModelName))
+            .accessibilityLabel("BYO model name")
+            SecureField(viewModel.editingProvider.requiresAPIKey ? "API key" : "API key (optional)", text: Binding(
+                get: { viewModel.byoAPIKey },
+                set: { viewModel.updateBYOAPIKey($0) }
+            ), prompt: Text(viewModel.editingProvider.requiresAPIKey ? "Required" : "Not needed for local Ollama"))
+            .accessibilityLabel("API key")
+            if let message = viewModel.byoValidationMessage {
+                Label(message, systemImage: viewModel.byoValidationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            fieldRow(label: "Endpoint URL") {
-                PaperTextField(
-                    placeholder: viewModel.editingProvider.defaultEndpoint,
-                    text: Binding(
-                        get: { viewModel.byoEndpoint },
-                        set: { viewModel.updateBYOEndpoint($0) }
-                    )
-                )
-                .accessibilityLabel("BYO endpoint URL")
-            }
-            fieldRow(label: "Model Name") {
-                PaperTextField(
-                    placeholder: viewModel.editingProvider.defaultModelName,
-                    text: Binding(
-                        get: { viewModel.byoModelName },
-                        set: { viewModel.updateBYOModelName($0) }
-                    )
-                )
-                .accessibilityLabel("BYO model name")
-            }
-            fieldRow(label: viewModel.editingProvider.requiresAPIKey ? "API Key" : "API Key (optional)") {
-                SettingsAPIKeyField(
-                    placeholder: viewModel.editingProvider.requiresAPIKey ? "Enter API key" : "Not required for local Ollama",
-                    text: Binding(
-                        get: { viewModel.byoAPIKey },
-                        set: { viewModel.updateBYOAPIKey($0) }
-                    )
-                )
-            }
-
             HStack(spacing: 10) {
-                PaperButton("Validate & Save to Keychain", systemImage: "checkmark.shield", role: .primary) {
-                    Task { await viewModel.validateAndSaveBYO() }
-                }
-                .disabled(viewModel.isValidatingBYO)
-                .opacity(viewModel.isValidatingBYO ? 0.6 : 1)
-                .accessibilityLabel("Validate and save BYO API key to Keychain")
+                Spacer()
                 if viewModel.isValidatingBYO {
                     ProgressView().controlSize(.small)
-                    Text("Sending 1-token probe…")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
+                    Text("Checking the connection…").foregroundStyle(.secondary)
                 }
+                Button("Validate & Save") { Task { await viewModel.validateAndSaveBYO() } }
+                    .disabled(viewModel.isValidatingBYO)
+                    .accessibilityLabel("Validate and save BYO API key to Keychain")
             }
-
-            if let message = viewModel.byoValidationMessage {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: viewModel.byoValidationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)
-                    Text(message)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
+        } header: {
+            Text("Your Own AI Provider")
+        } footer: {
+            Text("Optional. The provider is used only after a one-token test succeeds. Keys are stored in the macOS Keychain.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassContentSurface(
-                    cornerRadius: GlassDesign.controlRadius,
-                    tint: viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText
-                )
-                .accessibilityLabel(viewModel.byoValidationMessage ?? "")
-            } else if !isProviderActive(viewModel.editingProvider) {
-                Text("Not active yet. A 1-token probe must succeed before the key is saved and badges switch to BYO.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            PrivacyPillView(status: viewModel.privacyStatus)
-                .accessibilityLabel("Privacy routing: \(viewModel.privacyStatus.pillText)")
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
     }
 
     private func isProviderActive(_ provider: BYOProvider) -> Bool {
         viewModel.settingsStore.isProviderActive(provider, keychain: viewModel.keychain)
     }
-
-    private func fieldRow<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(label)
-                .font(EditorialPaper.label)
-                .foregroundStyle(EditorialPaper.textPrimary)
-                .frame(width: 110, alignment: .leading)
-            content()
-        }
-    }
-}
-
-/// Key field styled like `PaperTextField` but masking input and never persisting it.
-struct SettingsAPIKeyField: View {
-    let placeholder: String
-    @Binding var text: String
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        SecureField("", text: $text)
-            .focused($isFocused)
-            .modifier(FieldWellModifier(isFocused: isFocused, prompt: placeholder, showsPrompt: text.isEmpty))
-            .accessibilityLabel("API key")
-    }
 }
 
 /// Confirmation modal showing the exact GB footprint before wiping everything (TEST-015).
-struct WipeConfirmationOverlay: View {
+struct WipeConfirmationSheet: View {
     @ObservedObject var viewModel: SettingsViewModel
 
     var body: some View {
-        if viewModel.showWipeConfirmation {
-            ZStack {
-                Color.black.opacity(0.28)
-                    .ignoresSafeArea()
-                    .onTapGesture { viewModel.cancelWipe() }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(EditorialPaper.accentDangerText)
-                        Text("Uninstall Open Wispr and wipe all data?")
-                            .font(EditorialPaper.sectionHeading)
-                            .foregroundStyle(EditorialPaper.textPrimary)
-                    }
-                    Text("This permanently deletes \(viewModel.footprintLabel) from this Mac:")
-                        .font(EditorialPaper.body)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    VStack(alignment: .leading, spacing: 3) {
-                        bullet("Downloaded local models (Qwen3-4B, Parakeet, diarization)")
-                        bullet("SQLite database with all meetings, transcripts, summaries, dictionary, and voiceprints")
-                        bullet("Retained meeting audio chunks")
-                        bullet("BYO API keys in macOS Keychain")
-                        bullet("Preferences and the Login Item")
-                    }
-                    Text("This cannot be undone.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.accentDangerText)
-                    GlassCluster(spacing: 8) {
-                        HStack(spacing: 8) {
-                            Spacer()
-                            PaperButton("Cancel", role: .secondary) {
-                                viewModel.cancelWipe()
-                            }
-                            .accessibilityLabel("Cancel uninstall")
-                            PaperButton("Wipe Everything", systemImage: "trash", role: .danger) {
-                                _ = viewModel.confirmWipe()
-                            }
-                            .accessibilityLabel("Confirm wipe all data")
-                        }
-                    }
-                }
-                .padding(20)
-                .frame(width: 480, alignment: .leading)
-                .glassChromeSurface(cornerRadius: GlassDesign.modalRadius)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Confirm uninstall and wipe all data")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Uninstall Open Wispr and erase all data?")
+                .font(.headline)
+            Text("This permanently deletes \(viewModel.footprintLabel) from this Mac:")
+            VStack(alignment: .leading, spacing: 3) {
+                bullet("Downloaded local models (Qwen3-4B, Parakeet, diarization)")
+                bullet("SQLite database with all meetings, transcripts, summaries, dictionary, and voiceprints")
+                bullet("Retained meeting audio chunks")
+                bullet("BYO API keys in macOS Keychain")
+                bullet("Preferences and the Login Item")
             }
-            .transition(.opacity)
+            Text("This cannot be undone.")
+                .foregroundStyle(EditorialPaper.accentDangerText)
+            HStack(spacing: 8) {
+                Spacer()
+                PaperButton("Cancel", role: .secondary) { viewModel.cancelWipe() }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Cancel uninstall")
+                PaperButton("Erase Everything", role: .danger) { _ = viewModel.confirmWipe() }
+                    .accessibilityLabel("Confirm wipe all data")
+            }
         }
+        .padding(20)
+        .frame(width: 460, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Confirm uninstall and wipe all data")
     }
 
     private func bullet(_ text: String) -> some View {

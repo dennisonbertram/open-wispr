@@ -25,6 +25,8 @@ public struct MenuBarPopoverView: View {
             hairline
             footer
         }
+        .controlSize(.large)
+        .tint(EditorialPaper.brandTeal)
         .padding(14)
         .frame(width: 300, alignment: .leading)
         .onExitCommand { actions.closePopover() }
@@ -119,7 +121,7 @@ public struct MenuBarPopoverView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 14) {
             PaperButton("Meetings", role: .ghost) {
                 actions.openMainWindow(.meetings)
             }
@@ -133,7 +135,6 @@ public struct MenuBarPopoverView: View {
             }
             .keyboardShortcut(",", modifiers: .command)
         }
-        .padding(.horizontal, -10) // optically align the borderless labels
     }
 
     private var hairline: some View {

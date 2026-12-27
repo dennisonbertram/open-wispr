@@ -141,6 +141,8 @@ public extension DesignTokens {
     static let darkAccentAmberTint = RGBColor(hex: "#3A2E1A")!
     static let darkNamedBg = RGBColor(hex: "#232A3D")!
     static let darkNamedFg = RGBColor(hex: "#B9C6F2")!
+    /// Fill behind white button labels in dark appearance (white on it is >= 4.5:1).
+    static let darkBrandFill = RGBColor(hex: "#0B7A6D")!
     /// Foreground ink placed on filled brand/danger controls.
     static let onBrandLight = RGBColor(hex: "#FFFFFF")!
     static let onBrandDark = RGBColor(hex: "#0B1F1C")!
@@ -202,8 +204,9 @@ public enum EditorialPaper {
     public static let accentAmberTint = AdaptiveColor.hex(light: DesignTokens.accentAmberTint, dark: DesignTokens.darkAccentAmberTint)
     public static let namedBg = AdaptiveColor.hex(light: DesignTokens.namedBg, dark: DesignTokens.darkNamedBg)
     public static let namedFg = AdaptiveColor.hex(light: DesignTokens.namedFg, dark: DesignTokens.darkNamedFg)
-    /// Foreground ink on filled brand/danger controls.
-    public static let onBrand = AdaptiveColor.hex(light: DesignTokens.onBrandLight, dark: DesignTokens.onBrandDark)
+    /// Fills for prominent buttons; the system draws a white label on them.
+    public static let brandFill = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandFill)
+    public static let dangerFill = AdaptiveColor.hex(light: DesignTokens.accentDangerText, dark: DesignTokens.accentDangerText)
     public static let focusRing = AdaptiveColor.hex(light: DesignTokens.brandTeal, dark: DesignTokens.darkBrandTeal)
 
     // Liquid Glass surface tokens (functional chrome + content materials)
@@ -218,10 +221,6 @@ public enum EditorialPaper {
     public static let glassShadow = AdaptiveColor.translucent(
         light: DesignTokens.pillBg, lightAlpha: 0.14,
         dark: DesignTokens.black, darkAlpha: 0.50
-    )
-    public static let windowTint = AdaptiveColor.translucent(
-        light: DesignTokens.bgCanvas, lightAlpha: 0.20,
-        dark: DesignTokens.darkBgCanvas, darkAlpha: 0.12
     )
     /// Tint for glass floating over arbitrary desktop content: just enough to keep
     /// label contrast >= 4.5:1 on a pure white or pure black backdrop.

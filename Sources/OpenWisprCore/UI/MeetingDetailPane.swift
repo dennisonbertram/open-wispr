@@ -52,10 +52,9 @@ struct MeetingDetailPane: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 20) {
                     header
                     if isLiveRecording { recordingStrip }
-                    diarizeToggle
                     tabsRow
                     if tab == .summary {
                         summaryTab
@@ -63,7 +62,9 @@ struct MeetingDetailPane: View {
                         transcriptTab
                     }
                 }
-                .padding(20)
+                .frame(maxWidth: 680, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onAppear {
                 load()
@@ -92,17 +93,15 @@ struct MeetingDetailPane: View {
                 if model.isRecordingMeeting { load() }
             }
         }
-        .overlay { speakerModalOverlay }
+        .toolbar { toolbarItems }
+        .sheet(item: $speakerModal) { speakerSheet($0) }
         .confirmationDialog(
             "Delete this meeting permanently?",
             isPresented: $confirmDelete,
             titleVisibility: .visible
         ) {
-            PaperButton("Delete Meeting", role: .danger) {
+            Button("Delete Meeting", role: .destructive) {
                 actions.deleteMeeting(meetingID)
-            }
-            PaperButton("Cancel", role: .secondary) {
-                confirmDelete = false
             }
         } message: {
             Text("The transcript, summary, and retained audio for this meeting will be removed from this Mac.")
@@ -121,56 +120,34 @@ struct MeetingDetailPane: View {
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(displayedMeeting.title)
-                .font(EditorialPaper.displayTitle(22))
-                .foregroundStyle(EditorialPaper.textPrimary)
+                .font(.title.bold())
                 .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    metadata
-                    Spacer(minLength: 0)
-                    headerActions
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    metadata
-                    headerActions
+            HStack(spacing: 12) {
+                PlatformBadge(platform: displayedMeeting.platformValue, plain: true)
+                Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
+                if let duration = displayedMeeting.durationMs {
+                    Text(DurationFormatter.shortDuration(duration))
                 }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
     }
 
-    private var metadata: some View {
-        HStack(spacing: 8) {
-            PlatformBadge(platform: displayedMeeting.platformValue)
-            Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textSecondary)
-            if let duration = displayedMeeting.durationMs {
-                Text(DurationFormatter.clock(duration))
-                    .font(EditorialPaper.timestamp)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-            }
-        }
-        .fixedSize()
-    }
-
-    private var headerActions: some View {
-        GlassCluster(spacing: 6) {
-            HStack(spacing: 6) {
-                PaperButton("Copy Markdown", systemImage: "doc.on.doc", role: .secondary) {
-                    actions.copyMarkdown(meetingID)
-                }
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .secondaryAction) {
+            Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
+                .help("Copy as Markdown")
                 .accessibilityLabel("Copy Meeting as Markdown")
-                PaperButton("Export .md", systemImage: "square.and.arrow.up", role: .secondary) {
-                    actions.exportMarkdown(meetingID)
-                }
+            Button("Export…", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
+                .help("Export as a Markdown file")
                 .accessibilityLabel("Export meeting as Markdown file")
-                PaperButton("Delete", systemImage: "trash", role: .dangerQuiet) {
-                    confirmDelete = true
-                }
+            Button("Delete…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                .help("Delete meeting")
                 .accessibilityLabel("Delete meeting")
-            }
         }
     }
 
@@ -182,10 +159,10 @@ struct MeetingDetailPane: View {
             }()
             HStack(spacing: 8) {
                 Circle().fill(EditorialPaper.accentCoral).frame(width: 8, height: 8)
-                Text("● REC \(DurationFormatter.clock(elapsed))")
+                Text("Recording \(DurationFormatter.clock(elapsed))")
                     .font(EditorialPaper.timestamp)
                     .foregroundStyle(EditorialPaper.accentDangerText)
-                Text("Recording in progress — draft turns commit to SQLite every 5 seconds.")
+                Text("The transcript updates every 5 seconds.")
                     .font(EditorialPaper.caption)
                     .foregroundStyle(EditorialPaper.textPrimary)
                 Spacer(minLength: 0)
@@ -198,45 +175,39 @@ struct MeetingDetailPane: View {
 
     private var diarizeToggle: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(
+            Toggle("Multiple people share this Mac's microphone", isOn: Binding(
                 get: { displayedMeeting.roomDiarize },
                 set: { newValue in actions.setRoomDiarize(meetingID, newValue) }
-            )) {
-                Text("Multiple speakers in room (diarize Mic)")
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ))
             .toggleStyle(.switch)
-            .tint(EditorialPaper.brandTeal)
+            .controlSize(.mini)
             .disabled(isLiveRecording)
             .accessibilityLabel("Multiple speakers in room, diarize microphone")
-            Text("Separates colleagues sharing your Mac's microphone into their own speaker labels. Toggling on a finished meeting re-runs diarization when raw audio is retained.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
+            Text("Gives each person in the room their own speaker label. Changing this on a finished meeting needs its saved audio.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
     }
 
     // MARK: - Tabs
 
     private var tabsRow: some View {
-        GlassSegmentedControl(
-            segments: [(MeetingDetailTab.summary, "Summary"), (.transcript, "Transcript")],
-            selection: $tab
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Meeting detail tabs")
+        Picker("Meeting detail tabs", selection: $tab) {
+            Text("Summary").tag(MeetingDetailTab.summary)
+            Text("Transcript").tag(MeetingDetailTab.transcript)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 
     // MARK: - Summary tab
 
     @ViewBuilder
     private var summaryTab: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 20) {
             if let notice = model.summaryNotice {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -260,32 +231,27 @@ struct MeetingDetailPane: View {
                         .font(EditorialPaper.body)
                         .foregroundStyle(EditorialPaper.textSecondary)
                 }
-                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .paperCard()
                 .accessibilityLabel("Generating summary")
             } else if let summary, !summary.isEmpty {
-                HStack {
+                summarySection(title: "Key Topics", items: summary.topics)
+                summarySection(title: "Decisions", items: summary.decisions)
+                summarySection(title: "Action Items", items: summary.actions)
+                HStack(spacing: 8) {
                     Text("Generated by \(displayedMeeting.summarySource ?? SummarySource.localQwen.rawValue)")
                         .font(EditorialPaper.caption)
                         .foregroundStyle(EditorialPaper.textSecondary)
-                    Spacer()
-                    PaperButton("Regenerate", systemImage: "arrow.clockwise", role: .secondary) {
+                    PaperButton("Regenerate", systemImage: "arrow.clockwise", role: .ghost) {
                         actions.generateSummary(meetingID, true)
                     }
                     .accessibilityLabel("Regenerate summary")
                 }
-                summarySection(title: "Key Topics", symbol: "list.bullet", items: summary.topics)
-                summarySection(title: "Decisions", symbol: "checkmark.seal", items: summary.decisions)
-                summarySection(title: "Action Items", symbol: "checklist", items: summary.actions)
             } else if isLiveRecording {
-                Text("Summary generates automatically when the meeting ends (meetings ≥ 30 s).")
+                Text("The summary is written when the meeting ends.")
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .paperCard()
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(summaryHint)
@@ -297,9 +263,7 @@ struct MeetingDetailPane: View {
                     }
                     .accessibilityLabel("Generate Summary")
                 }
-                .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .paperCard()
             }
         }
     }
@@ -307,21 +271,15 @@ struct MeetingDetailPane: View {
     private var summaryHint: String {
         let duration = displayedMeeting.durationMs ?? 0
         if MeetingSummaryPolicy.shouldAutoSummarize(durationMs: duration) {
-            return "No summary is stored for this meeting yet. Generate one locally with Qwen3-4B — the transcript is wrapped as untrusted data."
+            return "This meeting doesn't have a summary yet."
         }
-        return "This meeting is under 30 seconds, so summaries run on demand. Generate one locally with Qwen3-4B."
+        return "Meetings under 30 seconds aren't summarized automatically."
     }
 
-    private func summarySection(title: String, symbol: String, items: [String]) -> some View {
+    private func summarySection(title: String, items: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(EditorialPaper.brandTeal)
-                Text(title)
-                    .font(EditorialPaper.sectionHeading)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-            }
+            Text(title)
+                .font(.headline)
             if items.isEmpty {
                 Text("—")
                     .font(EditorialPaper.body)
@@ -340,9 +298,7 @@ struct MeetingDetailPane: View {
                 }
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
+                .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -351,7 +307,8 @@ struct MeetingDetailPane: View {
 
     @ViewBuilder
     private var transcriptTab: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 20) {
+            diarizeToggle
             if turns.isEmpty {
                 Text(isLiveRecording
                     ? "Listening… live draft turns appear here every 5 seconds."
@@ -359,18 +316,15 @@ struct MeetingDetailPane: View {
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .paperCard()
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(turns) { turn in
                         transcriptRow(turn)
                     }
                 }
-                .padding(10)
+                .padding(.horizontal, -8) // rows carry their own highlight inset
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
             }
         }
     }
@@ -378,11 +332,12 @@ struct MeetingDetailPane: View {
     private func transcriptRow(_ turn: Turn) -> some View {
         let isHighlighted = turn.id == activeHighlightID
         return HStack(alignment: .top, spacing: 10) {
-            Text("[\(DurationFormatter.clock(turn.startMs))]")
+            Text(DurationFormatter.clock(turn.startMs))
                 .font(EditorialPaper.timestamp)
                 .foregroundStyle(EditorialPaper.textSecondary)
-                .frame(width: 58, alignment: .leading)
+                .frame(width: 44, alignment: .leading)
             speakerView(for: turn)
+                .frame(width: 104, alignment: .leading)
             if turn.channelValue == .pause {
                 Text(turn.text)
                     .font(EditorialPaper.body)
@@ -499,29 +454,20 @@ struct MeetingDetailPane: View {
         )
     }
 
-    @ViewBuilder
-    private var speakerModalOverlay: some View {
-        if let context = speakerModal {
-            ZStack {
-                Color.black.opacity(0.28)
-                    .ignoresSafeArea()
-                    .onTapGesture { speakerModal = nil }
-                IdentifySpeakerModal(
-                    currentSpeaker: context.speakerName,
-                    suggestions: context.suggestions,
-                    mergeCandidates: context.mergeCandidates
-                ) { newName, mergeInto, rememberVoice in
-                    if let mergeInto {
-                        actions.applySpeakerMerge(meetingID, context.speakerName, mergeInto, rememberVoice)
-                    } else {
-                        actions.applySpeakerRename(meetingID, context.speakerName, newName, rememberVoice)
-                    }
-                    speakerModal = nil
-                } onCancel: {
-                    speakerModal = nil
-                }
+    private func speakerSheet(_ context: SpeakerModalContext) -> some View {
+        IdentifySpeakerModal(
+            currentSpeaker: context.speakerName,
+            suggestions: context.suggestions,
+            mergeCandidates: context.mergeCandidates
+        ) { newName, mergeInto, rememberVoice in
+            if let mergeInto {
+                actions.applySpeakerMerge(meetingID, context.speakerName, mergeInto, rememberVoice)
+            } else {
+                actions.applySpeakerRename(meetingID, context.speakerName, newName, rememberVoice)
             }
-            .transition(.opacity)
+            speakerModal = nil
+        } onCancel: {
+            speakerModal = nil
         }
     }
 }

@@ -31,22 +31,30 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                permissionsCard
-                shortcutsCard
-                audioCard
-                aiSectionCard
-                storageCard
-            }
-            .padding(24)
-            .padding(.top, -10)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Form {
+            privacySection
+            permissionsSection
+            shortcutsSection
+            audioSection
+            aiSection
+            storageSection
+            uninstallSection
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay { WipeConfirmationOverlay(viewModel: viewModel) }
+        .formStyle(.grouped)
+        .navigationTitle("Settings")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Setup & Permissions…", systemImage: "checklist") { actions.openOnboarding() }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityLabel("Open setup and permissions")
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { viewModel.showWipeConfirmation },
+            set: { if !$0 { viewModel.cancelWipe() } }
+        )) {
+            WipeConfirmationSheet(viewModel: viewModel)
+        }
         .onAppear {
             // Reflect the live app privacy state (e.g. after onboarding or validation).
             viewModel.privacyStatus = model.privacyStatus
@@ -65,89 +73,57 @@ public struct SettingsView: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Settings")
-                        .font(EditorialPaper.displayTitle(26))
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    Text("Everything runs locally on this Mac unless you explicitly validate and enable a BYO provider.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 12)
-                PaperButton("Setup & Permissions…", systemImage: "checklist", role: .secondary) {
-                    actions.openOnboarding()
-                }
-                .accessibilityLabel("Open setup and permissions")
-            }
-            PrivacyPillView(status: viewModel.privacyStatus)
-                .accessibilityLabel("Privacy status: \(viewModel.privacyStatus.pillText)")
+    private var privacySection: some View {
+        Section {
+            LabeledContent("Processing") { PrivacyPillView(status: viewModel.privacyStatus) }
+        } footer: {
+            footer("Everything runs on this Mac unless you add and validate your own provider below.")
         }
     }
 
-    private var permissionsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Permissions")
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: listenerIcon)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(listenerStatusColor)
-                    .accessibilityHidden(true)
-                Text(listenerStatusText)
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(listenerStatusColor)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
+    // MARK: - Permissions
+
+    private var permissionsSection: some View {
+        Section {
+            Label(listenerStatusText, systemImage: listenerIcon)
+                .foregroundStyle(listenerStatusColor)
+                .fixedSize(horizontal: false, vertical: true)
             ForEach(PermissionKind.allCases) { kind in
                 let state = permissions.state(for: kind)
                 if state == .limited {
                     limitedPermissionRow(kind: kind, state: state)
                 } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: state == .granted ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textMuted)
-                            .accessibilityHidden(true)
-                        Text(kind.title)
-                            .font(EditorialPaper.label)
-                            .foregroundStyle(EditorialPaper.textPrimary)
-                        Spacer(minLength: 8)
-                        Text(permissionLabel(kind: kind, state: state))
-                            .font(EditorialPaper.caption)
-                            .foregroundStyle(state == .granted ? EditorialPaper.brandTeal : EditorialPaper.textSecondary)
-                        PaperButton("Open Settings", role: .secondary) {
-                            NSWorkspace.shared.open(kind.settingsDeepLink)
+                    LabeledContent(kind.title) {
+                        HStack(spacing: 10) {
+                            Text(permissionLabel(kind: kind, state: state))
+                            if state == .granted {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(EditorialPaper.brandTeal)
+                                    .accessibilityHidden(true)
+                            } else {
+                                Button("Open Settings") { NSWorkspace.shared.open(kind.settingsDeepLink) }
+                                    .accessibilityLabel("Open \(kind.title) settings")
+                            }
                         }
-                        .accessibilityLabel("Open \(kind.title) settings")
                     }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("\(kind.title): \(permissionLabel(kind: kind, state: state))")
                 }
             }
-            Text(systemSettingsHint)
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            GlassCluster(spacing: 8) {
+            LabeledContent("After changing a permission") {
                 HStack(spacing: 8) {
-                    PaperButton("Show App in Finder", systemImage: "folder", role: .secondary) {
-                        AppRelauncher.revealAppInFinder()
-                    }
-                    .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
-                    PaperButton("Restart Open Wispr", systemImage: "arrow.clockwise", role: .secondary) {
-                        AppRelauncher.restartIfAppBundle()
-                    }
-                    .accessibilityLabel("Restart Open Wispr to apply permissions")
+                    Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
+                        .accessibilityLabel("Show Open Wispr in Finder to add it in System Settings")
+                    Button("Restart Open Wispr") { AppRelauncher.restartIfAppBundle() }
+                        .accessibilityLabel("Restart Open Wispr to apply permissions")
                 }
+            }
+        } header: {
+            Text("Permissions")
+        } footer: {
+            // The long recovery instructions only matter while something is missing.
+            if !model.hotkeyListenerActive || accessibilityLimited {
+                footer(systemSettingsHint)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
     }
 
     private var accessibilityLimited: Bool { permissions.accessibility == .limited }
@@ -179,7 +155,7 @@ public struct SettingsView: View {
             }
             GuidanceStepsCallout(accessibilityLabel: "How to allow all apps: \(ControlPermission.guidance)")
             HStack(spacing: 8) {
-                PaperButton("Allow All Apps…", systemImage: "gearshape", role: .primary) {
+                PaperButton("Allow All Apps…", role: .primary) {
                     NSWorkspace.shared.open(kind.settingsDeepLink)
                 }
                 .accessibilityLabel("Allow all apps for \(kind.title)")
@@ -232,334 +208,215 @@ public struct SettingsView: View {
         }
     }
 
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(EditorialPaper.sectionHeading)
-            .foregroundStyle(EditorialPaper.textPrimary)
+    private func footer(_ text: String) -> some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ label: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(label)
-                .font(EditorialPaper.label)
-                .foregroundStyle(EditorialPaper.textPrimary)
-            Spacer(minLength: 12)
-            control()
-        }
-        .accessibilityElement(children: .contain)
+    /// Row title with secondary explanatory text, as in System Settings.
+    @ViewBuilder
+    private func rowLabel(_ title: String, _ detail: String) -> some View {
+        Text(title)
+        Text(detail)
     }
 
     // MARK: - Shortcuts & Dictation
 
-    private var shortcutsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Shortcuts & Dictation")
-            row("Activation mode") {
-                Picker("Activation mode", selection: Binding(
-                    get: { viewModel.activationMode },
-                    set: { viewModel.setActivationMode($0) }
-                )) {
-                    ForEach(ActivationMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+    private var shortcutsSection: some View {
+        Section("Shortcuts & Dictation") {
+            Picker("Activation mode", selection: Binding(
+                get: { viewModel.activationMode },
+                set: { viewModel.setActivationMode($0) }
+            )) {
+                ForEach(ActivationMode.allCases, id: \.self) { mode in
+                    Text(mode.title).tag(mode)
                 }
-                .labelsHidden()
-                .frame(width: 180, alignment: .trailing)
-                .accessibilityLabel("Activation mode")
             }
-            row("Push-to-talk key") {
-                Picker("Push-to-talk key", selection: Binding(
-                    get: { viewModel.primaryKey },
-                    set: { viewModel.setPrimaryKey($0) }
-                )) {
-                    ForEach(PTTKey.allCases) { key in
-                        Text(key.displayName).tag(key)
-                    }
+            .accessibilityLabel("Activation mode")
+            Picker("Push-to-talk key", selection: Binding(
+                get: { viewModel.primaryKey },
+                set: { viewModel.setPrimaryKey($0) }
+            )) {
+                ForEach(PTTKey.allCases) { key in
+                    Text(key.displayName).tag(key)
                 }
-                .labelsHidden()
-                .frame(width: 180, alignment: .trailing)
-                .accessibilityLabel("Primary push-to-talk key")
             }
-            row("Second external key") {
-                Picker("Second external key", selection: Binding(
-                    get: { viewModel.secondaryKey },
-                    set: { viewModel.setSecondaryKey($0) }
-                )) {
-                    Text("None").tag(PTTKey?.none)
-                    ForEach(PTTKey.allCases.filter { $0 != viewModel.primaryKey }) { key in
-                        Text(key.displayName).tag(PTTKey?.some(key))
-                    }
+            .accessibilityLabel("Primary push-to-talk key")
+            Picker("Second external key", selection: Binding(
+                get: { viewModel.secondaryKey },
+                set: { viewModel.setSecondaryKey($0) }
+            )) {
+                Text("None").tag(PTTKey?.none)
+                ForEach(PTTKey.allCases.filter { $0 != viewModel.primaryKey }) { key in
+                    Text(key.displayName).tag(PTTKey?.some(key))
                 }
-                .labelsHidden()
-                .frame(width: 180, alignment: .trailing)
-                .accessibilityLabel("Second external push-to-talk key")
             }
+            .accessibilityLabel("Second external push-to-talk key")
             if viewModel.isAltGrWarningVisible {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(EditorialPaper.accentAmber)
-                    Text("Right Option is AltGr on ISO keyboards and may type special characters. Prefer Right ⌘ or F13–F19 if you use AltGr layouts.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.accentAmber)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentAmber)
-                .accessibilityLabel("ISO AltGr warning for Right Option")
+                Label("Right Option is AltGr on ISO keyboards and may type special characters. Prefer Right ⌘ or F13–F19 if you use AltGr layouts.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(EditorialPaper.accentAmber)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("ISO AltGr warning for Right Option")
             }
-            row("Paste-restore delay") {
+            LabeledContent {
                 HStack(spacing: 10) {
                     Slider(
                         value: Binding(
                             get: { Double(viewModel.pasteRestoreDelayMs) },
-                            set: { viewModel.setPasteRestoreDelay(Int($0.rounded())) }
+                            set: { viewModel.setPasteRestoreDelay(Int(($0 / 50).rounded()) * 50) }
                         ),
-                        in: 150...800,
-                        step: 50
+                        in: 150...800
                     )
-                    .frame(width: 200)
-                    .tint(EditorialPaper.brandTeal)
+                    .frame(width: 160)
                     .accessibilityLabel("Paste restore delay in milliseconds")
                     Text("\(viewModel.pasteRestoreDelayMs) ms")
-                        .font(EditorialPaper.timestamp)
-                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .monospacedDigit()
+                        .frame(width: 52, alignment: .trailing)
                 }
+            } label: {
+                rowLabel("Restore clipboard after", "How long to wait after pasting before your previous clipboard comes back. The default is 400 ms.")
             }
-            Text("After pasting, Open Wispr waits this long before restoring your clipboard — only if nothing else copied in the meantime. Default 400 ms (Electron/browser safe range 150–800 ms).")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            toggleRow("Instant zero-click meeting auto-start", isOn: viewModel.instantAutoStart) { viewModel.setInstantAutoStart($0) }
-            toggleRow("Hide Flow Bar during screen sharing", isOn: viewModel.hideFlowBarDuringScreenShare) { viewModel.setHideFlowBarDuringScreenShare($0) }
+            toggle("Start meeting recordings automatically", "Skips the 10-second countdown when a meeting is detected.", isOn: viewModel.instantAutoStart) { viewModel.setInstantAutoStart($0) }
+            toggle("Hide the Flow Bar while recording a meeting", "Keeps it out of view when you share your screen.", isOn: viewModel.hideFlowBarDuringScreenShare) { viewModel.setHideFlowBarDuringScreenShare($0) }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
     }
 
-    private func toggleRow(_ label: String, isOn: Bool, onChange: @escaping @MainActor (Bool) -> Void) -> some View {
+    private func toggle(_ title: String, _ detail: String, isOn: Bool, onChange: @escaping @MainActor (Bool) -> Void) -> some View {
         Toggle(isOn: Binding(get: { isOn }, set: { newValue in onChange(newValue) })) {
-            Text(label)
-                .font(EditorialPaper.label)
-                .foregroundStyle(EditorialPaper.textPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            rowLabel(title, detail)
         }
-        .toggleStyle(.switch)
-        .tint(EditorialPaper.brandTeal)
-        .accessibilityLabel(label)
     }
 
     // MARK: - Audio & Microphones
 
-    private var audioCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Audio & Microphones")
-            toggleRow("Prefer built-in Mac mic for push-to-talk", isOn: viewModel.preferBuiltInMicForPTT) { viewModel.setPreferBuiltInMic($0) }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Ordered mic priority")
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                if viewModel.micPriorityOrder.isEmpty {
-                    Text("No input devices detected right now. System Default will be used.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                } else {
-                    ForEach(Array(viewModel.micPriorityOrder.enumerated()), id: \.offset) { index, name in
-                        HStack(spacing: 8) {
-                            Text("\(index + 1).")
-                                .font(EditorialPaper.timestamp)
-                                .foregroundStyle(EditorialPaper.textSecondary)
-                            Text(name)
-                                .font(EditorialPaper.body)
-                                .foregroundStyle(EditorialPaper.textPrimary)
-                            Spacer(minLength: 8)
-                            PaperButton("Up", systemImage: "arrow.up", role: .ghost) {
+    private var audioSection: some View {
+        Section {
+            toggle("Prefer the built-in microphone for dictation", "Used for push-to-talk even when a headset is connected.", isOn: viewModel.preferBuiltInMicForPTT) { viewModel.setPreferBuiltInMic($0) }
+            if viewModel.micPriorityOrder.isEmpty {
+                LabeledContent("Microphone", value: "System Default")
+            } else {
+                ForEach(Array(viewModel.micPriorityOrder.enumerated()), id: \.offset) { index, name in
+                    LabeledContent("\(index + 1). \(name)") {
+                        HStack(spacing: 4) {
+                            Button("Move \(name) up", systemImage: "chevron.up") {
                                 viewModel.moveMicDevice(at: index, offset: -1)
                             }
                             .disabled(index == 0)
-                            .opacity(index == 0 ? 0.4 : 1)
-                            .accessibilityLabel("Move \(name) up")
-                            PaperButton("Down", systemImage: "arrow.down", role: .ghost) {
+                            Button("Move \(name) down", systemImage: "chevron.down") {
                                 viewModel.moveMicDevice(at: index, offset: 1)
                             }
                             .disabled(index == viewModel.micPriorityOrder.count - 1)
-                            .opacity(index == viewModel.micPriorityOrder.count - 1 ? 0.4 : 1)
-                            .accessibilityLabel("Move \(name) down")
                         }
-                        .padding(.vertical, 3)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
                     }
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
+        } header: {
+            Text("Microphones")
+        } footer: {
+            footer("Open Wispr uses the first microphone in this list that is connected.")
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
     }
 
     // MARK: - AI Processing & Optional BYO API
 
-    private var aiSectionCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("AI Processing & Optional BYO API")
-            toggleRow("Raw ASR only for dictation", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
-            Text("Skips Qwen3-4B cleanup for the fastest dictation (< 200 ms) and still applies your Personal Dictionary.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            row("Meeting Summary provider") {
-                Picker("Meeting Summary provider", selection: Binding(
-                    get: { viewModel.summaryProviderSelection },
-                    set: { viewModel.setSummaryProviderSelection($0) }
-                )) {
-                    ForEach(BYOProviderSelection.allCases) { selection in
-                        Text(selection.title).tag(selection)
-                    }
+    @ViewBuilder
+    private var aiSection: some View {
+        Section("AI Processing") {
+            toggle("Skip AI cleanup for dictation", "Fastest option. Text is inserted as transcribed, and your dictionary still applies.", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
+            Picker("Meeting summaries", selection: Binding(
+                get: { viewModel.summaryProviderSelection },
+                set: { viewModel.setSummaryProviderSelection($0) }
+            )) {
+                ForEach(BYOProviderSelection.allCases) { selection in
+                    Text(selection.title).tag(selection)
                 }
-                .labelsHidden()
-                .frame(width: 220, alignment: .trailing)
-                .accessibilityLabel("Meeting Summary provider")
             }
-            row("Dictation Cleanup provider") {
-                Picker("Dictation Cleanup provider", selection: Binding(
-                    get: { viewModel.dictationProviderSelection },
-                    set: { viewModel.setDictationProviderSelection($0) }
-                )) {
-                    ForEach(BYOProviderSelection.allCases) { selection in
-                        Text(selection.title).tag(selection)
-                    }
+            .accessibilityLabel("Meeting Summary provider")
+            Picker("Dictation cleanup", selection: Binding(
+                get: { viewModel.dictationProviderSelection },
+                set: { viewModel.setDictationProviderSelection($0) }
+            )) {
+                ForEach(BYOProviderSelection.allCases) { selection in
+                    Text(selection.title).tag(selection)
                 }
-                .labelsHidden()
-                .frame(width: 220, alignment: .trailing)
-                .accessibilityLabel("Dictation Cleanup provider")
             }
-            BYOSettingsSection(viewModel: viewModel)
+            .accessibilityLabel("Dictation Cleanup provider")
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
+        BYOSettingsSection(viewModel: viewModel)
     }
 
-    // MARK: - Privacy, Retention & Storage
+    // MARK: - Storage
 
-    private var storageCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Privacy, Retention & Storage")
-            row("Audio retention") {
-                Picker("Audio retention", selection: Binding(
-                    get: { viewModel.audioRetention },
-                    set: { viewModel.setAudioRetention($0) }
-                )) {
-                    ForEach(AudioRetentionPolicy.allCases) { policy in
-                        Text(policy.title).tag(policy)
-                    }
+    @ViewBuilder
+    private var storageSection: some View {
+        Section("Storage") {
+            Picker(selection: Binding(
+                get: { viewModel.audioRetention },
+                set: { viewModel.setAudioRetention($0) }
+            )) {
+                ForEach(AudioRetentionPolicy.allCases) { policy in
+                    Text(policy.title).tag(policy)
                 }
-                .labelsHidden()
-                .frame(width: 220, alignment: .trailing)
-                .accessibilityLabel("Raw meeting audio retention policy")
+            } label: {
+                rowLabel("Keep meeting audio", "Transcripts stay until you delete them.")
             }
-            Text("SQLite transcripts always stay until you delete them. Raw audio (16 kHz CAF chunks) is removed automatically according to this policy.")
-                .font(EditorialPaper.caption)
-                .foregroundStyle(EditorialPaper.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Obsidian auto-export folder (optional)")
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(EditorialPaper.textPrimary)
+            .accessibilityLabel("Raw meeting audio retention policy")
+            LabeledContent {
                 HStack(spacing: 8) {
-                    PaperTextField(placeholder: "Choose a folder for one-way .md export", text: Binding(
-                        get: { viewModel.obsidianFolder },
-                        set: { viewModel.setObsidianFolder($0) }
-                    ))
-                    .accessibilityLabel("Obsidian auto-export folder path")
-                    PaperButton("Choose…", systemImage: "folder", role: .secondary) {
-                        chooseObsidianFolder()
-                    }
                     if !viewModel.obsidianFolder.isEmpty {
-                        PaperButton("Clear", role: .ghost) {
-                            viewModel.clearObsidianFolder()
-                        }
+                        Text(viewModel.obsidianFolder)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(viewModel.obsidianFolder)
+                        Button("Clear") { viewModel.clearObsidianFolder() }
                     }
+                    Button("Choose…") { chooseObsidianFolder() }
                 }
-                Text("Finished meetings write sanitized Markdown here on completion. One-way only — SQLite stays authoritative.")
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+            } label: {
+                rowLabel("Obsidian export folder", "Finished meetings are saved here as Markdown.")
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Saved local voiceprints")
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                if viewModel.savedVoiceprints.isEmpty {
-                    Text("No saved voices. Opt in with “Remember voice locally” when naming a speaker.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(viewModel.savedVoiceprints) { voiceprint in
-                            HStack(spacing: 6) {
-                                Text(voiceprint.displayName)
-                                    .font(EditorialPaper.caption)
-                                    .foregroundStyle(EditorialPaper.namedFg)
-                                Text("· \(voiceprint.sampleCount) sample\(voiceprint.sampleCount == 1 ? "" : "s")")
-                                    .font(EditorialPaper.caption)
-                                    .foregroundStyle(EditorialPaper.textMuted)
-                                PaperButton("Forget ×", role: .ghost) {
-                                    viewModel.forgetVoiceprint(id: voiceprint.id)
-                                }
-                                .accessibilityLabel("Forget voiceprint \(voiceprint.displayName)")
-                            }
-                        }
-                    }
+            LabeledContent("Storage used") {
+                HStack(spacing: 10) {
+                    Text(viewModel.footprintLabel)
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([viewModel.dataRoot]) }
                 }
-            }
-
-            HStack(spacing: 10) {
-                Text("Local storage: \(viewModel.footprintLabel)")
-                    .font(EditorialPaper.label)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Spacer()
-                PaperButton("Reveal Storage Folder", systemImage: "folder", role: .secondary) {
-                    NSWorkspace.shared.activateFileViewerSelecting([viewModel.dataRoot])
-                }
-            }
-            .padding(10)
-            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
-
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Uninstall / Wipe All Data")
-                        .font(EditorialPaper.label)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                    Text("Removes downloaded models, SQLite database, meeting audio, BYO keys in Keychain, preferences, and the Login Item.")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 12)
-                PaperButton("Uninstall / Wipe All Data", systemImage: "trash", role: .dangerQuiet) {
-                    viewModel.requestWipe()
-                }
-                .accessibilityLabel("Uninstall Open Wispr and wipe all data")
-            }
-            .padding(12)
-            .glassContentSurface(cornerRadius: GlassDesign.calloutRadius, tint: EditorialPaper.accentDangerText)
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.accentDangerText)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .paperCard()
+        Section("Saved Voices") {
+            if viewModel.savedVoiceprints.isEmpty {
+                Text("No saved voices. Turn on “Remember voice locally” when you name a speaker.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(viewModel.savedVoiceprints) { voiceprint in
+                LabeledContent {
+                    Button("Forget") { viewModel.forgetVoiceprint(id: voiceprint.id) }
+                        .accessibilityLabel("Forget voiceprint \(voiceprint.displayName)")
+                } label: {
+                    rowLabel(voiceprint.displayName, "\(voiceprint.sampleCount) sample\(voiceprint.sampleCount == 1 ? "" : "s")")
+                }
+            }
+        }
+    }
+
+    private var uninstallSection: some View {
+        Section {
+            LabeledContent {
+                Button("Erase…", role: .destructive) { viewModel.requestWipe() }
+                    .foregroundStyle(EditorialPaper.accentDangerText)
+                    .accessibilityLabel("Uninstall Open Wispr and wipe all data")
+            } label: {
+                rowLabel("Uninstall and erase all data", "Removes models, meetings, audio, saved API keys, preferences and the login item.")
+            }
+        } footer: {
+            if let error = viewModel.errorMessage {
+                Text(error).foregroundStyle(EditorialPaper.accentDangerText)
+            }
+        }
     }
 
     private func chooseObsidianFolder() {

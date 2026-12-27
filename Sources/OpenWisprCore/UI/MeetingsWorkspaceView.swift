@@ -5,45 +5,83 @@ public enum MeetingDetailTab: String, Sendable {
     case transcript
 }
 
-/// `VIEW-04` — Meetings Workspace: recovery banners, `⌘K` FTS5 search + platform
-/// filter chips, chronological list, and the summary/transcript detail pane.
+/// `VIEW-04` — Meetings Workspace: recovery banners, `⌘K` FTS5 toolbar search and
+/// platform filter, chronological list, and the summary/transcript detail pane.
 public struct MeetingsWorkspaceView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
 
-    @State private var results = MeetingSearchResultSet(hits: [], query: "", platform: nil)
+    @State private var results: MeetingSearchResultSet
     @State private var detailTab: MeetingDetailTab = .summary
     @State private var highlightedTurnID: String?
-    @FocusState private var searchFocused: Bool
+    @Binding private var searchPresented: Bool
 
-    public init(model: AppModel, actions: AppActions) {
+    public init(model: AppModel, actions: AppActions, searchPresented: Binding<Bool>) {
         self.model = model
         self.actions = actions
+        self._searchPresented = searchPresented
+        // Rows must exist on first render or the list drops the selected highlight.
+        self._results = State(initialValue: Self.search(model))
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            RecoveryBannersView(banners: model.recoveryBanners) { action in
-                actions.handleRecoveryAction(action)
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    RecoveryBannersView(banners: model.recoveryBanners) { action in
+                        actions.handleRecoveryAction(action)
+                    }
+                    meetingAlertStrip
+                }
             }
-            meetingAlertStrip
-            header
-            searchBar
-            Rectangle().fill(EditorialPaper.glassStroke).frame(height: 1)
-            content
+            .navigationTitle("Meetings")
+            .navigationSubtitle(subtitle)
+            .searchable(text: $model.searchQuery, isPresented: $searchPresented, placement: .toolbar, prompt: "Search meetings")
+            .toolbar { toolbarItems }
+            .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection() }
+            .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
+            .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
+            .onChange(of: model.meetings.count) { _, _ in performSearch(); validateSelection() }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Picker("Show", selection: $model.platformFilter) {
+                    Text("All Meetings").tag(MeetingPlatform?.none)
+                    ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
+                        Text(platform.rawValue).tag(MeetingPlatform?.some(platform))
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Filter", systemImage: model.platformFilter == nil
+                    ? "line.3.horizontal.decrease"
+                    : "line.3.horizontal.decrease.circle.fill")
+            }
+            .help("Filter by meeting app")
+            .accessibilityValue(model.platformFilter?.rawValue ?? "All Meetings")
         }
-        .onAppear { performSearch() }
-        .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection() }
-        .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
-        .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
-        .onChange(of: model.meetings.count) { _, _ in performSearch(); validateSelection() }
-        .onChange(of: model.searchFocusRequest) { _, _ in
-            model.selectedSection = .meetings
-            searchFocused = true
+        ToolbarItem(placement: .primaryAction) {
+            if model.isRecordingMeeting {
+                Button("Stop Recording", systemImage: "stop.fill") { actions.stopRecording() }
+                    .labelStyle(.titleAndIcon)
+                    .tint(EditorialPaper.dangerFill)
+                    .modifier(ProminentToolbarButton())
+                    .accessibilityLabel("Stop recording meeting")
+            } else {
+                Button("Record", systemImage: "record.circle") { actions.startRecording() }
+                    .labelStyle(.titleAndIcon)
+                    .tint(EditorialPaper.brandFill)
+                    .modifier(ProminentToolbarButton())
+                    .help("Record a meeting")
+                    .accessibilityLabel("Start recording a meeting")
+            }
         }
     }
 
-    // MARK: - Header / alert / search
+    // MARK: - Alert
 
     @ViewBuilder
     private var meetingAlertStrip: some View {
@@ -67,100 +105,15 @@ public struct MeetingsWorkspaceView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Meetings")
-                    .font(EditorialPaper.displayTitle(26))
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                Text(subtitle)
-                    .font(EditorialPaper.caption)
-                    .foregroundStyle(EditorialPaper.textSecondary)
-            }
-            Spacer(minLength: 12)
-            if model.isRecordingMeeting {
-                PaperButton("Stop Recording", systemImage: "stop.fill", role: .danger) {
-                    actions.stopRecording()
-                }
-                .accessibilityLabel("Stop recording meeting")
-            } else {
-                PaperButton("Record Meeting", systemImage: "plus", role: .primary) {
-                    actions.startRecording()
-                }
-                .accessibilityLabel("Start recording a meeting")
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 14)
-        .padding(.bottom, 14)
-    }
-
     private var subtitle: String {
         if model.isRecordingMeeting {
-            return "● Recording — everything stays on this Mac"
+            return "Recording — everything stays on this Mac"
+        }
+        if !results.query.isEmpty {
+            return "\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")"
         }
         let count = model.meetings.count
-        return count == 1 ? "1 meeting stored locally" : "\(count) meetings stored locally"
-    }
-
-    private var searchBar: some View {
-        GlassCluster(spacing: 6) {
-            HStack(spacing: 8) {
-                searchField
-                    .padding(.trailing, 4)
-                FilterChip(title: "All", isSelected: model.platformFilter == nil) {
-                    model.platformFilter = nil
-                }
-                ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
-                    FilterChip(title: platform.rawValue, isSelected: model.platformFilter == platform) {
-                        model.platformFilter = platform
-                    }
-                }
-                Spacer(minLength: 0)
-                if !results.query.isEmpty {
-                    Text("\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")")
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .accessibilityLabel("\(results.hits.count) search matches")
-                }
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 14)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(EditorialPaper.textSecondary)
-                .accessibilityHidden(true)
-            TextField("", text: $model.searchQuery)
-            .textFieldStyle(.plain)
-            .font(EditorialPaper.label)
-            .foregroundStyle(EditorialPaper.textPrimary)
-            .readablePrompt("Search meetings (⌘K)", isVisible: model.searchQuery.isEmpty, font: EditorialPaper.label)
-            .focused($searchFocused)
-            .onSubmit { performSearch() }
-            .accessibilityLabel("Search meetings")
-            if !model.searchQuery.isEmpty {
-                Button {
-                    model.searchQuery = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-        .frame(maxWidth: 260)
-        .glassCapsuleChrome(interactive: true)
-        .glassCapsuleFocusRing(searchFocused)
+        return count == 1 ? "1 meeting" : "\(count) meetings"
     }
 
     // MARK: - Content
@@ -188,24 +141,21 @@ public struct MeetingsWorkspaceView: View {
             )
         } else {
             HStack(spacing: 0) {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(results.hits, id: \.meeting.id) { hit in
-                            WorkspaceMeetingRow(
-                                meeting: hit.meeting,
-                                isSelected: model.selectedMeetingID == hit.meeting.id,
-                                matchedText: hit.matchedTurnText,
-                                recordingStartedAt: model.selectedMeetingID == hit.meeting.id ? model.recordingStartedAt : nil
-                            ) {
-                                select(hit: hit)
-                            }
-                        }
+                List(selection: Binding<String?>(
+                    get: { model.selectedMeetingID },
+                    set: { id in
+                        guard let hit = results.hits.first(where: { $0.meeting.id == id }) else { return }
+                        select(hit: hit)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
+                )) {
+                    ForEach(results.hits, id: \.meeting.id) { hit in
+                        MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, recordingStartedAt: model.recordingStartedAt)
+                            .tag(hit.meeting.id)
+                    }
                 }
-                .frame(width: 288)
-                Rectangle().fill(EditorialPaper.glassStroke).frame(width: 1)
+                .listStyle(.inset)
+                .frame(width: 280)
+                Divider()
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -237,17 +187,18 @@ public struct MeetingsWorkspaceView: View {
     // MARK: - Search & selection
 
     private func performSearch() {
-        if let database = model.database {
-            let service = MeetingSearchService(database: database)
-            if let set = try? service.search(query: model.searchQuery, platform: model.platformFilter) {
-                results = set
-                return
-            }
+        results = Self.search(model)
+    }
+
+    private static func search(_ model: AppModel) -> MeetingSearchResultSet {
+        if let database = model.database,
+           let set = try? MeetingSearchService(database: database).search(query: model.searchQuery, platform: model.platformFilter) {
+            return set
         }
         let filtered = model.visibleMeetings().map {
             MeetingSearchHit(meeting: $0, snippet: nil, matchedTurnID: nil, matchedTurnText: nil)
         }
-        results = MeetingSearchResultSet(hits: filtered, query: model.searchQuery, platform: model.platformFilter)
+        return MeetingSearchResultSet(hits: filtered, query: model.searchQuery, platform: model.platformFilter)
     }
 
     private func validateSelection() {
@@ -271,88 +222,59 @@ public struct MeetingsWorkspaceView: View {
 }
 
 /// Chronological meetings list row with optional search-match snippet.
-public struct WorkspaceMeetingRow: View {
-    private let meeting: Meeting
-    private let isSelected: Bool
-    private let matchedText: String?
-    private let recordingStartedAt: Date?
-    private let action: () -> Void
+private struct MeetingRow: View {
+    let meeting: Meeting
+    let matchedText: String?
+    let recordingStartedAt: Date?
 
-    public init(
-        meeting: Meeting,
-        isSelected: Bool,
-        matchedText: String? = nil,
-        recordingStartedAt: Date? = nil,
-        action: @escaping () -> Void
-    ) {
-        self.meeting = meeting
-        self.isSelected = isSelected
-        self.matchedText = matchedText
-        self.recordingStartedAt = recordingStartedAt
-        self.action = action
-    }
-
-    public var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    if meeting.statusValue == .recording {
-                        Circle().fill(EditorialPaper.accentCoral).frame(width: 7, height: 7)
-                        Text(recordingLabel)
-                            .font(EditorialPaper.timestamp)
-                            .foregroundStyle(EditorialPaper.accentDangerText)
-                    }
-                    Text(meeting.title)
-                        .font(EditorialPaper.bodyEmphasis)
-                        .foregroundStyle(EditorialPaper.textPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(meeting.title)
+                .font(.headline)
+                .lineLimit(2)
+            if meeting.statusValue == .recording {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Label(recordingLabel(at: context.date), systemImage: "record.circle.fill")
+                        .monospacedDigit()
+                        .foregroundStyle(EditorialPaper.accentDangerText)
                 }
-                HStack(spacing: 8) {
-                    PlatformBadge(platform: meeting.platformValue, plain: true)
-                    Text(DurationFormatter.meetingTimestamp(meeting.startedAt))
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                    if let duration = meeting.durationMs {
-                        Text(DurationFormatter.clock(duration))
-                            .font(EditorialPaper.timestamp)
-                            .foregroundStyle(EditorialPaper.textSecondary)
-                    }
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.9)
-                if let matchedText, !matchedText.isEmpty {
-                    Text(matchedText)
-                        .font(EditorialPaper.caption)
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(EditorialPaper.accentAmber.opacity(0.16))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(EditorialPaper.accentAmber.opacity(0.25), lineWidth: GlassDesign.borderWidth)
-                        )
-                }
+            } else {
+                Text(details)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .modifier(ListRowBackground(isSelected: isSelected))
-            .contentShape(RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous))
+            if let matchedText, !matchedText.isEmpty {
+                Text(matchedText)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
-        .buttonStyle(.plain)
+        .font(.subheadline)
+        .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(meeting.title), \(meeting.platform), \(DurationFormatter.meetingTimestamp(meeting.startedAt))\(matchedText.map { ", match: \($0)" } ?? "")")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private var recordingLabel: String {
-        guard let recordingStartedAt else { return "REC" }
-        let elapsed = Int64(Date().timeIntervalSince(recordingStartedAt) * 1000)
-        return "REC \(DurationFormatter.clock(elapsed))"
+    private var details: String {
+        var parts = [DurationFormatter.meetingTimestamp(meeting.startedAt)]
+        if let duration = meeting.durationMs { parts.append(DurationFormatter.shortDuration(duration)) }
+        parts.append(meeting.platformValue.rawValue)
+        return parts.joined(separator: " · ")
+    }
+
+    private func recordingLabel(at date: Date) -> String {
+        guard let recordingStartedAt else { return "Recording" }
+        return "Recording \(DurationFormatter.clock(Int64(date.timeIntervalSince(recordingStartedAt) * 1000)))"
+    }
+}
+
+/// Tinted Liquid Glass for the one primary toolbar action (macOS 26+).
+private struct ProminentToolbarButton: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
     }
 }
