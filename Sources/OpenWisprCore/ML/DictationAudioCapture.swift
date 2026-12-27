@@ -28,6 +28,9 @@ public final class DictationAudioCapture: @unchecked Sendable {
 
     private let buffer: ColdStartDictationBuffer
     private let engine = AVAudioEngine()
+    private var sink: AVAudioSinkNode?
+    /// Converts and stores audio off the real-time thread, in order.
+    private let queue = DispatchQueue(label: "com.openwispr.dictation-audio", qos: .userInteractive)
     private let targetFormat: AVAudioFormat
     private let converterLock = OSAllocatedUnfairLock<AVAudioConverter?>(initialState: nil)
     private let running = OSAllocatedUnfairLock<Bool>(initialState: false)
@@ -82,17 +85,23 @@ public final class DictationAudioCapture: @unchecked Sendable {
         let converter: AVAudioConverter? = needsConversion ? AVAudioConverter(from: inputFormat, to: targetFormat) : nil
         converterLock.withLock { $0 = converter }
 
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] pcmBuffer, _ in
-            self?.handleTap(pcmBuffer)
+        // A tap delivers about 100 ms at a time and drops the unfinished part on stop, which cuts off
+        // the last word. A sink node delivers every few milliseconds.
+        let sink = AVAudioSinkNode { [weak self] _, frameCount, list in
+            guard let self, let copy = Self.copy(list, frames: frameCount, format: inputFormat) else { return noErr }
+            self.queue.async { self.store(copy.buffer) }
+            return noErr
         }
+        self.sink = sink
+        engine.attach(sink)
+        engine.connect(inputNode, to: sink, format: inputFormat)
         engine.prepare()
         do {
             try engine.start()
             running.withLock { $0 = true }
             logger.log(.audioEngine, detail: "dictation capture started")
         } catch {
-            inputNode.removeTap(onBus: 0)
+            removeSink()
             converterLock.withLock { $0 = nil }
             buffer.cancel()
             logger.log(.audioEngine, detail: "dictation capture failed")
@@ -109,7 +118,6 @@ public final class DictationAudioCapture: @unchecked Sendable {
     /// Cancels capture and discards buffered audio (short tap / screen lock).
     public func cancel() {
         stopEngine()
-        let discarded = buffer.ringBuffer.count
         buffer.cancel()
     }
 
@@ -118,13 +126,53 @@ public final class DictationAudioCapture: @unchecked Sendable {
             converterLock.withLock { $0 = nil }
             return
         }
-        engine.inputNode.removeTap(onBus: 0)
         engine.stop()
+        removeSink()
+        queue.sync {} // Wait for the last sounds to be stored.
         running.withLock { $0 = false }
         converterLock.withLock { $0 = nil }
     }
 
-    private func handleTap(_ input: AVAudioPCMBuffer) {
+    /// Loudness of the last `count` slices of 50 ms, oldest first, from 0 (silence) to 1.
+    public func levels(_ count: Int) -> [CGFloat] {
+        Self.levels(of: buffer.ringBuffer.latest(count * Self.levelSlice), count: count)
+    }
+
+    static let levelSlice = Int(sampleRate / 20)
+
+    static func levels(of samples: [Float], count: Int) -> [CGFloat] {
+        (0..<count).map { index in
+            let end = samples.count - (count - 1 - index) * levelSlice
+            guard end > 0 else { return 0 }
+            let slice = samples[max(0, end - levelSlice)..<end]
+            let meanSquare = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
+            guard meanSquare > 0 else { return 0 }
+            // -55 dB is a quiet room, -20 dB is a clear voice close to the microphone.
+            return CGFloat(min(1, max(0, (10 * log10(meanSquare) + 55) / 35)))
+        }
+    }
+
+    private func removeSink() {
+        guard let sink else { return }
+        engine.disconnectNodeInput(sink)
+        engine.detach(sink)
+        self.sink = nil
+    }
+
+    private struct SendableBuffer: @unchecked Sendable { let buffer: AVAudioPCMBuffer }
+
+    private static func copy(_ list: UnsafePointer<AudioBufferList>, frames: AVAudioFrameCount, format: AVAudioFormat) -> SendableBuffer? {
+        guard frames > 0, let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        copy.frameLength = frames
+        let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: list))
+        for (from, to) in zip(source, UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)) {
+            guard let input = from.mData, let output = to.mData else { return nil }
+            memcpy(output, input, Int(min(from.mDataByteSize, to.mDataByteSize)))
+        }
+        return SendableBuffer(buffer: copy)
+    }
+
+    private func store(_ input: AVAudioPCMBuffer) {
         let converter = converterLock.withLock { $0 }
         if let converter {
             let ratio = targetFormat.sampleRate / input.format.sampleRate

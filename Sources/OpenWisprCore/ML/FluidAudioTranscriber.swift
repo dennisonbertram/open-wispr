@@ -65,8 +65,13 @@ public actor FluidAudioParakeetTranscriber: DictationTranscribing {
             activeUses -= 1
             touch()
         }
-        let result = try await box.manager.transcribe(samples, source: .microphone)
+        let result = try await box.manager.transcribe(Self.padded(samples), source: .microphone)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// FluidAudio refuses audio shorter than one second, so a quick "Yes" needs silence after it.
+    static func padded(_ samples: [Float]) -> [Float] {
+        samples + [Float](repeating: 0, count: max(0, 16_000 - samples.count))
     }
 
     public func prepare() async {

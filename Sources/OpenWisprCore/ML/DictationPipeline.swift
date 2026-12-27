@@ -126,9 +126,11 @@ public final class DictationPipeline: Sendable {
         }
         let entries = await dictionaryProvider()
         let activeEntries = Array(entries.prefix(PersonalDictionaryEngine.maxActiveEntries))
-        let rawCorrected = PersonalDictionaryEngine.apply(to: raw, entries: activeEntries)
+        // "Skip AI cleanup" means the words exactly as heard.
+        let tidied = rawOnly ? (text: raw, needsModel: false) : DictationTidier.tidy(raw, dictionary: activeEntries)
+        let rawCorrected = PersonalDictionaryEngine.apply(to: tidied.text, entries: activeEntries)
 
-        guard !rawOnly, let cleaner else {
+        guard tidied.needsModel, let cleaner else {
             return DictationResult(
                 rawText: raw,
                 cleanedText: rawCorrected,
@@ -141,7 +143,7 @@ public final class DictationPipeline: Sendable {
 
         let cleanedRaw: String
         do {
-            let cleaned = try await cleaner.clean(rawText: raw, dictionary: activeEntries)
+            let cleaned = try await cleaner.clean(rawText: tidied.text, dictionary: activeEntries)
             // Eject echoed `<dictionary>` / `<dictation>` wrapper blocks so tag
             // garbage can never be inserted; empty results hit `.emptyOutput`.
             cleanedRaw = MLXQwenCleaner.stripPromptWrapperTags(cleaned)
@@ -157,7 +159,12 @@ public final class DictationPipeline: Sendable {
             )
         }
 
-        switch PromptInjectionGuardrail.evaluate(raw: raw, cleaned: cleanedRaw) {
+        var decision = PromptInjectionGuardrail.evaluate(raw: tidied.text, cleaned: cleanedRaw)
+        if case let .accept(accepted) = decision,
+           let count = PromptInjectionGuardrail.newWords(raw: tidied.text, cleaned: accepted, dictionary: activeEntries) {
+            decision = .fallbackToRaw(.newWords(count))
+        }
+        switch decision {
         case let .accept(accepted):
             let final = PersonalDictionaryEngine.apply(to: accepted, entries: activeEntries)
             logger.log(.inference, detail: "llm cleanup accepted")

@@ -162,7 +162,7 @@ public struct SettingsView: View {
     private var listenerStatusText: String {
         if model.hotkeyListenerActive {
             if accessibilityLimited {
-                return "The shortcut works, but only in the apps you chose. To dictate anywhere, change OpenWispr to “Control your entire Mac and all apps” in System & App Protection Override."
+                return "The shortcut works, but only in the apps you chose. To dictate anywhere, choose “Override System Protections” for OpenWispr in System & App Protection Override."
             }
             return "Ready. Hold your push-to-talk key and speak."
         }
@@ -181,7 +181,7 @@ public struct SettingsView: View {
 
     private var systemSettingsHint: String {
         if ControlPermission.usesProtectionOverride {
-            return "Open System Settings → Privacy & Security → System & App Protection Override for accessibility (and Input Monitoring for the shortcut). OpenWispr is installed at \(Bundle.main.bundleURL.path). If it is listed under “Choose Apps”, change it to “Control your entire Mac and all apps” by removing it with “−” and re-adding it with “+” (choosing all apps), or add each app you dictate into. Then click Restart OpenWispr so the change takes effect."
+            return "\(ControlPermission.guidance) OpenWispr is installed at \(Bundle.main.bundleURL.path)."
         }
         return "If OpenWispr is missing from a System Settings list, click “+” and choose it at \(Bundle.main.bundleURL.path). Toggle the switch on, then click Restart OpenWispr so the change takes effect."
     }

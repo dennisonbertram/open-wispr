@@ -5,7 +5,7 @@ import Foundation
 public enum FlowBarState: Equatable, Sendable {
     case hidden
     case idle
-    case listening(levels: [CGFloat])
+    case listening
     case warming
     case processing
     case midMeetingPaused

@@ -582,7 +582,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertEqual(PermissionKind.accessibility.title, ControlPermission.settingsName)
         XCTAssertTrue(ControlPermission.guidance.contains("System & App Protection Override"))
         XCTAssertTrue(ControlPermission.guidance.contains("Choose Apps"))
-        XCTAssertTrue(ControlPermission.guidance.contains("Control your entire Mac and all apps"))
+        XCTAssertTrue(ControlPermission.guidance.contains("Override System Protections"))
     }
 
     func testLimitedAccessibilityIsNotCountedAsGranted() {

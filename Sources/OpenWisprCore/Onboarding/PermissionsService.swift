@@ -215,6 +215,8 @@ public struct SystemPermissionsService: PermissionsProviding {
             case .granted:
                 return true
             case .chosenAppsOnly, .notGranted:
+                // Shows no dialog, but asks macOS to list OpenWispr under Recently Requested.
+                _ = CGRequestPostEventAccess()
                 openSystemSettings(for: .accessibility)
                 return false
             }

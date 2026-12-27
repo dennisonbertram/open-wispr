@@ -331,7 +331,7 @@ public struct OnboardingView: View {
     private var listenerStatusText: String {
         if model.listenerActive {
             if model.accessibilityLimited {
-                return "Hold \(model.primaryPTTKey.title) and speak. This works only in the apps you chose. To dictate anywhere, change OpenWispr to “Control your entire Mac and all apps” in System & App Protection Override."
+                return "Hold \(model.primaryPTTKey.title) and speak. This works only in the apps you chose. To dictate anywhere, choose “Override System Protections” for OpenWispr in System & App Protection Override."
             }
             return "Ready. Hold \(model.primaryPTTKey.title) and speak."
         }

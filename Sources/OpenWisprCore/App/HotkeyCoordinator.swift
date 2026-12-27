@@ -91,7 +91,7 @@ public final class HotkeyCoordinator {
             // Capture begins immediately, before the ANE model wakes (REQ-004).
             let privateDuringMeeting = beginMeetingPrivateDictation()
             beginAudioCapture()
-            model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening(levels: [])
+            model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening
 
         case let .stopDictation(heldMs):
             endMeetingPrivateDictation()

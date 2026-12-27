@@ -487,6 +487,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             self?.prepareDictationModels()
             self?.logger.log(.audioEngine, detail: "ptt capture started")
         }
+        flowBar?.levels = { capture.levels($0) }
         hotkeyCoordinator.cancelAudioCapture = {
             capture.cancel()
         }
