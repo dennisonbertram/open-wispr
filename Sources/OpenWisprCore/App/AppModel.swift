@@ -51,6 +51,8 @@ public final class AppModel: ObservableObject {
     @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
+    /// Loudness of the meeting being recorded.
+    public var liveLevels: () -> VoiceLevels = { VoiceLevels() }
     public var lastDictation: String? { dictations.first?.text }
     @Published public var activeMicrophoneName: String = "System Default"
 

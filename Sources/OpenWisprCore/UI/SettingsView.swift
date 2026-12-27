@@ -9,6 +9,7 @@ public struct SettingsView: View {
     @StateObject private var viewModel: SettingsViewModel
     @State private var permissions = TCCPreflightResult()
     @State private var showsAdvanced = false
+    @EnvironmentObject private var landscape: LandscapeState
     private let permissionTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
     public init(model: AppModel, actions: AppActions) {
@@ -34,6 +35,7 @@ public struct SettingsView: View {
 
     public var body: some View {
         Form {
+            Section {} header: { LandscapeSpace(state: landscape, height: 96) }
             permissionsSection
             shortcutsSection
             audioSection
@@ -43,6 +45,7 @@ public struct SettingsView: View {
             uninstallSection
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .navigationTitle("Settings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -58,6 +61,8 @@ public struct SettingsView: View {
             WipeConfirmationSheet(viewModel: viewModel, waitForModelLoading: actions.waitForModelLoading)
         }
         .onAppear {
+            landscape.start = 0
+            landscape.show(VoiceMap(dictations: model.dictations))
             // Reflect the live app privacy state (e.g. after onboarding or validation).
             viewModel.privacyStatus = model.privacyStatus
             viewModel.refresh()
@@ -113,6 +118,9 @@ public struct SettingsView: View {
             }
         } header: {
             Text("Permissions")
+                // Matches the other headings; the system makes the first one smaller.
+                .font(.headline)
+                .foregroundStyle(EditorialPaper.textPrimary)
         } footer: {
             if needsPermissionHelp { footer(systemSettingsHint) }
         }

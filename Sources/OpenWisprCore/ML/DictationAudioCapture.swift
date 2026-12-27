@@ -170,9 +170,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
             guard end > 0 else { return 0 }
             let slice = samples[max(0, end - levelSlice)..<end]
             let meanSquare = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
-            guard meanSquare > 0 else { return 0 }
-            // -55 dB is a quiet room, -12 dB is a loud voice close to the microphone.
-            return CGFloat(min(1, max(0, (10 * log10(meanSquare) + 55) / 43)))
+            return CGFloat(VoiceLevels.level(meanSquare: meanSquare))
         }
     }
 

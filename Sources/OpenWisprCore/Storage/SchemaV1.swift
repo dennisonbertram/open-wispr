@@ -189,7 +189,7 @@ public enum SchemaV1 {
 
 public enum SchemaMigrations {
     /// Latest schema version shipped by this build.
-    public static let currentVersion = 3
+    public static let currentVersion = 4
 
     public static let all: [SchemaMigration] = [
         SchemaMigration(version: SchemaV1.version, name: "v1_initial") { db in
@@ -208,6 +208,16 @@ public enum SchemaMigrations {
             // Older rows never recorded whether the text was inserted, so they are not flagged.
             try db.execute(sql: "ALTER TABLE dictations ADD COLUMN was_inserted INTEGER NOT NULL DEFAULT 1")
             try db.execute(sql: "ALTER TABLE dictations ADD COLUMN raw_text TEXT")
+        },
+        SchemaMigration(version: 4, name: "v4_meeting_levels") { db in
+            // Separate from `meetings`, where every update rebuilds the search index.
+            try db.execute(sql: """
+            CREATE TABLE meeting_levels (
+                meeting_id TEXT PRIMARY KEY NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+                you BLOB NOT NULL,
+                remote BLOB NOT NULL
+            )
+            """)
         }
     ]
 }

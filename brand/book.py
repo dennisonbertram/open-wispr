@@ -131,7 +131,7 @@ def pages():
     add("lilac", '''<h2 style="color:#034F46">The app stays quiet</h2>
 <img src="book/app-light.png" alt="Meetings in light mode" class="abs" style="left:96px;top:236px;width:900px;filter:drop-shadow(0 24px 40px #06231F40)">
 <img src="book/app-dark.png" alt="History in dark mode" class="abs" style="left:560px;top:470px;width:900px;filter:drop-shadow(0 24px 40px #06231F59)">
-<div class="abs" style="left:1050px;top:236px;width:460px"><p>Use native macOS controls and let the system supply the glass. Teal marks the one main action. Coral means recording; errors are red and warnings amber. Lilac stays outside the window.</p></div>''')
+<div class="abs" style="left:1050px;top:236px;width:460px"><p>Use native macOS controls and let the system supply the glass. Teal marks the one main action. Coral means recording; errors are red and warnings amber. Lilac appears in the window only as light in the voice landscape and as a speaker’s colour, never on controls.</p></div>''')
 
     add("teal", f'''<div class="abs" style="left:96px;top:88px;width:660px;height:724px;border-radius:32px;background:#D9CFFA;color:#034F46;padding:52px;display:flex;flex-direction:column;justify-content:space-between">{logo(style="width:150px")}<div><h2 style="font-size:100px">{rise("Talk instead")}<br>{rise("of type.")}</h2></div></div>
 <div class="abs" style="left:796px;top:88px;width:708px;height:372px;border-radius:32px;overflow:hidden"><img src="social-card.png" alt="Social card" style="width:100%;display:block"></div>

@@ -8,6 +8,7 @@ public struct DictionaryView: View {
 
     @State private var filterText = ""
     @State private var isAdding = false
+    @EnvironmentObject private var landscape: LandscapeState
 
     public init(model: AppModel) {
         self.model = model
@@ -26,7 +27,11 @@ public struct DictionaryView: View {
                 }
             }
             .sheet(isPresented: $isAdding) { AddTermSheet(model: model) }
-            .onAppear { model.reloadDictionary() }
+            .onAppear {
+                model.reloadDictionary()
+                landscape.start = 0
+                landscape.show(VoiceMap(dictations: model.dictations))
+            }
     }
 
     @ViewBuilder
@@ -40,6 +45,7 @@ public struct DictionaryView: View {
                 role: .primary,
                 action: { isAdding = true }
             )
+            .landscapeAbove(landscape)
         } else if filteredEntries.isEmpty {
             EmptyStateView(
                 symbol: "magnifyingglass",
@@ -49,25 +55,51 @@ public struct DictionaryView: View {
                 action: { filterText = "" }
             )
         } else {
-            Table(filteredEntries) {
-                TableColumn("Write") { entry in
-                    Text(entry.replacement).fontWeight(.medium)
+            let entries = filteredEntries
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    LandscapeSpace(state: landscape, height: 124)
+                    columns(write: Text("Write"), say: Text("When you say"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .padding(.bottom, 4)
+                    ForEach(entries) { entry in
+                        if entry.id != entries.first?.id { Divider() }
+                        row(entry)
+                    }
                 }
-                TableColumn("When you say") { entry in
-                    Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
-                        .foregroundStyle(.secondary)
-                }
-                TableColumn("") { entry in
-                    Button("Remove \(entry.replacement)", systemImage: "trash") { removeEntry(entry) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                        .help("Remove \(entry.replacement)")
-                }
-                .width(32)
+                .frame(maxWidth: 720, alignment: .leading)
+                .padding(.horizontal, 32)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .alternatingRowBackgrounds(.disabled)
         }
+    }
+
+    private func columns(write: some View, say: some View) -> some View {
+        HStack(spacing: 16) {
+            write.frame(maxWidth: .infinity, alignment: .leading)
+            say.frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 24, height: 1)
+        }
+    }
+
+    private func row(_ entry: DictionaryEntry) -> some View {
+        columns(
+            write: Text(entry.replacement).font(.system(size: 16, weight: .semibold)).foregroundStyle(EditorialPaper.textPrimary),
+            say: Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
+                .font(.system(size: 14))
+                .foregroundStyle(EditorialPaper.textSecondary)
+        )
+        .textSelection(.enabled)
+        .overlay(alignment: .trailing) {
+            Button("Remove \(entry.replacement)", systemImage: "trash") { removeEntry(entry) }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(EditorialPaper.textSecondary)
+                .help("Remove \(entry.replacement)")
+        }
+        .padding(.vertical, 12)
     }
 
     private var filteredEntries: [DictionaryEntry] {

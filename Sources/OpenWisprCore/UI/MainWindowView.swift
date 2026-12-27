@@ -6,6 +6,7 @@ public struct MainWindowView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
     @State private var searchPresented = false
+    @StateObject private var landscape = LandscapeState()
 
     public init(model: AppModel, actions: AppActions) {
         self.model = model
@@ -22,7 +23,9 @@ public struct MainWindowView: View {
                 // banner) is measured at its narrowest, reports a height taller than the
                 // window, and pushes the whole window's content out of view.
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .background { LandscapeBackdrop(state: landscape).ignoresSafeArea() }
         }
+        .environmentObject(landscape)
         .tint(EditorialPaper.brandTeal)
         .frame(minWidth: 900, minHeight: 640)
         // Handled here because ⌘K may arrive before the Meetings screen exists.

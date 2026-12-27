@@ -24,7 +24,13 @@ struct MeetingDetailPane: View {
     @State private var speakerModal: SpeakerModalContext?
     @State private var activeHighlightID: String?
     @State private var confirmDelete = false
+    @State private var timelineWidth: CGFloat = 0
+    @State private var map = VoiceMap()
+    /// The moment under the pointer, from 0 to 1.
+    @State private var pointed: CGFloat?
+    @EnvironmentObject private var landscape: LandscapeState
     private let liveTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
+    private let voiceTimer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     init(
         meetingID: String,
@@ -52,18 +58,21 @@ struct MeetingDetailPane: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    tabsRow
-                    if tab == .summary {
-                        summaryTab
-                    } else {
-                        transcriptTab
+                VStack(alignment: .leading, spacing: 0) {
+                    timeline
+                    VStack(alignment: .leading, spacing: 24) {
+                        header
+                        tabsRow
+                        if tab == .summary {
+                            summaryTab
+                        } else {
+                            transcriptTab
+                        }
                     }
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .padding([.horizontal, .bottom], 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: 680, alignment: .leading)
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onAppear {
                 load()
@@ -91,6 +100,15 @@ struct MeetingDetailPane: View {
             .onReceive(liveTimer) { _ in
                 if model.isRecordingMeeting { load() }
             }
+            .onReceive(voiceTimer) { _ in
+                if isLiveRecording { showLiveVoices() }
+            }
+            .onChange(of: pointed) { _, new in landscape.pointed = new }
+            .onDisappear { landscape.pointed = nil }
+            .onChange(of: activeHighlightID) { _, id in
+                guard let id, pointed != nil else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+            }
         }
         .toolbar { toolbarItems }
         .sheet(item: $speakerModal) { speakerSheet($0) }
@@ -114,28 +132,129 @@ struct MeetingDetailPane: View {
         meeting = try? database.meeting(id: meetingID)
         turns = (try? database.turns(meetingID: meetingID)) ?? []
         summary = MeetingSummary.decode(from: meeting?.summaryJSON)
+        if isLiveRecording {
+            showLiveVoices()
+        } else {
+            map = VoiceMap(turns: turns, levels: try? database.voiceLevels(meetingID: meetingID))
+            landscape.show(map)
+        }
+    }
+
+    private func showLiveVoices() {
+        map = VoiceMap(live: model.liveLevels())
+        landscape.show(map, animated: false)
+    }
+
+    // MARK: - Timeline
+
+    /// The part of the landscape above the title: point to see who spoke, click to read it.
+    private var timeline: some View {
+        LandscapeSpace(state: landscape, height: 190)
+            .overlay {
+                GeometryReader { geometry in
+                    if let pointed, let turn = turn(at: pointed) {
+                        let x = pointed * geometry.size.width
+                        Rectangle()
+                            .fill(LinearGradient(colors: [.clear, .primary.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 1.5)
+                            .offset(x: x)
+                        Text("\(turn.speakerName)  \(DurationFormatter.clock(Int64(pointed * CGFloat(map.durationMs))))")
+                            .font(.callout.weight(.medium))
+                            .monospacedDigit()
+                            .fixedSize()
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .glassCapsuleChrome()
+                            // Stays inside the window near the right edge.
+                            .alignmentGuide(.leading) { size in x + size.width + 12 > geometry.size.width ? size.width + 8 - x : -x - 8 }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .padding(.top, 4)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidth = $0 }
+            .onContinuousHover { phase in
+                guard case let .active(point) = phase, timelineWidth > 0, !isLiveRecording, !turns.isEmpty else {
+                    pointed = nil
+                    return
+                }
+                pointed = min(1, max(0, point.x / timelineWidth))
+            }
+            .onTapGesture {
+                guard let pointed, let turn = turn(at: pointed) else { return }
+                tab = .transcript
+                // The row does not exist until the transcript is showing.
+                DispatchQueue.main.async { activeHighlightID = turn.id }
+            }
+            .accessibilityHidden(true) // The transcript gives the same names, times and words.
+    }
+
+    /// Who was speaking then, or whoever spoke closest to it.
+    private func turn(at position: CGFloat) -> Turn? {
+        let ms = Int64(position * CGFloat(map.durationMs))
+        let voices = map.voices[min(VoiceMap.steps - 1, Int(position * CGFloat(VoiceMap.steps)))]
+        // When people talk over each other, the louder one wins.
+        func rank(_ turn: Turn) -> (Int64, Float) {
+            (max(turn.startMs - ms, ms - turn.endMs, 0), -(map.person(named: turn.speakerName).map { voices[$0] } ?? 0))
+        }
+        return turns.filter { $0.channelValue != .pause && !$0.text.isEmpty }.min { rank($0) < rank($1) }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(displayedMeeting.title)
-                .font(.title.bold())
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                PlatformBadge(platform: displayedMeeting.platformValue, plain: true)
-                Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
-                if isLiveRecording {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        RecordingStatus(startedAt: model.recordingStartedAt, now: context.date)
-                    }
-                } else if let duration = displayedMeeting.durationMs {
-                    Text(DurationFormatter.shortDuration(duration))
+        VStack(alignment: .leading, spacing: 8) {
+            // Steps down a size before it wraps.
+            ViewThatFits(in: .horizontal) {
+                Text(displayedMeeting.title).font(.system(size: 38, weight: .bold)).lineLimit(1)
+                Text(displayedMeeting.title).font(.system(size: 30, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .tracking(-0.8)
+            .foregroundStyle(EditorialPaper.textPrimary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { details; people }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 14) { details }
+                    HStack(spacing: 14) { people }
                 }
             }
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .foregroundStyle(EditorialPaper.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        PlatformBadge(platform: displayedMeeting.platformValue, plain: true)
+        Text(DurationFormatter.meetingTimestamp(displayedMeeting.startedAt))
+        if isLiveRecording {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                RecordingStatus(startedAt: model.recordingStartedAt, now: context.date)
+            }
+        } else if let duration = displayedMeeting.durationMs {
+            Text(DurationFormatter.shortDuration(duration))
+        }
+    }
+
+    /// Names in the colours of the landscape. The last colour is shared when there are more people than colours.
+    @ViewBuilder
+    private var people: some View {
+        let named = map.people.count > VoiceMap.maxPeople ? VoiceMap.maxPeople - 1 : map.people.count
+        ForEach(Array(map.people.prefix(named).enumerated()), id: \.element) { index, name in
+            personLabel(name, EditorialPaper.voices[index])
+        }
+        if map.people.count > named {
+            personLabel("\(map.people.count - named) others", EditorialPaper.voices[named])
+        }
+    }
+
+    private func personLabel(_ name: String, _ color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(name).fontWeight(.semibold).foregroundStyle(EditorialPaper.textPrimary)
         }
     }
 
@@ -172,6 +291,8 @@ struct MeetingDetailPane: View {
             Text("Transcript").tag(MeetingDetailTab.transcript)
         }
         .pickerStyle(.segmented)
+        .controlSize(.large)
+        .tint(EditorialPaper.selectedSegment) // Teal is for the main action.
         .labelsHidden()
         .fixedSize()
     }
@@ -252,22 +373,20 @@ struct MeetingDetailPane: View {
     private func summarySection(title: String, items: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(EditorialPaper.brandTeal)
             if items.isEmpty {
                 Text("—")
                     .font(EditorialPaper.body)
                     .foregroundStyle(EditorialPaper.textMuted)
             } else {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("•")
-                            .font(EditorialPaper.body)
-                            .foregroundStyle(EditorialPaper.textSecondary)
-                        Text(item)
-                            .font(EditorialPaper.body)
-                            .foregroundStyle(EditorialPaper.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Text(item)
+                        .font(.system(size: 15))
+                        .lineSpacing(3)
+                        .foregroundStyle(EditorialPaper.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 3)
                 }
             }
         }
@@ -291,7 +410,7 @@ struct MeetingDetailPane: View {
                     .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(turns) { turn in
                         transcriptRow(turn)
                     }
@@ -304,26 +423,24 @@ struct MeetingDetailPane: View {
 
     private func transcriptRow(_ turn: Turn) -> some View {
         let isHighlighted = turn.id == activeHighlightID
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(DurationFormatter.clock(turn.startMs))
-                .font(EditorialPaper.timestamp)
-                .foregroundStyle(EditorialPaper.textSecondary)
-                .frame(width: 44, alignment: .leading)
-            speakerView(for: turn)
-                .frame(width: 104, alignment: .leading)
-            if turn.channelValue == .pause {
-                Text(turn.text)
-                    .font(EditorialPaper.body)
-                    .italic()
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                speakerView(for: turn)
+                Text(DurationFormatter.clock(turn.startMs))
+                    .font(EditorialPaper.timestamp)
                     .foregroundStyle(EditorialPaper.textSecondary)
-                Spacer(minLength: 0)
-            } else {
-                Text(turn.text.isEmpty ? "…" : turn.text)
-                    .font(EditorialPaper.body)
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
             }
+            Text(turn.text.isEmpty ? "…" : turn.text)
+                .font(.system(size: 15))
+                .lineSpacing(3)
+                .italic(turn.channelValue == .pause)
+                .foregroundStyle(turn.channelValue == .pause ? EditorialPaper.textSecondary : EditorialPaper.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+        .overlay(alignment: .leading) {
+            Capsule().fill(color(of: turn)).frame(width: 3)
         }
         .padding(8)
         .background(
@@ -343,12 +460,12 @@ struct MeetingDetailPane: View {
     @ViewBuilder
     private func speakerView(for turn: Turn) -> some View {
         if turn.channelValue == .you || turn.channelValue == .pause {
-            youPill
+            speakerLabel("You")
         } else {
             Button {
                 openSpeakerModal(for: turn)
             } label: {
-                remotePill(for: turn)
+                remoteLabel(for: turn)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Speaker \(turn.speakerName). Identify speaker")
@@ -356,48 +473,36 @@ struct MeetingDetailPane: View {
         }
     }
 
-    private var youPill: some View {
-        Text("You")
-            .font(EditorialPaper.caption)
-            .statusCapsule(EditorialPaper.brandTeal)
+    private func color(of turn: Turn) -> Color {
+        // While recording, everyone on the call shares one colour, as in the landscape.
+        if isLiveRecording { return EditorialPaper.voices[turn.channelValue == .you ? 0 : 1] }
+        return map.person(named: turn.speakerName).map { EditorialPaper.voices[$0] } ?? .secondary
     }
 
     private func isUnidentified(_ name: String) -> Bool {
         name.range(of: "^(Room )?Speaker \\d+$", options: .regularExpression) != nil
     }
 
-    @ViewBuilder
-    private func remotePill(for turn: Turn) -> some View {
-        if isUnidentified(turn.speakerName) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(turn.speakerName)
-                    .font(EditorialPaper.caption)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+    private func speakerLabel(_ name: String) -> some View {
+        Text(name).font(.system(size: 14, weight: .semibold))
+    }
+
+    private func remoteLabel(for turn: Turn) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if turn.voiceprintID != nil {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .accessibilityHidden(true)
             }
-            .statusCapsule(EditorialPaper.accentAmber)
-            .overlay(
-                Capsule().strokeBorder(
-                    EditorialPaper.accentAmber,
-                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
-                )
-            )
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if turn.voiceprintID != nil {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 9, weight: .semibold))
-                        .accessibilityHidden(true)
-                }
-                Text(turn.speakerName)
-                    .font(EditorialPaper.caption)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .opacity(0.6)
-            }
-            .statusCapsule(EditorialPaper.namedFg)
-            .accessibilityValue(turn.voiceprintID != nil ? "Matched a saved voice" : "Named speaker")
+            speakerLabel(turn.speakerName)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .opacity(0.6)
         }
+        // Amber marks a name that still needs your answer.
+        .foregroundStyle(isUnidentified(turn.speakerName) ? EditorialPaper.accentAmber : EditorialPaper.textPrimary)
+        .contentShape(Rectangle())
+        .accessibilityValue(turn.voiceprintID != nil ? "Matched a saved voice" : "")
     }
 
     private func openSpeakerModal(for turn: Turn) {

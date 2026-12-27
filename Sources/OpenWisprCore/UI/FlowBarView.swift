@@ -27,9 +27,8 @@ public struct FlowBarView: View {
                     .contentShape(Rectangle())
                     .help("Open dictation history")
             case .listening:
-                WaveformBars(levels: levels, barCount: 9)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
+                WaveformBars(levels: levels, barCount: 17, height: 30)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
             case .warming:
                 HStack(spacing: 8) {
@@ -100,6 +99,7 @@ public struct FlowBarView: View {
 struct WaveformBars: View {
     let levels: (Int) -> [CGFloat]
     let barCount: Int
+    var height: CGFloat = 22
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { _ in
@@ -110,11 +110,11 @@ struct WaveformBars: View {
                         .fill(EditorialPaper.textPrimary)
                         .frame(
                             width: 1.5 + 3 * CGFloat(index) / CGFloat(max(1, barCount - 1)),
-                            height: 4 + 18 * (index < current.count ? current[index] : 0)
+                            height: 4 + (height - 4) * (index < current.count ? current[index] : 0)
                         )
                 }
             }
-            .frame(height: 22, alignment: .center)
+            .frame(height: height, alignment: .center)
         }
         .accessibilityHidden(true)
     }

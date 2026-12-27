@@ -1,5 +1,7 @@
 # Design System: Open Wispr
 
+> **Voice landscape (2026-12-27).** The main window has a landscape behind its glass, drawn from the meeting itself: left to right is time, each colour is a person, height is loudness. Dark appearance is Night, light appearance is First Light. Loudness is measured four times a second from both audio channels and stored in `meeting_levels`, so it outlives the audio. Older meetings without audio use only who spoke when. On other screens each hill is one recent dictation, and longer ones are higher. The drift stops when the window is not in front, with Reduce Motion, and in Low Power Mode. Code: `Audio/VoiceLevels.swift`, `Design/Landscape.swift`.
+
 > **Design update (2026-12-26): Liquid Glass adopted.** The app now follows Apple's macOS Liquid Glass design system: translucent functional glass for navigation, controls, Flow Bar, banners, and modals; standard translucent materials for content cards and transcripts; native SF typography; adaptive light/dark appearance; and material fallbacks on macOS 14–15. The original Editorial Paper tokens remain the canonical light palette and WCAG contrast source, and the brand teal (`#034F46`) is retained as the glass tint. See [docs/liquid-glass-design.md](docs/liquid-glass-design.md) for the full review and before/after mapping. The section below is kept for historical context.
 
 ## Chosen Direction: Editorial Paper ("Warm Studio", inspired by Wispr Flow)

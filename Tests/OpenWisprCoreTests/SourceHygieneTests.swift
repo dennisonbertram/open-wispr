@@ -156,7 +156,7 @@ final class SourceHygieneTests: XCTestCase {
 
     @MainActor
     func testFlowBarPanelIsNonActivatingAndJoinsAllSpaces() {
-        let panel = FlowBarPanel(size: CGSize(width: 160, height: 36))
+        let panel = FlowBarPanel(size: CGSize(width: 196, height: 48))
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
         XCTAssertTrue(panel.collectionBehavior.contains(.canJoinAllSpaces))
         XCTAssertTrue(panel.collectionBehavior.contains(.fullScreenAuxiliary))
@@ -170,14 +170,14 @@ final class SourceHygieneTests: XCTestCase {
 
         // Deterministic Flow Bar metrics from design.md / VIEW-02.
         XCTAssertEqual(FlowBarMetrics.size(for: .idle), CGSize(width: 56, height: 8))
-        XCTAssertEqual(FlowBarMetrics.size(for: .listening), CGSize(width: 160, height: 36))
+        XCTAssertEqual(FlowBarMetrics.size(for: .listening), CGSize(width: 196, height: 48))
         XCTAssertEqual(FlowBarMetrics.size(for: .toast(String(repeating: "x", count: 100))).width, FlowBarMetrics.maxWidth)
         XCTAssertEqual(FlowBarMetrics.maxWidth, 340)
         let origin = FlowBarMetrics.origin(
-            for: CGSize(width: 160, height: 36),
+            for: CGSize(width: 196, height: 48),
             in: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
-        XCTAssertEqual(origin.x, 640)
+        XCTAssertEqual(origin.x, 622)
         XCTAssertEqual(origin.y, 24)
         XCTAssertEqual(FlowBarState.listening.accessibilityLabel, "Listening")
         XCTAssertTrue(FlowBarState.hidden.accessibilityLabel.contains("hidden"))

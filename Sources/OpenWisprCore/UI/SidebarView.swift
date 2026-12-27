@@ -20,6 +20,12 @@ public struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background {
+            // Lets the landscape through at the top and keeps the desktop's colour out below it.
+            LinearGradient(colors: [EditorialPaper.ground.opacity(0.3), EditorialPaper.ground.opacity(0.85)], startPoint: .top, endPoint: .center)
+                .ignoresSafeArea()
+        }
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 // Healthy permissions need no badge; only show it when something is wrong.
