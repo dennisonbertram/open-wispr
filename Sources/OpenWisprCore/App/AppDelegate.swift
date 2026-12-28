@@ -280,11 +280,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let controller = NSHostingController(rootView: rootView)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 720, height: 700),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "OpenWispr Setup"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 680, height: 620)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller

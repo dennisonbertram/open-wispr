@@ -226,7 +226,7 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertTrue(appMenu.contains("Onboarding & Permissions"))
         let palette = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Design/EditorialPaper.swift"), encoding: .utf8)
         XCTAssertTrue(palette.contains("rgba") == false)
-        for hex in ["#FAF9F5", "#034F46", "#1A1A19", "#C84B28", "#B3202E", "#9A6300", "#141413"] {
+        for hex in ["#FAF9F5", "#034F46", "#0B201D", "#C84B28", "#B3202E", "#9A6300", "#141413"] {
             XCTAssertTrue(palette.contains(hex), "Missing Editorial Paper token \(hex)")
         }
     }

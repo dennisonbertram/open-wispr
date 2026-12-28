@@ -7,6 +7,7 @@ public struct OnboardingView: View {
     @ObservedObject private var model: OnboardingFlowModel
     private let onFinished: () -> Void
     @State private var autoDownloadStarted = false
+    @StateObject private var landscape = LandscapeState()
 
     public init(model: OnboardingFlowModel, onFinished: @escaping () -> Void) {
         self.model = model
@@ -15,18 +16,23 @@ public struct OnboardingView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                permissionsSection
-                keyboardSection
-                modelsSection
-                practiceSection
-                footer
+            VStack(alignment: .leading, spacing: 0) {
+                LandscapeSpace(state: landscape, height: 132)
+                VStack(alignment: .leading, spacing: 24) {
+                    header.rise(0)
+                    permissionsSection.rise(1)
+                    keyboardSection.rise(2)
+                    modelsSection.rise(3)
+                    practiceSection.rise(4)
+                    footer.rise(5)
+                }
             }
-            .padding(24)
+            .padding([.horizontal, .bottom], GlassDesign.pageMargin)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .fadesUnderToolbar()
+        .background { LandscapeBackdrop(state: landscape, hasSidebar: false).ignoresSafeArea() }
         .frame(minWidth: 680, minHeight: 620)
         .tint(EditorialPaper.brandTeal)
         .onAppear {
@@ -51,13 +57,7 @@ public struct OnboardingView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 72, height: 72)
-                .accessibilityHidden(true)
-            Text("Welcome to OpenWispr")
-                .font(EditorialPaper.displayTitle(28))
-                .foregroundStyle(EditorialPaper.textPrimary)
+            Text("Welcome to OpenWispr").pageTitle().accessibilityAddTraits(.isHeader)
             Text("Hold a key and talk, and clean text appears at your cursor. Meetings get notes with no bot in the call.")
                 .font(EditorialPaper.body)
                 .foregroundStyle(EditorialPaper.textSecondary)
@@ -125,7 +125,7 @@ public struct OnboardingView: View {
                 standardPermissionHeader(kind: kind, state: state)
             }
         }
-        .padding(14)
+        .padding(16)
         .paperCard()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(kind.title): \(stateLabel(state))")
@@ -251,7 +251,7 @@ public struct OnboardingView: View {
                     .padding(.leading, 36)
             }
         }
-        .padding(14)
+        .padding(16)
         .paperCard()
     }
 
@@ -409,7 +409,7 @@ public struct OnboardingView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .paperCard()
         }
@@ -485,16 +485,9 @@ public struct OnboardingView: View {
                     .foregroundStyle(EditorialPaper.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .glassContentSurface(
-                cornerRadius: GlassDesign.calloutRadius,
-                tint: isSelected ? EditorialPaper.brandTeal : nil
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: GlassDesign.calloutRadius, style: .continuous)
-                    .strokeBorder(isSelected ? EditorialPaper.brandTeal : Color.clear, lineWidth: 2)
-            }
+            .pane(isSelected: isSelected, isFocused: isSelected)
         }
         .buttonStyle(.plain)
         .disabled(model.isDownloading)
@@ -587,7 +580,7 @@ public struct OnboardingView: View {
                         .foregroundStyle(EditorialPaper.accentDangerText)
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .paperCard()
         }

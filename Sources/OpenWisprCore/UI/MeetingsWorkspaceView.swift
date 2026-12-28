@@ -41,15 +41,15 @@ public struct MeetingsWorkspaceView: View {
             }
             .navigationTitle("Meetings")
             .overlay(alignment: .topLeading) {
-                // In the toolbar's row, over the list.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Meetings").font(.system(size: 19, weight: .bold)).foregroundStyle(EditorialPaper.textPrimary)
+                // In the toolbar's row, over the list. An empty screen has its own large title.
+                if !results.hits.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Meetings").font(.system(size: 24, weight: .bold)).foregroundStyle(EditorialPaper.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     if let matchCount { Text(matchCount).font(.subheadline).foregroundStyle(EditorialPaper.textSecondary) }
                 }
                 .frame(height: 52)
-                .padding(.leading, 26)
-                .ignoresSafeArea()
+                .padding(.leading, 30)
+                .ignoresSafeArea() }
             }
             .toolbar { toolbarItems }
             .confirmationDialog(
@@ -164,20 +164,19 @@ public struct MeetingsWorkspaceView: View {
             Color.clear
         } else if model.meetings.isEmpty {
             EmptyStateView(
-                symbol: "waveform.badge.plus",
+                page: "Meetings",
                 title: "No meetings yet",
                 message: "Join a call on Zoom, Google Meet or Slack and OpenWispr offers to take notes, with no bot in the call. Or record one yourself.",
                 actionTitle: "Record Meeting",
                 action: actions.startRecording
             )
-            .landscapeAbove(landscape)
             .onAppear {
                 landscape.start = 0
                 landscape.show(VoiceMap())
             }
         } else if results.hits.isEmpty {
             EmptyStateView(
-                symbol: "magnifyingglass",
+                page: "Meetings",
                 title: "No meetings match",
                 message: "Try a different search term or clear the filter.",
                 actionTitle: "Clear Search",
@@ -188,14 +187,7 @@ public struct MeetingsWorkspaceView: View {
             )
         } else {
             HStack(spacing: 0) {
-                list
-                    .frame(width: 282)
-                // Frosted, so titles stay readable over the landscape. It clears towards the sidebar.
-                .background {
-                    EditorialPaper.frost
-                        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14)], startPoint: .leading, endPoint: .trailing) }
-                        .ignoresSafeArea(edges: .vertical)
-                }
+                list.frame(width: 282)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { landscape.start = $0 }
@@ -206,13 +198,14 @@ public struct MeetingsWorkspaceView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(results.hits, id: \.meeting.id) { hit in
+                LazyVStack(spacing: 10) {
+                    ForEach(Array(results.hits.enumerated()), id: \.element.meeting.id) { index, hit in
                         let isSelected = hit.meeting.id == model.selectedMeetingID
                         Button { select(hit: hit); listFocused = true } label: {
                             MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, model: model)
-                                .rowSelection(isSelected, isFocused: listFocused, cornerRadius: GlassDesign.listRowRadius)
+                                .pane(isSelected: isSelected, isFocused: listFocused, isFrosted: true)
                         }
+                        .rise(index)
                         .buttonStyle(.plain)
                         .focusable(false)
                         .accessibilityValue(hit.meeting.platformValue.rawValue)
@@ -255,8 +248,8 @@ public struct MeetingsWorkspaceView: View {
             .id(meeting.id)
         } else {
             EmptyStateView(
-                symbol: "text.bubble",
-                title: "Select a meeting",
+                page: "Select a meeting",
+                title: "Nothing is open",
                 message: "Choose a meeting from the list to review its summary and transcript."
             )
         }
@@ -343,9 +336,8 @@ private struct MeetingRow: View {
         }
         .font(.system(size: 12))
         .foregroundStyle(EditorialPaper.textPrimary)
-        .padding(.horizontal, 12)
-        .padding(.top, 11)
-        .padding(.bottom, 9)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: model.dataRevision) {
             guard let database = model.database, meeting.statusValue != .recording else { return }

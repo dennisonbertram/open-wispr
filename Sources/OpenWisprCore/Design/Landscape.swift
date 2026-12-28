@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class LandscapeState: ObservableObject {
     /// Distance from the top of the window to where the ridges fade into the ground.
-    var foot: CGFloat = 0 { didSet { changed() } }
+    var foot: CGFloat = 200 { didSet { changed() } }
     /// Where time zero is. The art to the left of it, under the sidebar and list, is a mirror image.
     var start: CGFloat = 0 { didSet { changed() } }
     /// The moment under the pointer, from 0 to 1.
@@ -43,16 +43,15 @@ final class LandscapeState: ObservableObject {
     private func changed() { redraw() }
 }
 
-/// Fills the window behind the glass: the landscape at the top, solid ground below it.
+/// Fills the window behind the glass: the landscape at the top, and slow light in the ground below it.
 struct LandscapeBackdrop: View {
     let state: LandscapeState
-    static let height: CGFloat = 440
+    /// The art is out of focus where the sidebar is.
+    var hasSidebar = true
 
     var body: some View {
         EditorialPaper.ground
-            .overlay(alignment: .top) {
-                LandscapeView(state: state).frame(height: Self.height)
-            }
+            .overlay { LandscapeView(state: state, hasSidebar: hasSidebar) }
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }
@@ -69,33 +68,25 @@ struct LandscapeSpace: View {
         Color.clear
             .frame(height: height)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom in
-                // Warnings above the content push it down; the art then ends on its own.
-                state.foot = min(bottom + Self.overlap, LandscapeBackdrop.height)
+                state.foot = bottom + Self.overlap
             }
-            .onDisappear {
-                state.foot = 0
-            }
+            // Not reset when it disappears: the next screen has already set its own by then.
             .onAppear { state.glide() }
-    }
-}
-
-extension View {
-    /// Calm hills above a screen that has nothing to show yet.
-    func landscapeAbove(_ state: LandscapeState) -> some View {
-        background(alignment: .top) { LandscapeSpace(state: state, height: 124) }
     }
 }
 
 private struct LandscapeView: NSViewRepresentable {
     let state: LandscapeState
+    let hasSidebar: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeNSView(context: Context) -> LandscapeMetalView { LandscapeMetalView(state: state) }
+    func makeNSView(context: Context) -> LandscapeMetalView { LandscapeMetalView(state: state, hasSidebar: hasSidebar) }
     func updateNSView(_ view: LandscapeMetalView, context: Context) { view.reduceMotion = reduceMotion }
 }
 
 private final class LandscapeMetalView: MTKView, MTKViewDelegate {
     private let state: LandscapeState
+    private let hasSidebar: Bool
     private let queue: (any MTLCommandQueue)?
     private let pipeline: (any MTLRenderPipelineState)?
     private var shownFoot: CGFloat = 0
@@ -115,10 +106,12 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         var day: Float
         /// How many people have ridges of their own.
         var people: Float
+        var sidebar: Float
     }
 
-    init(state: LandscapeState) {
+    init(state: LandscapeState, hasSidebar: Bool) {
         self.state = state
+        self.hasSidebar = hasSidebar
         let device = MTLCreateSystemDefaultDevice()
         queue = device?.makeCommandQueue()
         pipeline = Self.sharedPipeline
@@ -174,7 +167,7 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
     /// Drifts slowly while the window is in front. Otherwise it only draws when something changed.
     private func updatePace() {
         let now = Date()
-        let visible = window?.occlusionState.contains(.visible) == true && (state.foot > 0 || shownFoot > 0)
+        let visible = window?.occlusionState.contains(.visible) == true
         let drifts = !reduceMotion && window?.isMainWindow == true && !ProcessInfo.processInfo.isLowPowerModeEnabled
         let runs = visible && (drifts || state.isMoving(at: now))
         preferredFramesPerSecond = state.isMoving(at: now) ? 60 : 30
@@ -211,7 +204,8 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
             time: Float(time),
             pointed: Float(state.pointed ?? -1),
             day: isDay ? 1 : 0,
-            people: Float(min(VoiceMap.maxPeople, max(3, state.map.people.count)))
+            people: Float(min(VoiceMap.maxPeople, max(3, state.map.people.count))),
+            sidebar: hasSidebar ? 1 : 0
         )
         let voices = state.currentVoices(at: now)
         encoder.setRenderPipelineState(pipeline)
@@ -223,9 +217,8 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
-        // Slow down after a transition, and stop once the art has left the screen.
-        let isGone = state.foot <= 0 && shownFoot <= 0
-        if !isPaused, isGone || (preferredFramesPerSecond == 60 && !state.isMoving(at: now)) {
+        // Slow down after a transition.
+        if !isPaused, preferredFramesPerSecond == 60, !state.isMoving(at: now) {
             DispatchQueue.main.async { [weak self] in self?.updatePace() }
         }
     }
@@ -234,7 +227,7 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
     private static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Uniforms { float2 size; float scale, start, foot, time, pointed, day, people; };
+    struct Uniforms { float2 size; float scale, start, foot, time, pointed, day, people, sidebar; };
 
     vertex float4 cover(uint id [[vertex_id]]) {
         return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1);
@@ -252,13 +245,20 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         bool day = u.day > 0.5;
         float2 p = position.xy / u.scale;
         float3 ground = day ? float3(.984, .980, .996) : float3(.027, .086, .075);
+        // Slow light in the ground, so the glass on top always has colour to show.
+        float2 at = position.xy / u.size.x;
+        float tall = u.size.y / u.size.x;
+        for (int i = 0; i < 3; i++) {
+            float2 middle = float2(.5 + .5 * sin(u.time * .07 + i * 2.1), tall * (.42 + .28 * i) + .08 * cos(u.time * .09 + i * 1.7));
+            float glow = exp(-dot(at - middle, at - middle) * (day ? 7.0 : 13.0));
+            ground = mix(ground, palette[i].rgb, glow * (day ? .26 : .30));
+        }
         float v = (u.foot - p.y) / hero; // 0 where the ridges end, 1 at the top
-        // Under the sidebar and the meeting list the art is out of focus and richer, as if seen
-        // through thick glass. Doing it here keeps the colour that the system's glass greys out.
-        bool panel = p.x > \(Int(SidebarView.inset)) && p.x < \(Int(SidebarView.contentStart)) && p.y > \(Int(SidebarView.inset));
-        bool blurred = panel || (p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start);
+        // Under the sidebar the art is out of focus and richer, as if seen through thick glass.
+        // Doing it here keeps the colour that the system's glass greys out.
+        bool blurred = u.sidebar > .5 && p.x > \(Int(SidebarView.inset)) && p.x < \(Int(SidebarView.contentStart)) && p.y > \(Int(SidebarView.inset));
         float soft = blurred ? 34 : 0;
-        if (v <= .13) return float4(ground, 1);
+        if (v <= .13) return float4(ground + (grain(position.xy) - .5) / 160, 1);
 
         float width = max(1.0, u.size.x / u.scale - u.start);
         float x = fabs((p.x - u.start) / width);
@@ -291,8 +291,8 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
             if (!day) c += .045 * voice * inside * fall * sin(d * 42 + x * 8 + f * 7);
         }
         c = mix(ground, c, smoothstep(.13, .44, v)); // clear ground for the title
-        if (blurred) c = clamp(mix(float3(dot(c, float3(.213, .715, .072))), c, 1.6), 0.0, 1.0);
-        return float4(c + (grain(position.xy) - .5) / 200, 1);
+        if (blurred) c = clamp(mix(float3(dot(c, float3(.213, .715, .072))), c, 1 + .6 * smoothstep(.13, .44, v)), 0.0, 1.0);
+        return float4(c + (grain(position.xy) - .5) / 160, 1);
     }
     """
 }
