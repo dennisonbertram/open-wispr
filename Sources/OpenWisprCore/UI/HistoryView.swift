@@ -14,14 +14,13 @@ struct HistoryView: View {
             .onAppear { landscape.start = 0 }
             .onChange(of: model.dictations, initial: true) { _, dictations in landscape.show(VoiceMap(dictations: dictations)) }
             .navigationTitle("History")
-            .navigationSubtitle("\(model.dictations.count) \(model.dictations.count == 1 ? "dictation" : "dictations")")
-            .searchable(text: $filterText, placement: .toolbar, prompt: "Search dictations")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Clear History", systemImage: "trash") { isConfirmingClear = true }
                         .help("Clear history")
                         .disabled(model.dictations.isEmpty)
                 }
+                ToolbarSearch(text: $filterText, prompt: "Search dictations")
             }
             .confirmationDialog("Delete all dictations?", isPresented: $isConfirmingClear) {
                 Button("Delete All", role: .destructive) { model.clearDictations() }
@@ -53,7 +52,7 @@ struct HistoryView: View {
             let latest = filterText.isEmpty ? visible.first : nil
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    LandscapeSpace(state: landscape, height: latest == nil ? 96 : 124)
+                    LandscapeSpace(state: landscape, height: latest == nil ? 96 : 132)
                     if let latest { latestDictation(latest) }
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Self.days(latest == nil ? visible : Array(visible.dropFirst())), id: \.day) { group in
@@ -71,10 +70,11 @@ struct HistoryView: View {
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, GlassDesign.pageMargin)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .fadesUnderToolbar()
         }
     }
 
@@ -91,14 +91,15 @@ struct HistoryView: View {
             .font(.callout)
             Text(dictation.text)
                 // A long dictation is set smaller, so it does not push the rest out of the window.
-                .font(isShort ? .system(size: 28, weight: .semibold) : .system(size: 16))
-                .tracking(isShort ? -0.4 : 0)
+                .font(isShort ? .system(size: 34, weight: .semibold) : .system(size: 16))
+                .tracking(isShort ? -0.75 : 0)
                 .foregroundStyle(EditorialPaper.textPrimary)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             PaperButton("Copy", systemImage: "doc.on.doc", role: .secondary) { copy(dictation.text) }
                 .controlSize(.large)
+                .tint(EditorialPaper.textPrimary)
                 .padding(.top, 6)
         }
         .contextMenu { menu(for: dictation) }

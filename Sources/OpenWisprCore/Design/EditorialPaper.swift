@@ -156,8 +156,8 @@ public extension DesignTokens {
     static let ground = RGBColor(hex: "#FBFAFE")!
     static let darkGround = RGBColor(hex: "#071613")!
     /// Selected tab. Teal is for the main action.
-    static let selectedSegment = RGBColor(hex: "#38504C")!
-    static let darkSelectedSegment = RGBColor(hex: "#C3D2CF")!
+    static let selectedSegment = RGBColor(hex: "#FFFFFF")!
+    static let darkSelectedSegment = RGBColor(hex: "#4B5C58")!
     // Voices, in `VoiceMap` order: you, then the people who speak most.
     static let voices = ["#08806F", "#8A6FE0", "#3E93B8", "#C76A9C"].map { RGBColor(hex: $0)! }
     static let darkVoices = ["#5FD4C4", "#B39CFC", "#6BBDED", "#F09CC4"].map { RGBColor(hex: $0)! }
@@ -221,6 +221,20 @@ public enum EditorialPaper {
     public static let namedFg = AdaptiveColor.hex(light: DesignTokens.namedFg, dark: DesignTokens.darkNamedFg)
     public static let ground = AdaptiveColor.hex(light: DesignTokens.ground, dark: DesignTokens.darkGround)
     static let selectedSegment = AdaptiveColor.hex(light: DesignTokens.selectedSegment, dark: DesignTokens.darkSelectedSegment)
+    /// Fill of the floating sidebar. The landscape blurs itself behind it.
+    static let panelFill = LinearGradient(colors: [
+        AdaptiveColor.translucent(light: DesignTokens.white, lightAlpha: 0.55, dark: DesignTokens.white, darkAlpha: 0.11),
+        AdaptiveColor.translucent(light: DesignTokens.white, lightAlpha: 0.44, dark: DesignTokens.darkVoices[0], darkAlpha: 0.11),
+        AdaptiveColor.translucent(light: DesignTokens.white, lightAlpha: 0.32, dark: DesignTokens.darkVoices[0], darkAlpha: 0.085),
+    ], startPoint: .top, endPoint: .bottom)
+    /// Over the landscape, behind the meeting list.
+    static let frost = AdaptiveColor.translucent(light: DesignTokens.ground, lightAlpha: 0.82, dark: RGBColor(hex: "#0A1F1B")!, darkAlpha: 0.72)
+    static let glassRim = LinearGradient(stops: [
+        .init(color: .white.opacity(0.6), location: 0), .init(color: .white.opacity(0.1), location: 0.32),
+        .init(color: .white.opacity(0.1), location: 0.66), .init(color: .white.opacity(0.5), location: 1),
+    ], startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Behind the selected row in the sidebar and the meeting list.
+    static let selection = AdaptiveColor.translucent(light: RGBColor(hex: "#06231F")!, lightAlpha: 0.08, dark: DesignTokens.white, darkAlpha: 0.13)
     /// One colour per person, in `VoiceMap` order.
     static let voices = zip(DesignTokens.voices, DesignTokens.darkVoices).map { AdaptiveColor.hex(light: $0, dark: $1) }
     /// Fills for prominent buttons; the system draws a white label on them.

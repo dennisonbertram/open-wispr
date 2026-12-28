@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Constants for the few surfaces the app draws itself: the Flow Bar, the meeting
-/// banner and tinted callouts. Everything else (sidebar, toolbar, search, lists,
-/// forms, sheets, buttons) is a system component, which brings Liquid Glass on
+/// Constants for the surfaces the app draws itself: the floating sidebar, selected rows,
+/// the Flow Bar, the meeting banner and tinted callouts. Everything else (toolbar,
+/// sheets, buttons, menus) is a system component, which brings Liquid Glass on
 /// macOS 26+ and the matching standard look on macOS 14–15.
 public enum GlassDesign {
     // Radii
@@ -13,6 +13,13 @@ public enum GlassDesign {
     public static let rowRadius: CGFloat = 8
     public static let modalRadius: CGFloat = 26
     public static let calloutRadius: CGFloat = 12
+    /// Floating sidebar, concentric with the window's corner.
+    static let panelRadius: CGFloat = 16
+    static let panelRowRadius: CGFloat = 11
+    static let listRowRadius: CGFloat = 14
+
+    /// Left and right margin of a screen's content.
+    static let pageMargin: CGFloat = 40
 
     // Spacing & metrics
     public static let calloutPadding: CGFloat = 12
@@ -58,6 +65,34 @@ private struct ContentSurfaceModifier: ViewModifier {
     }
 }
 
+/// The floating sidebar: light on its edges, the blurred landscape showing through.
+struct GlassPanelModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: GlassDesign.panelRadius, style: .continuous)
+        content
+            .background {
+                if reduceTransparency { shape.fill(EditorialPaper.bgSurface) } else { shape.fill(EditorialPaper.panelFill) }
+            }
+            .background {
+                // Only around the panel: a shadow under a translucent fill would darken it.
+                shape.fill(.black)
+                    .shadow(color: EditorialPaper.glassShadow, radius: 14, y: 8)
+                    .overlay { shape.fill(.black).blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .overlay {
+                if colorSchemeContrast == .increased {
+                    shape.strokeBorder(EditorialPaper.borderControl, lineWidth: GlassDesign.highContrastBorderWidth)
+                } else {
+                    shape.strokeBorder(EditorialPaper.glassRim, lineWidth: GlassDesign.borderWidth)
+                }
+            }
+    }
+}
+
 /// Small status/metadata capsule. Content layer: tinted fill, never glass.
 private struct StatusCapsuleModifier: ViewModifier {
     let color: Color
@@ -81,6 +116,31 @@ private struct StatusCapsuleModifier: ViewModifier {
 }
 
 public extension View {
+    /// The one large title on a screen.
+    func pageTitle(size: CGFloat = 40) -> some View {
+        font(.system(size: size, weight: .bold)).tracking(-size * 0.026).foregroundStyle(EditorialPaper.textPrimary)
+    }
+
+    /// Fades scrolling content out below the toolbar's buttons.
+    func fadesUnderToolbar() -> some View {
+        mask {
+            VStack(spacing: 0) {
+                LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 76)
+                Color.black
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// Selected row in the sidebar or the meeting list.
+    func rowSelection(_ isSelected: Bool, isFocused: Bool, cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        return background { if isSelected { shape.fill(EditorialPaper.selection) } }
+            .overlay { if isSelected, isFocused { shape.strokeBorder(EditorialPaper.focusRing, lineWidth: 2) } }
+            .contentShape(shape)
+    }
+
     /// Content-layer surface (cards, panels, callouts).
     func glassContentSurface(cornerRadius: CGFloat = GlassDesign.cardRadius, tint: Color? = nil) -> some View {
         modifier(ContentSurfaceModifier(cornerRadius: cornerRadius, tint: tint))

@@ -32,21 +32,30 @@ struct BYOSettingsSection: View {
             }
         }
         .accessibilityLabel("Provider to edit")
-        TextField("Endpoint URL", text: Binding(
-            get: { viewModel.byoEndpoint },
-            set: { viewModel.updateBYOEndpoint($0) }
-        ), prompt: Text(viewModel.editingProvider.defaultEndpoint))
-        .accessibilityLabel("Endpoint URL")
-        TextField("Model name", text: Binding(
-            get: { viewModel.byoModelName },
-            set: { viewModel.updateBYOModelName($0) }
-        ), prompt: Text(viewModel.editingProvider.defaultModelName))
-        .accessibilityLabel("Model name")
-        SecureField(viewModel.editingProvider.requiresAPIKey ? "API key" : "API key (optional)", text: Binding(
-            get: { viewModel.byoAPIKey },
-            set: { viewModel.updateBYOAPIKey($0) }
-        ), prompt: Text(viewModel.editingProvider.requiresAPIKey ? "Required" : "Not needed for Ollama"))
-        .accessibilityLabel("API key")
+        LabeledContent("Endpoint URL") {
+            TextField("Endpoint URL", text: Binding(
+                get: { viewModel.byoEndpoint },
+                set: { viewModel.updateBYOEndpoint($0) }
+            ), prompt: Text(viewModel.editingProvider.defaultEndpoint))
+                .frame(width: 320)
+                .accessibilityLabel("Endpoint URL")
+        }
+        LabeledContent("Model name") {
+            TextField("Model name", text: Binding(
+                get: { viewModel.byoModelName },
+                set: { viewModel.updateBYOModelName($0) }
+            ), prompt: Text(viewModel.editingProvider.defaultModelName))
+                .frame(width: 320)
+                .accessibilityLabel("Model name")
+        }
+        LabeledContent(viewModel.editingProvider.requiresAPIKey ? "API key" : "API key (optional)") {
+            SecureField("API key", text: Binding(
+                get: { viewModel.byoAPIKey },
+                set: { viewModel.updateBYOAPIKey($0) }
+            ), prompt: Text(viewModel.editingProvider.requiresAPIKey ? "Required" : "Not needed for Ollama"))
+                .frame(width: 320)
+                .accessibilityLabel("API key")
+        }
         if let message = viewModel.byoValidationMessage {
             Label(message, systemImage: viewModel.byoValidationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(viewModel.byoValidationSucceeded ? EditorialPaper.brandTeal : EditorialPaper.accentDangerText)

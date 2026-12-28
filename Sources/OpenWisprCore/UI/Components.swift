@@ -217,29 +217,32 @@ public enum PrivacyStatus: Equatable, Sendable {
 /// Honest local-vs-BYO status pill used across `VIEW-03`, `VIEW-04`, `VIEW-06`.
 public struct PrivacyPillView: View {
     private let status: PrivacyStatus
-    private let compact: Bool
+    private let plain: Bool
 
-    public init(status: PrivacyStatus, compact: Bool = false) {
+    /// `plain` leaves out the capsule, for use on a glass panel.
+    public init(status: PrivacyStatus, plain: Bool = false) {
         self.status = status
-        self.compact = compact
+        self.plain = plain
     }
 
     public var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(status.dotColor)
-                .frame(width: 7, height: 7)
-            Text(compact ? compactText : status.pillText)
+        Group {
+            if plain {
+                label.font(.system(size: 12, weight: .medium)).foregroundStyle(EditorialPaper.textSecondary)
+            } else {
+                label.statusCapsule(status.foregroundColor)
+            }
         }
-        .statusCapsule(status.foregroundColor)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Privacy status: \(status.pillText)")
     }
 
-    private var compactText: String {
-        switch status {
-        case .localOnly: return "On this Mac"
-        case .byo: return status.pillText
+    private var label: some View {
+        HStack(spacing: plain ? 8 : 6) {
+            Circle()
+                .fill(status.dotColor)
+                .frame(width: 7, height: 7)
+            Text(status.pillText)
         }
     }
 }
@@ -265,8 +268,10 @@ public struct PlatformBadge: View {
 
     public var body: some View {
         let label = HStack(spacing: 5) {
-            Image(systemName: Self.symbol(for: platform))
-                .font(.system(size: 10.5, weight: .semibold))
+            if !plain {
+                Image(systemName: Self.symbol(for: platform))
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
             Text(platform.rawValue)
         }
         Group {
