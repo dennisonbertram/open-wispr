@@ -18,7 +18,8 @@ public struct MeetingsWorkspaceView: View {
     @State private var highlightedTurnID: String?
     @EnvironmentObject private var landscape: LandscapeState
     @Binding private var searchPresented: Bool
-    @State private var confirmDelete = false
+    /// The meeting the delete question is about. The selection can change while it is open.
+    @State private var meetingToDelete: String?
     @FocusState private var listFocused: Bool
 
     public init(model: AppModel, actions: AppActions, searchPresented: Binding<Bool>) {
@@ -53,13 +54,14 @@ public struct MeetingsWorkspaceView: View {
             .toolbar { toolbarItems }
             .confirmationDialog(
                 "Delete this meeting permanently?",
-                isPresented: $confirmDelete,
-                titleVisibility: .visible
-            ) {
+                isPresented: Binding(get: { meetingToDelete != nil }, set: { if !$0 { meetingToDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: meetingToDelete
+            ) { id in
                 Button("Delete Meeting", role: .destructive) {
-                    if let id = model.selectedMeetingID { actions.deleteMeeting(id) }
+                    actions.deleteMeeting(id)
                 }
-            } message: {
+            } message: { _ in
                 Text("The transcript, summary, and retained audio for this meeting will be removed from this Mac.")
             }
             .onAppear {
@@ -83,7 +85,7 @@ public struct MeetingsWorkspaceView: View {
                 Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
                     .help("Export as a Markdown file")
                     .accessibilityLabel("Export meeting as Markdown file")
-                Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                Button("Delete", systemImage: "trash", role: .destructive) { meetingToDelete = meetingID }
                     .help("Delete meeting")
                     .accessibilityLabel("Delete meeting")
             }
@@ -213,6 +215,7 @@ public struct MeetingsWorkspaceView: View {
                         }
                         .buttonStyle(.plain)
                         .focusable(false)
+                        .accessibilityValue(hit.meeting.platformValue.rawValue)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
@@ -224,7 +227,10 @@ public struct MeetingsWorkspaceView: View {
             .focused($listFocused)
             .focusEffectDisabled()
             .onMoveCommand { direction in
-                guard let index = results.hits.firstIndex(where: { $0.meeting.id == model.selectedMeetingID }) else { return }
+                guard let index = results.hits.firstIndex(where: { $0.meeting.id == model.selectedMeetingID }) else {
+                    if let first = results.hits.first { select(hit: first) }
+                    return
+                }
                 let next = direction == .down ? index + 1 : direction == .up ? index - 1 : index
                 guard next != index, results.hits.indices.contains(next) else { return }
                 select(hit: results.hits[next])

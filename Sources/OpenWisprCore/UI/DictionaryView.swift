@@ -33,6 +33,12 @@ public struct DictionaryView: View {
             }
     }
 
+    /// Mentions the limit once it is near.
+    private var subtitle: String {
+        let count = model.dictionaryEntries.count, limit = PersonalDictionaryEngine.maxActiveEntries
+        return count > limit * 4 / 5 ? "\(count) of \(limit) terms in use." : "Names and terms it always gets right."
+    }
+
     @ViewBuilder
     private var content: some View {
         if model.dictionaryEntries.isEmpty {
@@ -59,7 +65,7 @@ public struct DictionaryView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     LandscapeSpace(state: landscape, height: 136)
                     Text("Dictionary").pageTitle().accessibilityAddTraits(.isHeader)
-                    Text("Names and terms it always gets right.")
+                    Text(subtitle)
                         .font(.system(size: 14))
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .padding(.top, 4)
