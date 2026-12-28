@@ -10,6 +10,8 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         let host = UIHostingController(rootView: PanelView(model: model))
         host.view.backgroundColor = .clear
+        // iOS ignores touches where a keyboard is fully clear, such as between the keys.
+        view.backgroundColor = .white.withAlphaComponent(0.01)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(host)
         view.addSubview(host.view)
