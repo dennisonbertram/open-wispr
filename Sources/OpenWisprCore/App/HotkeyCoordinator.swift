@@ -26,6 +26,8 @@ public final class HotkeyCoordinator {
     /// True from key-down until the text is inserted. Opening a window then would move the cursor's target.
     public private(set) var isDictating = false
     private var processingTask: Task<Void, Never>?
+    /// The last task that pasted. It ends when the clipboard is back.
+    private var inserting: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .hotkey)
 
     public init(
@@ -84,17 +86,15 @@ public final class HotkeyCoordinator {
     /// Pastes an earlier dictation at the cursor, for the menu on the pill.
     public func paste(_ dictation: Dictation) {
         guard !isDictating else { return }
-        // One at a time: a second paste must not take the first one's text for the user's clipboard.
-        let previous = processingTask
-        processingTask = Task {
-            await previous?.value
-            guard !Task.isCancelled else { return }
-            await insert(dictation, saved: true)
-        }
+        processingTask?.cancel()
+        processingTask = Task { await insert(dictation, saved: true) }
     }
 
     private func insert(_ dictation: Dictation, saved: Bool) async {
-        guard let model else { return }
+        // One at a time: this must not take the text of the paste before it for the user's clipboard.
+        await inserting?.value
+        guard !Task.isCancelled, let model else { return }
+        inserting = processingTask // Each new task cancels the one before, so this is the running one.
         // The shortcut copies the last dictation only.
         let remedy = dictation.id == model.dictations.first?.id ? "Press ⌃⌘C to copy." : "Copy it from History."
         let restoreDelay = watchdog.configuration.pasteRestoreDelayMs
