@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Root of the main desktop window (`min 900 × 640`): a native split view, so the
-/// system supplies the floating glass sidebar, toolbar and scroll-edge effects.
+/// Root of the main desktop window (`min 900 × 640`). The landscape fills the window; the
+/// sidebar floats over it, inset from every edge. `NavigationSplitView` cannot do that: it
+/// draws its sidebar flush with the window.
 public struct MainWindowView: View {
     @ObservedObject private var model: AppModel
     private let actions: AppActions
@@ -14,17 +15,15 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
-            SidebarView(model: model)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
-        } detail: {
-            detail
-                // The explicit zero minimum matters: otherwise wrapping text (a recovery
-                // banner) is measured at its narrowest, reports a height taller than the
-                // window, and pushes the whole window's content out of view.
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                .background { LandscapeBackdrop(state: landscape).ignoresSafeArea() }
-        }
+        detail
+            // The explicit zero minimum matters: otherwise wrapping text (a recovery
+            // banner) is measured at its narrowest, reports a height taller than the
+            // window, and pushes the whole window's content out of view.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .padding(.leading, SidebarView.contentStart)
+            .background { LandscapeBackdrop(state: landscape).ignoresSafeArea() }
+            .overlay(alignment: .leading) { SidebarView(model: model).ignoresSafeArea() }
+        .toolbar { ToolbarPush() }
         .environmentObject(landscape)
         .tint(EditorialPaper.brandTeal)
         .buttonBorderShape(.capsule)
@@ -48,5 +47,78 @@ public struct MainWindowView: View {
         case .settings:
             SettingsView(model: model, actions: actions)
         }
+    }
+}
+
+/// Keeps toolbar buttons at the right. The window has no visible title, so without this they
+/// would sit on the sidebar.
+private struct ToolbarPush: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        } else {
+            ToolbarItem(placement: .primaryAction) { Spacer() }
+        }
+    }
+}
+
+/// The search field at the end of the toolbar. `.searchable` takes a third of the window and
+/// pushes the buttons away from it.
+struct ToolbarSearch: ToolbarContent {
+    @Binding var text: String
+    let prompt: String
+    /// Set to true to move the keyboard here.
+    var isRequested: Binding<Bool> = .constant(false)
+
+    var body: some ToolbarContent {
+        // Its own capsule, apart from the buttons.
+        if #available(macOS 26.0, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItem(placement: .primaryAction) {
+            SearchField(text: $text, prompt: prompt, isRequested: isRequested)
+        }
+    }
+}
+
+private struct SearchField: View {
+    @Binding var text: String
+    let prompt: String
+    @Binding var isRequested: Bool
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(EditorialPaper.textSecondary).accessibilityHidden(true)
+            TextField(prompt, text: $text, prompt: Text("Search").foregroundStyle(EditorialPaper.textSecondary))
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onExitCommand { text = ""; isFocused = false }
+                .accessibilityAddTraits(.isSearchField)
+            if !text.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(EditorialPaper.textSecondary)
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .frame(width: 164, height: 28)
+        .modifier(LegacyFieldBackground())
+        .contentShape(Capsule())
+        .onTapGesture { isFocused = true }
+        .help(prompt)
+        .onChange(of: isRequested, initial: true) { _, requested in
+            guard requested else { return }
+            // The field is not in the window yet when another screen was showing.
+            DispatchQueue.main.async { isFocused = true; isRequested = false }
+        }
+    }
+}
+
+/// macOS 26 puts toolbar items on glass itself.
+private struct LegacyFieldBackground: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) { content } else { content.background(.quaternary, in: .capsule) }
     }
 }

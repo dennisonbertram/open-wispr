@@ -17,14 +17,13 @@ public struct DictionaryView: View {
     public var body: some View {
         content
             .navigationTitle("Dictionary")
-            .navigationSubtitle("\(model.dictionaryEntries.count) of \(PersonalDictionaryEngine.maxActiveEntries) terms")
-            .searchable(text: $filterText, placement: .toolbar, prompt: "Search terms")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Term", systemImage: "plus") { isAdding = true }
                         .help("Add a term")
                         .accessibilityLabel("Add dictionary term")
                 }
+                ToolbarSearch(text: $filterText, prompt: "Search terms")
             }
             .sheet(isPresented: $isAdding) { AddTermSheet(model: model) }
             .onAppear {
@@ -32,6 +31,12 @@ public struct DictionaryView: View {
                 landscape.start = 0
                 landscape.show(VoiceMap(dictations: model.dictations))
             }
+    }
+
+    /// Mentions the limit once it is near.
+    private var subtitle: String {
+        let count = model.dictionaryEntries.count, limit = PersonalDictionaryEngine.maxActiveEntries
+        return count > limit * 4 / 5 ? "\(count) of \(limit) terms in use." : "Names and terms it always gets right."
     }
 
     @ViewBuilder
@@ -58,8 +63,14 @@ public struct DictionaryView: View {
             let entries = filteredEntries
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    LandscapeSpace(state: landscape, height: 124)
-                    columns(write: Text("Write"), say: Text("When you say"))
+                    LandscapeSpace(state: landscape, height: 136)
+                    Text("Dictionary").pageTitle().accessibilityAddTraits(.isHeader)
+                    Text(subtitle)
+                        .font(.system(size: 14))
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .padding(.top, 4)
+                        .padding(.bottom, 28)
+                    columns(say: Text("When you say"), write: Text("Write"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(EditorialPaper.textSecondary)
                         .padding(.bottom, 4)
@@ -69,27 +80,28 @@ public struct DictionaryView: View {
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, GlassDesign.pageMargin)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .fadesUnderToolbar()
         }
     }
 
-    private func columns(write: some View, say: some View) -> some View {
+    private func columns(say: some View, write: some View) -> some View {
         HStack(spacing: 16) {
-            write.frame(maxWidth: .infinity, alignment: .leading)
             say.frame(maxWidth: .infinity, alignment: .leading)
+            write.frame(maxWidth: .infinity, alignment: .leading)
             Color.clear.frame(width: 24, height: 1)
         }
     }
 
     private func row(_ entry: DictionaryEntry) -> some View {
         columns(
-            write: Text(entry.replacement).font(.system(size: 16, weight: .semibold)).foregroundStyle(EditorialPaper.textPrimary),
             say: Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
-                .font(.system(size: 14))
-                .foregroundStyle(EditorialPaper.textSecondary)
+                .font(.system(size: 20, weight: .light))
+                .foregroundStyle(EditorialPaper.textSecondary),
+            write: Text(entry.replacement).font(.system(size: 20, weight: .bold)).foregroundStyle(EditorialPaper.textPrimary)
         )
         .textSelection(.enabled)
         .overlay(alignment: .trailing) {
@@ -99,7 +111,7 @@ public struct DictionaryView: View {
                 .foregroundStyle(EditorialPaper.textSecondary)
                 .help("Remove \(entry.replacement)")
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, 14)
     }
 
     private var filteredEntries: [DictionaryEntry] {

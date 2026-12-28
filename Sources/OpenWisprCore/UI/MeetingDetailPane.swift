@@ -23,7 +23,6 @@ struct MeetingDetailPane: View {
     @State private var summary: MeetingSummary?
     @State private var speakerModal: SpeakerModalContext?
     @State private var activeHighlightID: String?
-    @State private var confirmDelete = false
     @State private var timelineWidth: CGFloat = 0
     @State private var map = VoiceMap()
     /// The moment under the pointer, from 0 to 1.
@@ -64,13 +63,13 @@ struct MeetingDetailPane: View {
                         header
                         tabsRow
                         if tab == .summary {
-                            summaryTab
+                            summaryTab.padding(.top, 6)
                         } else {
                             transcriptTab
                         }
                     }
                     .frame(maxWidth: 720, alignment: .leading)
-                    .padding([.horizontal, .bottom], 32)
+                    .padding([.horizontal, .bottom], GlassDesign.pageMargin)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -110,19 +109,8 @@ struct MeetingDetailPane: View {
                 withAnimation { proxy.scrollTo(id, anchor: .center) }
             }
         }
-        .toolbar { toolbarItems }
+        .fadesUnderToolbar()
         .sheet(item: $speakerModal) { speakerSheet($0) }
-        .confirmationDialog(
-            "Delete this meeting permanently?",
-            isPresented: $confirmDelete,
-            titleVisibility: .visible
-        ) {
-            Button("Delete Meeting", role: .destructive) {
-                actions.deleteMeeting(meetingID)
-            }
-        } message: {
-            Text("The transcript, summary, and retained audio for this meeting will be removed from this Mac.")
-        }
     }
 
     // MARK: - Data
@@ -149,7 +137,7 @@ struct MeetingDetailPane: View {
 
     /// The part of the landscape above the title: point to see who spoke, click to read it.
     private var timeline: some View {
-        LandscapeSpace(state: landscape, height: 190)
+        LandscapeSpace(state: landscape, height: 206)
             .overlay {
                 GeometryReader { geometry in
                     if let pointed, let turn = turn(at: pointed) {
@@ -207,12 +195,10 @@ struct MeetingDetailPane: View {
         VStack(alignment: .leading, spacing: 8) {
             // Steps down a size before it wraps.
             ViewThatFits(in: .horizontal) {
-                Text(displayedMeeting.title).font(.system(size: 38, weight: .bold)).lineLimit(1)
-                Text(displayedMeeting.title).font(.system(size: 30, weight: .bold))
+                Text(displayedMeeting.title).pageTitle().lineLimit(1)
+                Text(displayedMeeting.title).pageTitle(size: 30)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .tracking(-0.8)
-            .foregroundStyle(EditorialPaper.textPrimary)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { details; people }
                 VStack(alignment: .leading, spacing: 6) {
@@ -220,7 +206,7 @@ struct MeetingDetailPane: View {
                     HStack(spacing: 14) { people }
                 }
             }
-            .font(.callout)
+            .font(.system(size: 14))
             .lineLimit(1)
             .foregroundStyle(EditorialPaper.textSecondary)
         }
@@ -258,21 +244,6 @@ struct MeetingDetailPane: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .secondaryAction) {
-            Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
-                .help("Copy as Markdown")
-                .accessibilityLabel("Copy Meeting as Markdown")
-            Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
-                .help("Export as a Markdown file")
-                .accessibilityLabel("Export meeting as Markdown file")
-            Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
-                .help("Delete meeting")
-                .accessibilityLabel("Delete meeting")
-        }
-    }
-
     private var diarizeToggle: some View {
         Toggle("Multiple people share this Mac’s microphone", isOn: Binding(
             get: { displayedMeeting.roomDiarize },
@@ -301,7 +272,7 @@ struct MeetingDetailPane: View {
 
     @ViewBuilder
     private var summaryTab: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 24) {
             if let notice = model.summaryNotice {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -373,7 +344,7 @@ struct MeetingDetailPane: View {
     private func summarySection(title: String, items: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(EditorialPaper.brandTeal)
             if items.isEmpty {
                 Text("—")
@@ -382,7 +353,7 @@ struct MeetingDetailPane: View {
             } else {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Text(item)
-                        .font(.system(size: 15))
+                        .font(.system(size: 16))
                         .lineSpacing(3)
                         .foregroundStyle(EditorialPaper.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)

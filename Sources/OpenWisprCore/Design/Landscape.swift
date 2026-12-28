@@ -12,8 +12,6 @@ final class LandscapeState: ObservableObject {
     var start: CGFloat = 0 { didSet { changed() } }
     /// The moment under the pointer, from 0 to 1.
     var pointed: CGFloat? { didSet { changed() } }
-    /// True once the content has moved up under the toolbar.
-    fileprivate var isScrolled = false { didSet { if isScrolled != oldValue { changed() } } }
     /// Set when another screen appears, so its landscape rises into place instead of jumping.
     fileprivate var glideUntil = Date.distantPast
     fileprivate(set) var map = VoiceMap()
@@ -73,11 +71,9 @@ struct LandscapeSpace: View {
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom in
                 // Warnings above the content push it down; the art then ends on its own.
                 state.foot = min(bottom + Self.overlap, LandscapeBackdrop.height)
-                state.isScrolled = bottom < 64
             }
             .onDisappear {
                 state.foot = 0
-                state.isScrolled = false
             }
             .onAppear { state.glide() }
     }
@@ -177,10 +173,6 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
 
     /// Drifts slowly while the window is in front. Otherwise it only draws when something changed.
     private func updatePace() {
-        // The art runs up behind the toolbar until text scrolls under it. Then the system background returns.
-        if let window, window.titlebarAppearsTransparent == state.isScrolled {
-            window.titlebarAppearsTransparent = !state.isScrolled
-        }
         let now = Date()
         let visible = window?.occlusionState.contains(.visible) == true && (state.foot > 0 || shownFoot > 0)
         let drifts = !reduceMotion && window?.isMainWindow == true && !ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -261,6 +253,11 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         float2 p = position.xy / u.scale;
         float3 ground = day ? float3(.984, .980, .996) : float3(.027, .086, .075);
         float v = (u.foot - p.y) / hero; // 0 where the ridges end, 1 at the top
+        // Under the sidebar and the meeting list the art is out of focus and richer, as if seen
+        // through thick glass. Doing it here keeps the colour that the system's glass greys out.
+        bool panel = p.x > \(Int(SidebarView.inset)) && p.x < \(Int(SidebarView.contentStart)) && p.y > \(Int(SidebarView.inset));
+        bool blurred = panel || (p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start);
+        float soft = blurred ? 34 : 0;
         if (v <= .13) return float4(ground, 1);
 
         float width = max(1.0, u.size.x / u.scale - u.start);
@@ -275,25 +272,26 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         for (int j = 0; j < 9; j++) {
             float f = j / 8.0;
             int who = j % int(u.people);
-            float spread = .006 + f * .030, centre = x + sin(f * 19) * .014;
+            float spread = .006 + f * .030 + (blurred ? .03 : 0), centre = x + sin(f * 19) * .014;
             float loud = 0; // near ridges are broad, far ones carry the detail
             for (int q = -2; q <= 2; q++)
                 loud += voicesAt(voices, centre + q * spread)[who] * (q == 0 ? .36 : abs(q) == 1 ? .22 : .10);
             float drift = .040 * sin(x * (4 + f * 5) + u.time * (.16 + f * .10) + f * 11)
                         + .014 * sin(x * 17 + u.time * .22 + f * 23);
             float edge = mix(.46, -.02, f) + drift + loud * mix(.56, .30, f) * (.82 + .18 * sin(f * 31));
-            float d = edge - v, inside = smoothstep(0.0, 1.6 / hero, d);
+            float d = edge - v, inside = smoothstep(-soft / hero, (soft + 1.6) / hero, d);
             if (inside <= 0) continue;
             float3 voice = palette[who].rgb;
             float lit = u.pointed < 0 ? 1 : mix(.42, 1.25, smoothstep(.004, -.004, x - u.pointed));
             float fall = exp(-max(d, 0.0) * mix(2.4, 4.4, f));
             float3 body = day ? mix(ground, voice, fall * .62 * lit) : mix(ground, voice * mix(.80, 1.0, f), fall * .86 * lit);
             c = mix(c, body, inside * mix(.55, .84, f));
-            float rim = inside * exp(-max(d, 0.0) * hero * .30);
+            float rim = blurred ? 0 : inside * exp(-max(d, 0.0) * hero * .30);
             c = day ? mix(c, float3(1), rim * .75) : c + mix(voice, float3(1), .45) * rim * .62 * lit;
             if (!day) c += .045 * voice * inside * fall * sin(d * 42 + x * 8 + f * 7);
         }
         c = mix(ground, c, smoothstep(.13, .44, v)); // clear ground for the title
+        if (blurred) c = clamp(mix(float3(dot(c, float3(.213, .715, .072))), c, 1.6), 0.0, 1.0);
         return float4(c + (grain(position.xy) - .5) / 200, 1);
     }
     """

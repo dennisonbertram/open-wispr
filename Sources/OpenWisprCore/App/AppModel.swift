@@ -27,7 +27,7 @@ public final class AppModel: ObservableObject {
             case .meetings: return "waveform"
             case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
-            case .settings: return "gearshape"
+            case .settings: return "slider.horizontal.3"
             }
         }
     }

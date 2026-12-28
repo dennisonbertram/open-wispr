@@ -450,7 +450,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
     }
 
-    /// Wrapping banner text once made the split view taller than the window, which
+    /// Wrapping banner text once made the content taller than the window, which
     /// pushed the sidebar and meeting list out of sight and left the window blank.
     @MainActor
     func testRecoveryBannersKeepTheMainWindowContentInView() throws {
@@ -472,9 +472,9 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 
-        func tables(in view: NSView) -> [NSView] { (view is NSTableView ? [view] : []) + view.subviews.flatMap(tables) }
-        let frames = tables(in: host).map { $0.convert($0.bounds, to: nil) }
-        XCTAssertFalse(frames.isEmpty)
+        func scrollViews(in view: NSView) -> [NSView] { (view is NSScrollView ? [view] : []) + view.subviews.flatMap(scrollViews) }
+        let frames = scrollViews(in: host).map { $0.convert($0.bounds, to: nil) }
+        XCTAssertGreaterThanOrEqual(frames.count, 2, "The meeting list and the open meeting")
         for frame in frames {
             XCTAssertGreaterThanOrEqual(frame.minY, 0)
             XCTAssertLessThanOrEqual(frame.maxY, size.height)

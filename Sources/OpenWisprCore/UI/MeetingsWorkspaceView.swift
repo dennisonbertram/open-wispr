@@ -18,6 +18,9 @@ public struct MeetingsWorkspaceView: View {
     @State private var highlightedTurnID: String?
     @EnvironmentObject private var landscape: LandscapeState
     @Binding private var searchPresented: Bool
+    /// The meeting the delete question is about. The selection can change while it is open.
+    @State private var meetingToDelete: String?
+    @FocusState private var listFocused: Bool
 
     public init(model: AppModel, actions: AppActions, searchPresented: Binding<Bool>) {
         self.model = model
@@ -37,9 +40,30 @@ public struct MeetingsWorkspaceView: View {
                 .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil ? 0 : 8)
             }
             .navigationTitle("Meetings")
-            .navigationSubtitle(subtitle)
-            .searchable(text: $model.searchQuery, isPresented: $searchPresented, placement: .toolbar, prompt: "Search meetings")
+            .overlay(alignment: .topLeading) {
+                // In the toolbar's row, over the list.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Meetings").font(.system(size: 19, weight: .bold)).foregroundStyle(EditorialPaper.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    if let matchCount { Text(matchCount).font(.subheadline).foregroundStyle(EditorialPaper.textSecondary) }
+                }
+                .frame(height: 52)
+                .padding(.leading, 26)
+                .ignoresSafeArea()
+            }
             .toolbar { toolbarItems }
+            .confirmationDialog(
+                "Delete this meeting permanently?",
+                isPresented: Binding(get: { meetingToDelete != nil }, set: { if !$0 { meetingToDelete = nil } }),
+                titleVisibility: .visible,
+                presenting: meetingToDelete
+            ) { id in
+                Button("Delete Meeting", role: .destructive) {
+                    actions.deleteMeeting(id)
+                }
+            } message: { _ in
+                Text("The transcript, summary, and retained audio for this meeting will be removed from this Mac.")
+            }
             .onAppear {
                 performSearch()
                 if model.selectedMeetingID == nil { model.selectMeeting(results.hits.first?.meeting.id) }
@@ -53,6 +77,19 @@ public struct MeetingsWorkspaceView: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let meetingID = model.selectedMeetingID, results.meetingIDs.contains(meetingID) {
+                Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
+                    .help("Copy as Markdown")
+                    .accessibilityLabel("Copy Meeting as Markdown")
+                Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
+                    .help("Export as a Markdown file")
+                    .accessibilityLabel("Export meeting as Markdown file")
+                Button("Delete", systemImage: "trash", role: .destructive) { meetingToDelete = meetingID }
+                    .help("Delete meeting")
+                    .accessibilityLabel("Delete meeting")
+            }
+        }
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Picker("Show", selection: $model.platformFilter) {
@@ -86,6 +123,7 @@ public struct MeetingsWorkspaceView: View {
                     .accessibilityLabel("Start recording a meeting")
             }
         }
+        ToolbarSearch(text: $model.searchQuery, prompt: "Search meetings", isRequested: $searchPresented)
     }
 
     // MARK: - Alert
@@ -116,12 +154,6 @@ public struct MeetingsWorkspaceView: View {
     private var matchCount: String? {
         guard !results.query.isEmpty else { return nil }
         return "\(results.hits.count) \(results.hits.count == 1 ? "match" : "matches")"
-    }
-
-    private var subtitle: String {
-        if let matchCount { return matchCount }
-        let count = model.meetings.count
-        return count == 1 ? "1 meeting" : "\(count) meetings"
     }
 
     // MARK: - Content
@@ -156,27 +188,55 @@ public struct MeetingsWorkspaceView: View {
             )
         } else {
             HStack(spacing: 0) {
-                List(selection: Binding<String?>(
-                    get: { model.selectedMeetingID },
-                    set: { id in
-                        guard let hit = results.hits.first(where: { $0.meeting.id == id }) else { return }
-                        select(hit: hit)
-                    }
-                )) {
-                    ForEach(results.hits, id: \.meeting.id) { hit in
-                        MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, model: model)
-                            .tag(hit.meeting.id)
-                    }
+                list
+                    .frame(width: 282)
+                // Frosted, so titles stay readable over the landscape. It clears towards the sidebar.
+                .background {
+                    EditorialPaper.frost
+                        .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14)], startPoint: .leading, endPoint: .trailing) }
+                        .ignoresSafeArea(edges: .vertical)
                 }
-                .listStyle(.inset)
-                .scrollContentBackground(.hidden)
-                .frame(width: 280)
-                // Frosted, so titles stay readable over the landscape.
-                .background { EditorialPaper.ground.opacity(0.74).background(.ultraThinMaterial).ignoresSafeArea(edges: .vertical) }
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { landscape.start = $0 }
             }
+        }
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(results.hits, id: \.meeting.id) { hit in
+                        let isSelected = hit.meeting.id == model.selectedMeetingID
+                        Button { select(hit: hit); listFocused = true } label: {
+                            MeetingRow(meeting: hit.meeting, matchedText: hit.matchedTurnText, model: model)
+                                .rowSelection(isSelected, isFocused: listFocused, cornerRadius: GlassDesign.listRowRadius)
+                        }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                        .accessibilityValue(hit.meeting.platformValue.rawValue)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+            }
+            .fadesUnderToolbar()
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onMoveCommand { direction in
+                guard let index = results.hits.firstIndex(where: { $0.meeting.id == model.selectedMeetingID }) else {
+                    if let first = results.hits.first { select(hit: first) }
+                    return
+                }
+                let next = direction == .down ? index + 1 : direction == .up ? index - 1 : index
+                guard next != index, results.hits.indices.contains(next) else { return }
+                select(hit: results.hits[next])
+                proxy.scrollTo(results.hits[next].meeting.id)
+            }
+            .accessibilityLabel("Meetings")
         }
     }
 
@@ -257,7 +317,7 @@ private struct MeetingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(meeting.title)
-                .font(.headline)
+                .font(.system(size: 14, weight: .semibold))
                 .lineLimit(2)
             if meeting.statusValue == .recording {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -281,10 +341,12 @@ private struct MeetingRow: View {
                 VoiceStrip(map: map ?? VoiceMap())
             }
         }
-        .font(.subheadline)
-        .padding(.vertical, 6)
-        // In line with the window title, and the same inset as the sidebar's rows.
-        .padding(.horizontal, 4)
+        .font(.system(size: 12))
+        .foregroundStyle(EditorialPaper.textPrimary)
+        .padding(.horizontal, 12)
+        .padding(.top, 11)
+        .padding(.bottom, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: model.dataRevision) {
             guard let database = model.database, meeting.statusValue != .recording else { return }
             let id = meeting.id
@@ -296,7 +358,6 @@ private struct MeetingRow: View {
     private var details: String {
         var parts = [DurationFormatter.meetingTimestamp(meeting.startedAt)]
         if let duration = meeting.durationMs { parts.append(DurationFormatter.shortDuration(duration)) }
-        parts.append(meeting.platformValue.rawValue)
         return parts.joined(separator: " · ")
     }
 }
@@ -319,8 +380,8 @@ private struct VoiceStrip: View {
                 context.fill(Capsule().path(in: rect), with: .color(EditorialPaper.voices[person]))
             }
         }
-        .frame(height: 18)
-        .padding(.top, 5)
+        .frame(height: 24)
+        .padding(.top, 8)
         .accessibilityHidden(true)
     }
 }

@@ -33,25 +33,25 @@ public struct SettingsView: View {
         ))
     }
 
-    @State private var width: CGFloat = 0
-
     public var body: some View {
         Form {
-            Section {} header: { LandscapeSpace(state: landscape, height: 96) }
-            permissionsSection
+            Section {} footer: {
+                VStack(alignment: .leading, spacing: 0) {
+                    LandscapeSpace(state: landscape, height: 104)
+                    talkKey
+                }
+            }
+            // Permissions come first only while something still needs a decision.
+            if needsPermissionHelp { permissionsSection }
             shortcutsSection
+            if !needsPermissionHelp { permissionsSection }
             audioSection
             meetSection
             aiSection
             storageSection
             uninstallSection
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        // The system centres a form. The margin keeps its text where it starts on the other screens.
-        .contentMargins(.trailing, max(0, width - 744), for: .scrollContent)
-        .padding(.leading, 2)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .hairlineForm()
         .navigationTitle("Settings")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -124,9 +124,6 @@ public struct SettingsView: View {
             }
         } header: {
             Text("Permissions")
-                // Matches the other headings; the system makes the first one smaller.
-                .font(.headline)
-                .foregroundStyle(EditorialPaper.textPrimary)
         } footer: {
             if needsPermissionHelp { footer(systemSettingsHint) }
         }
@@ -233,6 +230,40 @@ public struct SettingsView: View {
 
     // MARK: - Shortcuts & Dictation
 
+    /// The push-to-talk key, drawn as a key. Clicking it offers the others.
+    private var talkKey: some View {
+        HStack(spacing: 26) {
+            Menu {
+                Picker("Push-to-talk key", selection: Binding(
+                    get: { viewModel.primaryKey },
+                    set: { viewModel.setPrimaryKey($0) }
+                )) {
+                    ForEach(PTTKey.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Text(viewModel.primaryKey == .fn ? "fn" : viewModel.primaryKey.displayName)
+                    .font(.system(size: 25, weight: .medium))
+                    .foregroundStyle(EditorialPaper.textPrimary)
+                    .frame(width: 112, height: 112)
+                    .contentShape(.rect(cornerRadius: 28))
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .glassChromeSurface(cornerRadius: 28, interactive: true)
+            .accessibilityLabel("Push-to-talk key")
+            .accessibilityValue(viewModel.primaryKey.displayName)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(viewModel.activationMode == .hold ? "Hold and talk" : "Press and talk").pageTitle()
+                    .accessibilityAddTraits(.isHeader)
+                Text("Your push-to-talk key. Click it to choose another.")
+                    .font(.system(size: 16))
+                    .foregroundStyle(EditorialPaper.textSecondary)
+            }
+        }
+    }
+
     private var shortcutsSection: some View {
         Section("Shortcuts & Dictation") {
             Picker("Activation mode", selection: Binding(
@@ -244,15 +275,6 @@ public struct SettingsView: View {
                 }
             }
             .accessibilityLabel("Activation mode")
-            Picker("Push-to-talk key", selection: Binding(
-                get: { viewModel.primaryKey },
-                set: { viewModel.setPrimaryKey($0) }
-            )) {
-                ForEach(PTTKey.allCases) { key in
-                    Text(key.displayName).tag(key)
-                }
-            }
-            .accessibilityLabel("Primary push-to-talk key")
             Picker("Second key", selection: Binding(
                 get: { viewModel.secondaryKey },
                 set: { viewModel.setSecondaryKey($0) }

@@ -22,6 +22,9 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
         window.minSize = NSSize(width: 900, height: 640)
         window.contentMinSize = NSSize(width: 900, height: 640)
         window.toolbarStyle = .unified
+        // Each screen shows its own title, beside the floating sidebar.
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.center()
@@ -32,7 +35,7 @@ public final class MainWindowController: NSObject, NSWindowDelegate {
             window.center()
         }
         let hostingView = NSHostingView(rootView: MainWindowView(model: model, actions: actions))
-        // Lets SwiftUI's `.toolbar`, `.searchable` and `.navigationTitle` drive this window.
+        // Lets SwiftUI's `.toolbar` and `.navigationTitle` drive this window.
         hostingView.sceneBridgingOptions = .all
         window.contentView = hostingView
         self.window = window
