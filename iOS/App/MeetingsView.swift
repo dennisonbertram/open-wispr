@@ -6,30 +6,41 @@ struct MeetingsView: View {
     @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
+        let open = model.meetings.first { $0.id == model.openMeeting }
         if width == .regular {
-            HStack(spacing: 0) {
-                MeetingList(model: model, isWide: true).frame(maxWidth: .infinity)
-                if model.showsRecording {
+            // The two halves never show the same meeting.
+            if model.showsRecording {
+                HStack(spacing: 0) {
                     RecordingView(model: model).frame(maxWidth: .infinity)
-                } else if let meeting = current {
-                    MeetingPage(model: model, meeting: meeting, isWide: true).id(meeting.id).frame(maxWidth: .infinity)
+                    if !model.meetings.isEmpty { MeetingList(model: model, isWide: true).frame(maxWidth: .infinity) }
                 }
+            } else if let open {
+                MeetingPage(model: model, meeting: open, form: .spread).id(open.id)
+            } else if let newest = model.meetings.first {
+                if model.meetings.count == 1 {
+                    MeetingPage(model: model, meeting: newest, form: .spread).id(newest.id)
+                } else {
+                    HStack(spacing: 0) {
+                        MeetingPage(model: model, meeting: newest, form: .beside).id(newest.id).frame(maxWidth: .infinity)
+                        MeetingList(model: model, isWide: true, beside: newest.id).frame(maxWidth: .infinity)
+                    }
+                }
+            } else {
+                MeetingList(model: model, isWide: true)
             }
-        } else if let meeting = model.meetings.first(where: { $0.id == model.openMeeting }) {
-            MeetingPage(model: model, meeting: meeting, isWide: false).id(meeting.id)
+        } else if let open {
+            MeetingPage(model: model, meeting: open, form: .single).id(open.id)
         } else {
             MeetingList(model: model, isWide: false)
         }
-    }
-
-    private var current: Meeting? {
-        model.meetings.first { $0.id == model.openMeeting } ?? model.meetings.first
     }
 }
 
 struct MeetingList: View {
     @Bindable var model: AppModel
     let isWide: Bool
+    /// The meeting that is already shown next to the list.
+    var beside: String?
     @State private var searching = false
     @FocusState private var focused: Bool
 
@@ -49,7 +60,7 @@ struct MeetingList: View {
                 } else if !model.search.isEmpty {
                     results.padding(.top, 16)
                 } else if isWide || isSearching {
-                    rows(model.meetings).padding(.top, 16)
+                    rows(model.meetings.filter { $0.id != beside || isSearching }).padding(.top, 16)
                 } else if let newest = model.meetings.first {
                     Button { open(newest) } label: { MeetingHeading(meeting: newest, map: map(newest)) }
                         .buttonStyle(.plain)
@@ -75,7 +86,7 @@ struct MeetingList: View {
 
     private var header: some View {
         HStack {
-            Text("Meetings").font(isTitleLarge ? .largeTitle.bold() : .title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(beside == nil || isSearching ? "Meetings" : "Earlier Meetings").font(beside != nil ? .title2.bold() : isTitleLarge ? .largeTitle.bold() : .title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Spacer()
             if !model.meetings.isEmpty, !isSearching {
                 IconButton(name: "Search meetings", icon: "magnifyingglass") {
@@ -160,14 +171,12 @@ struct MeetingList: View {
             .multilineTextAlignment(.leading)
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { if isWide, isOpen(meeting) { RoundedRectangle(cornerRadius: Pane.radius, style: .continuous).fill(Theme.accent.opacity(0.16)) } }
             .pane()
             .contentShape(.rect(cornerRadius: Pane.radius))
         }
         .buttonStyle(.plain)
     }
 
-    private func isOpen(_ meeting: Meeting) -> Bool { meeting.id == (model.openMeeting ?? model.meetings.first?.id) }
     private func map(_ meeting: Meeting) -> VoiceMap { (try? model.database.voiceMap(meetingID: meeting.id)) ?? VoiceMap() }
 }
 
@@ -244,7 +253,9 @@ struct PreparingNote: View {
 struct MeetingPage: View {
     @Bindable var model: AppModel
     let meeting: Meeting
-    let isWide: Bool
+    /// One column on a phone, half of an open iPhone Duo, or all of it with summary and transcript side by side.
+    enum Form { case single, beside, spread }
+    let form: Form
     @State private var showsTranscript = false
     @State private var turns: [Turn] = []
     @Namespace private var namespace
@@ -273,31 +284,50 @@ struct MeetingPage: View {
 
     var body: some View {
         ScrollViewReader { reader in
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                heading.padding(.top, LandscapeStage.titleSpace).rise(0)
-                if let progress = model.progress[meeting.id] {
-                    PreparingNote(model: model, meeting: meeting, progress: progress).padding(.top, 18).rise(1)
-                    if hasWords { transcript.padding(.top, 12).rise(2) }
-                } else if !hasWords {
-                    EmptyNote(title: "No words were heard", detail: "The recording is saved. You can still share its audio.").padding(.top, 18)
-                } else {
-                    HStack(spacing: 0) { choice("Summary", false); choice("Transcript", true) }
-                        .padding(4)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.vertical, 18)
-                        .rise(1)
-                    VStack(alignment: .leading, spacing: 0) { if showsTranscript { transcript } else { summaryText } }
-                        .rise(2)
+        HStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    heading.padding(.top, LandscapeStage.titleSpace).rise(0)
+                    if let progress = model.progress[meeting.id] {
+                        PreparingNote(model: model, meeting: meeting, progress: progress).padding(.top, 18).rise(1)
+                        if hasWords, form != .spread { transcript.padding(.top, 12).rise(2) }
+                    } else if !hasWords {
+                        EmptyNote(title: "No words were heard", detail: "The recording is saved. You can still share its audio.").padding(.top, 18)
+                    } else if form == .spread {
+                        VStack(alignment: .leading, spacing: 0) { summaryText }.padding(.top, 18).rise(1)
+                    } else {
+                        HStack(spacing: 0) { choice("Summary", false); choice("Transcript", true) }
+                            .padding(4)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(.vertical, 18)
+                            .rise(1)
+                        VStack(alignment: .leading, spacing: 0) { if showsTranscript { transcript } else { summaryText } }
+                            .rise(2)
+                    }
                 }
+                .padding(.horizontal, form == .single ? 20 : 32)
+                .padding(.bottom, 40)
             }
-            .padding(.horizontal, isWide ? 32 : 20)
-            .padding(.bottom, 40)
+            .moves(model.stage, "Meeting")
+            .fadesAtTop()
+            .frame(maxWidth: .infinity)
+            if form == .spread, hasWords {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Transcript").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                            .frame(minHeight: 44).padding(.top, LandscapeStage.titleSpace).padding(.bottom, 16)
+                        transcript
+                    }
+                    .padding(.horizontal, 32)
+                    .padding(.bottom, 40)
+                }
+                .fadesAtTop()
+                .frame(maxWidth: .infinity)
+                .rise(2)
+            }
         }
-        .moves(model.stage, "Meeting")
-        .fadesAtTop()
         .overlay(alignment: .topLeading) {
-            if !isWide {
+            if form != .beside, model.openMeeting != nil {
                 IconButton(name: "Back to meetings", icon: "chevron.backward") { withAnimation(.smooth(duration: 0.45)) { model.openMeeting = nil } }
                     .glassEffect(.regular.interactive(), in: .circle)
                     .padding(.horizontal, 20)
