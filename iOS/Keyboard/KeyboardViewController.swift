@@ -4,6 +4,7 @@ import UIKit
 final class KeyboardViewController: UIInputViewController {
     private lazy var model = PanelModel(controller: self)
     private let keys = KeysView()
+    private lazy var height = view.heightAnchor.constraint(equalToConstant: 265)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -14,21 +15,23 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(host.view)
         keys.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keys)
-        keys.insert = { [weak self] in self?.textDocumentProxy.insertText($0) }
-        keys.deleteBack = { [weak self] in self?.textDocumentProxy.deleteBackward() }
+        keys.insert = { [weak self] in self?.model.type($0) }
+        keys.talk = { [weak self] in self?.model.pressMicrophone() }
+        model.stateChanged = { [weak self] in self?.keys.microphone = $0 }
+        model.typed = { [weak self] in self?.keys.refreshShift() }
+        keys.deleteBack = { [weak self] in self?.model.deleteBack() }
         keys.before = { [weak self] in self?.textDocumentProxy.documentContextBeforeInput }
         keys.nextKeyboard = { [weak self] in self?.advanceToNextInputMode() }
-        let height = view.heightAnchor.constraint(equalToConstant: 284)
         height.priority = .init(999)
         let fill = keys.widthAnchor.constraint(equalTo: view.widthAnchor)
         fill.priority = .defaultHigh
         NSLayoutConstraint.activate([
             height,
-            host.view.topAnchor.constraint(equalTo: view.topAnchor, constant: 6),
-            host.view.heightAnchor.constraint(equalToConstant: 48),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            keys.heightAnchor.constraint(equalTo: view.heightAnchor, constant: -Self.strip),
             host.view.leadingAnchor.constraint(equalTo: keys.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: keys.trailingAnchor),
-            keys.topAnchor.constraint(equalTo: host.view.bottomAnchor, constant: 10),
+            keys.topAnchor.constraint(equalTo: host.view.bottomAnchor, constant: 4),
             keys.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             keys.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             keys.widthAnchor.constraint(lessThanOrEqualToConstant: 760),
@@ -42,6 +45,15 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         model.appear()
         textDidChange(nil)
+    }
+
+    /// The space above the keys. iOS adds a few points of its own, which makes Apple's 52.
+    private static let strip: CGFloat = if #available(iOS 27, *) { 47 } else { 38 }
+
+    /// Apple's keys are taller on wide iPhones.
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        height.constant = Self.strip + (view.bounds.width > 420 ? 213 : 205)
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -58,6 +70,7 @@ final class KeyboardViewController: UIInputViewController {
         default: "return"
         }
         keys.refreshShift()
+        model.suggest()
     }
 
     override func viewDidDisappear(_ animated: Bool) {

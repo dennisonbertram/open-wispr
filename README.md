@@ -120,3 +120,5 @@ Built for macOS. Local by default.
 ## License
 
 [MIT](LICENSE)
+
+The iPhone keyboard's word table (`iOS/Keyboard/words.txt`) is made from sentences by [Tatoeba](https://tatoeba.org) contributors, [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/).

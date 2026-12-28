@@ -10,6 +10,15 @@ final class PanelModel {
     /// Text that was ready after the person had moved on.
     private(set) var waiting: String?
     private(set) var canUndo = false
+    private(set) var suggestions: [Suggestions.Item] = []
+
+    @ObservationIgnored var stateChanged: (KeysView.Microphone) -> Void = { _ in }
+    @ObservationIgnored var typed: () -> Void = {}
+    @ObservationIgnored private lazy var engine = Suggestions(shared: shared)
+    /// A space that came with a chosen word. Punctuation takes its place.
+    @ObservationIgnored private var hasOwnSpace = false
+    /// The last automatic correction, so that Delete can bring back what was typed.
+    @ObservationIgnored private var corrected: (from: String, to: String)?
 
     @ObservationIgnored private weak var controller: KeyboardViewController?
     @ObservationIgnored private let shared = SharedSession.live
@@ -90,7 +99,75 @@ final class PanelModel {
                 waiting = result.text
             }
         }
+        stateChanged(state == .listening ? .on : state == .working || state == .meeting ? .busy : .off)
+        if suggestions.isEmpty { suggest() } // The word table loads just after the keyboard appears.
         canUndo = inserted.map { proxy?.documentContextBeforeInput?.hasSuffix($0) ?? false } ?? false
+    }
+
+    // MARK: Typing
+
+    private var corrects: Bool {
+        proxy?.autocorrectionType != .no && ![.URL, .emailAddress, .webSearch, .numberPad, .asciiCapable].contains(proxy?.keyboardType ?? .default)
+    }
+
+    func suggest() {
+        let new = proxy.map { engine.items(before: $0.documentContextBeforeInput ?? "", corrects: corrects) } ?? []
+        if new != suggestions { suggestions = new }
+    }
+
+    func type(_ text: String) {
+        note = nil
+        let ends = text == " " || text == "\n" || text == ". " || (text.count == 1 && ".,?!;:".contains(text))
+        if ends, let better = suggestions.first(where: \.isCorrection), let before = proxy?.documentContextBeforeInput {
+            let word = Predictor.partial(before)
+            if !word.isEmpty {
+                replace(word, with: better.text)
+                corrected = (word, better.text + text)
+            }
+        } else {
+            corrected = nil
+        }
+        if hasOwnSpace, text.count == 1, ".,?!;:".contains(text), proxy?.documentContextBeforeInput?.hasSuffix(" ") == true { proxy?.deleteBackward() }
+        hasOwnSpace = false
+        proxy?.insertText(text)
+        suggest()
+    }
+
+    func deleteBack() {
+        hasOwnSpace = false
+        if let corrected, proxy?.documentContextBeforeInput?.hasSuffix(corrected.to) == true {
+            replace(corrected.to, with: corrected.from)
+            engine.keep(corrected.from)
+        } else {
+            proxy?.deleteBackward()
+        }
+        corrected = nil
+        suggest()
+    }
+
+    func choose(_ item: Suggestions.Item) {
+        UIDevice.current.playInputClick()
+        let word = Predictor.partial(proxy?.documentContextBeforeInput ?? "")
+        if item.isTyped { engine.keep(word) } else { replace(word, with: item.text) }
+        proxy?.insertText(" ")
+        hasOwnSpace = true
+        corrected = nil
+        suggest()
+        typed()
+    }
+
+    private func replace(_ old: String, with new: String) {
+        for _ in old { proxy?.deleteBackward() }
+        proxy?.insertText(new)
+    }
+
+    // MARK: Dictating
+
+    func pressMicrophone() {
+        if !hasAccess { note = "To dictate, allow Full Access in Settings" }
+        else if state == .off || state == .failed { turnOn() }
+        else { talk() }
+        refresh()
     }
 
     func turnOn() {

@@ -97,7 +97,14 @@ final class AppModel {
             try FileManager.default.moveItem(at: file, to: kept)
             try database.insertDictation(Dictation(id: id.uuidString, text: ""))
         }
-        shared.write(terms: (try? database.activeDictionaryEntries()) ?? [])
+        let terms = (try? database.activeDictionaryEntries()) ?? []
+        shared.write(terms: terms)
+        let texts = ((try? database.dictations()) ?? []).map(\.text)
+        Task.detached(priority: .utility) {
+            var learned = Predictor.Learned(texts: texts)
+            learned.words = terms.map(\.replacement) + learned.words
+            shared.write(learned)
+        }
     }
 
     // MARK: Dictation

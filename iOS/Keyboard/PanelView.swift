@@ -1,77 +1,84 @@
 import SwiftUI
 
-/// The dictation bar above the keys.
+/// The strip above the keys: words while typing, the voice while dictating.
 struct PanelView: View {
     let model: PanelModel
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 8) {
-            if model.state == .listening {
-                small("Cancel", "xmark", action: model.cancel)
-            } else if model.canUndo, model.state == .ready || model.state == .off {
-                small("Undo last dictation", "arrow.uturn.backward", action: model.undo)
-            }
-            main
-            if model.info.state == .ready, model.state == .ready { small("Turn off microphone", "mic.slash", action: model.turnOff) }
-        }
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: model.state)
-        .frame(height: 48)
-        .padding(.horizontal, 6)
-        .foregroundStyle(Theme.text)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // The bar cannot grow; VoiceOver reads it in full.
-    }
-
-    @ViewBuilder private var main: some View {
-        if !model.hasAccess {
-            message("To dictate, allow Full Access in Settings")
-        } else if model.waiting != nil {
-            big("Insert Last", "text.insert", action: model.insertWaiting)
-        } else {
+        Group {
             switch model.state {
-            case .off, .failed: big(model.note ?? "Dictate with OpenWispr", "mic", action: model.turnOn)
-            case .ready: big(model.note ?? "Tap to Dictate", "waveform", action: model.talk)
+            case .listening: listening
             case .working: message("Writing")
             case .meeting: message("A meeting is being recorded")
-            case .listening:
-                Button(action: model.talk) {
-                    HStack(spacing: 14) {
-                        Waveform(levels: model.voice.suffix(24), height: 30)
-                        Text(model.isStarting ? "Starting" : "Finish").font(.headline)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .glassEffect(.regular.tint(Theme.recording).interactive(), in: .capsule)
-                    .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Listening. Finish")
+            default: typing
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.smooth(duration: 0.25), value: model.state)
+        .foregroundStyle(Theme.text)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge) // The strip cannot grow; VoiceOver reads it in full.
     }
 
-    private func big(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(model.note == nil ? .headline : .subheadline)
-                .lineLimit(2).minimumScaleFactor(0.7)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .glassEffect(.regular.tint(Theme.button).interactive(), in: .capsule)
-                .foregroundStyle(.white)
+    private var listening: some View {
+        HStack(spacing: 6) {
+            icon("Cancel", "xmark", action: model.cancel)
+            Waveform(levels: model.voice.suffix(32), height: 28)
+                .foregroundStyle(Theme.accent).frame(maxWidth: .infinity)
+                .opacity(model.isStarting ? 0.4 : 1)
+            Button(action: model.talk) {
+                Text("Finish").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 16).frame(height: 34)
+                    .glassEffect(.regular.tint(Theme.recording).interactive(), in: .capsule)
+                    .frame(height: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .transition(.opacity)
     }
+
+    private var typing: some View {
+        HStack(spacing: 0) {
+            if model.canUndo {
+                icon("Undo last dictation", "arrow.uturn.backward", action: model.undo)
+                divider
+            }
+            if model.waiting != nil {
+                Button("Insert Last Dictation", action: model.insertWaiting)
+                    .buttonStyle(.plain).font(.headline).foregroundStyle(Theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let note = model.note {
+                message(note)
+            } else {
+                ForEach(Array(model.suggestions.enumerated()), id: \.offset) { index, item in
+                    if index > 0 { divider.opacity(item.isCorrection || model.suggestions[index - 1].isCorrection ? 0 : 1) }
+                    Button { model.choose(item) } label: {
+                        Text(item.isTyped ? "“\(item.text)”" : item.text)
+                            .font(.system(size: 17)).contentTransition(.identity).lineLimit(1).minimumScaleFactor(0.6).truncationMode(.head)
+                            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 38)
+                            .background { if item.isCorrection { Capsule().fill(.white.opacity(scheme == .dark ? 0.14 : 0.4)) } }
+                            .frame(maxHeight: .infinity).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+                // Keeps the three places where they are.
+                ForEach(model.suggestions.count..<max(3, model.suggestions.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
+            }
+            if model.info.state == .ready { icon("Turn off microphone", "mic.slash", action: model.turnOff) }
+        }
+        .padding(.horizontal, 6)
+    }
+
+    private var divider: some View { Rectangle().fill(Theme.text.opacity(0.15)).frame(width: 1, height: 24) }
 
     private func message(_ title: String) -> some View {
-        Text(title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(.regular, in: .capsule)
+        Text(title).font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func small(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18)).frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle).contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
+    private func icon(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: 18)).frame(width: 44, height: 44).contentShape(.rect) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
     }
 }

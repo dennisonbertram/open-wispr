@@ -3,13 +3,16 @@ import UIKit
 /// The letter, number and symbol keys. One view takes every touch, so fast typing with two thumbs
 /// never loses a letter: a new touch finishes the one before it.
 final class KeysView: UIView, UIInputViewAudioFeedback {
-    enum Key: Equatable { case text(String), shift, delete, page(Page), globe, space, newLine }
+    enum Key: Equatable { case text(String), shift, delete, page(Page), globe, space, microphone, newLine }
+    enum Microphone { case off, on, busy }
     enum Page { case letters, numbers, symbols }
     enum Shift { case off, on, locked }
 
     var insert: (String) -> Void = { _ in }
     var deleteBack: () -> Void = {}
     var nextKeyboard: () -> Void = {}
+    var talk: () -> Void = {}
+    var microphone = Microphone.off { didSet { if microphone != oldValue { restyle() } } }
     /// The text before the cursor, for capital letters and the double-space full stop.
     var before: () -> String? = { nil }
     var capitalization = UITextAutocapitalizationType.sentences
@@ -37,7 +40,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
 
     private var rows: [[Key]] {
         func keys(_ text: String) -> [Key] { text.map { .text(String($0)) } }
-        let bottom: [Key] = [.page(page == .letters ? .numbers : .letters)] + (needsGlobe ? [.globe] : []) + [.space, .newLine]
+        let bottom: [Key] = [.page(page == .letters ? .numbers : .letters)] + (needsGlobe ? [.globe] : []) + [.space, .microphone, .newLine]
         switch page {
         case .letters: return [keys("qwertyuiop"), keys("asdfghjkl"), [.shift] + keys("zxcvbnm") + [.delete], bottom]
         case .numbers: return [keys("1234567890"), keys("-/:;()$&@\""), [.page(.symbols)] + keys(".,?!'") + [.delete], bottom]
@@ -51,7 +54,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
         caps = rows.joined().map { key in
             let label = UILabel()
             label.textAlignment = .center
-            label.layer.cornerRadius = 9
+            label.layer.cornerRadius = 10
             label.layer.cornerCurve = .continuous
             label.clipsToBounds = true
             label.adjustsFontSizeToFitWidth = true
@@ -68,21 +71,19 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
             let pressed = active?.index == index
             let dark = traitCollection.userInterfaceStyle == .dark
             let plain: UIColor = dark ? .white.withAlphaComponent(0.28) : .white
-            let special: UIColor = dark ? .white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.10)
-            var isSpecial = true
+            let down: UIColor = dark ? .white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.10)
+            var color = pressed ? down : plain
             cap.view.textColor = .label
-            cap.view.font = .systemFont(ofSize: 16)
+            cap.view.font = .systemFont(ofSize: 18)
             cap.view.accessibilityTraits = .keyboardKey
             switch cap.key {
             case let .text(text):
-                isSpecial = false
                 let shown = page == .letters && shift != .off ? text.uppercased() : text
                 cap.view.text = shown
-                cap.view.font = .systemFont(ofSize: 23)
+                cap.view.font = .systemFont(ofSize: shown == text ? 25 : 22.5)
                 cap.view.accessibilityLabel = shown
             case .space:
-                isSpecial = false
-                cap.view.text = "space"
+                cap.view.text = nil
                 cap.view.accessibilityLabel = "Space"
             case .shift:
                 symbol(cap.view, shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift")
@@ -93,6 +94,10 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
             case .globe:
                 symbol(cap.view, "globe")
                 cap.view.accessibilityLabel = "Next keyboard"
+            case .microphone:
+                symbol(cap.view, microphone == .on ? "stop.fill" : "mic", microphone == .on ? .white : microphone == .busy ? .tertiaryLabel : .label)
+                if microphone == .on { color = UIColor(Theme.recording).withAlphaComponent(pressed ? 0.7 : 1) }
+                cap.view.accessibilityLabel = microphone == .on ? "Finish dictation" : "Dictate"
             case .newLine:
                 if returnTitle == "return" { symbol(cap.view, "return") } else { cap.view.text = returnTitle }
                 cap.view.accessibilityLabel = returnTitle
@@ -100,12 +105,12 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
                 cap.view.text = target == .letters ? "ABC" : target == .numbers ? "123" : "#+="
                 cap.view.accessibilityLabel = target == .letters ? "Letters" : target == .numbers ? "Numbers" : "Symbols"
             }
-            cap.view.backgroundColor = pressed != isSpecial ? special : plain
+            cap.view.backgroundColor = color
         }
     }
 
-    private func symbol(_ label: UILabel, _ name: String) {
-        let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18))?.withTintColor(.label, renderingMode: .alwaysTemplate)
+    private func symbol(_ label: UILabel, _ name: String, _ color: UIColor = .label) {
+        let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20))?.withTintColor(color, renderingMode: .alwaysOriginal)
         let attachment = NSTextAttachment()
         attachment.image = image
         label.attributedText = NSAttributedString(attachment: attachment)
@@ -113,26 +118,31 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let gap: CGFloat = 6, side: CGFloat = 4, rowGap: CGFloat = 10
+        // Measured on Apple's keyboard. iOS sets this view in from the screen's edge on some iPhones.
+        let gap: CGFloat = 6, rowGap: CGFloat = 11
+        let side = max(0, 6.67 - ((window?.windowScene?.screen.bounds.width ?? bounds.width) - bounds.width) / 2)
         let width = bounds.width - side * 2, unit = (width - gap * 9) / 10
-        let height = (bounds.height - rowGap * 3 - 6) / 4
+        let height = (bounds.height - rowGap * 3) / 4
+        let wide = unit * 1.5 + gap / 2, edge = unit * 1.35
         var index = 0
         for (rowIndex, row) in rows.enumerated() {
-            let letters = row.count { if case .text = $0 { true } else { false } }
             let sizes: [CGFloat] = row.map { key in
                 switch key {
-                case .text: return rowIndex == 2 && page != .letters ? (width - 2 * unit * 1.4 - gap * 6) / 5 : unit
-                case .shift, .delete: return rowIndex == 2 ? (page == .letters ? (width - CGFloat(letters) * unit - gap * CGFloat(row.count - 1)) / 2 : unit * 1.4) : unit
-                case .page: return rowIndex == 2 ? unit * 1.4 : unit * 1.4 + gap
-                case .globe: return unit * 1.2
-                case .newLine: return unit * 2.4 + gap
-                case .space: return width - (unit * 1.4 + gap) - (unit * 2.4 + gap) - gap * CGFloat(row.count - 1) - (needsGlobe ? unit * 1.2 : 0)
+                case .text: rowIndex == 2 && page != .letters ? (width - 2 * edge - 2 * 15 - gap * 4) / 5 : unit
+                case .shift, .delete: edge
+                case .page: rowIndex == 2 ? edge : wide
+                case .globe, .microphone: unit
+                case .newLine: wide
+                case .space: width - wide * 2 - unit * (needsGlobe ? 2 : 1) - gap * CGFloat(row.count - 1)
                 }
             }
-            var x = side + (width - sizes.reduce(0, +) - gap * CGFloat(row.count - 1)) / 2
-            for size in sizes {
-                caps[index].view.frame = CGRect(x: x, y: 2 + CGFloat(rowIndex) * (height + rowGap), width: size, height: height)
-                x += size + gap
+            // Shift and delete sit at the edges, with the letters in the middle.
+            let extra = rowIndex == 2 ? (width - sizes.reduce(0, +) - gap * CGFloat(row.count - 1)) / 2 : 0
+            var x = rowIndex == 2 ? side : side + (width - sizes.reduce(0, +) - gap * CGFloat(row.count - 1)) / 2
+            for (place, size) in sizes.enumerated() {
+                if place == row.count - 1 { x += extra }
+                caps[index].view.frame = CGRect(x: x, y: CGFloat(rowIndex) * (height + rowGap), width: size, height: height)
+                x += size + gap + (place == 0 ? extra : 0)
                 index += 1
             }
         }
@@ -229,6 +239,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
             shift = doubleTap ? .locked : shift == .off ? .on : .off
         case .delete: break // Done when the finger went down.
         case .globe: nextKeyboard()
+        case .microphone: talk()
         case let .page(page): show(page)
         }
     }

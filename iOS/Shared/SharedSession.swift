@@ -121,6 +121,9 @@ struct SharedSession: Sendable {
     func terms<T: Decodable>() -> [T]? { read("terms.json") }
     func write(terms: [some Encodable]) { try? write(terms, "terms.json") }
 
+    var learned: Predictor.Learned? { read("learned.json") }
+    func write(_ learned: Predictor.Learned) { try? write(learned, "learned.json") }
+
     var keyboard: KeyboardSeen? { read("keyboard.json") }
     func write(_ seen: KeyboardSeen) { try? write(seen, "keyboard.json") }
 
