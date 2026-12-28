@@ -68,6 +68,7 @@ final class AppModel {
         if days > 0 { deleteAudio(olderThan: days) }
         registerBackgroundWork()
         prepareTranscripts()
+        keepLockScreen()
     }
 
     /// Loudness for the hills behind every screen, from whichever recorder is listening.

@@ -20,6 +20,7 @@ targets:
     sources: [App, Shared]
     dependencies:
       - target: Keyboard
+      - target: Widgets
       - { package: OpenWisprShared, product: OpenWisprKit }
     settings:
       base:
@@ -36,6 +37,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        NSSupportsLiveActivities: true
         UIBackgroundModes: [audio, processing]
         BGTaskSchedulerPermittedIdentifiers: [com.openwispr.ios.transcript, com.openwispr.ios.transcript.now]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
@@ -46,7 +48,7 @@ targets:
   Keyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, Shared]
+    sources: [Keyboard, { path: Shared, excludes: [LockScreenStatus.swift] }]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.openwispr.ios.keyboard
@@ -68,6 +70,21 @@ targets:
             PrefersRightToLeft: false
             PrimaryLanguage: mul
             RequestsOpenAccess: true
+  Widgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared/LockScreenStatus.swift, Shared/Theme.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openwispr.ios.widgets
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: OpenWispr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   OpenWispr:
     build:
