@@ -54,6 +54,7 @@ final class PanelModel {
         if shared?.command?.action == .open { request = nil }
         refresh()
         if hasAccess, let here, let view = controller?.view {
+            here.heard = { [weak self] in self?.show($0) }
             here.done = { [weak self] in self?.finished($0, $1) }
             Task { await here.prepare(in: view) }
         }
@@ -66,16 +67,60 @@ final class PanelModel {
     func disappear() {
         timer?.invalidate()
         timer = nil
-        if here?.isBusy == true { return here?.remove() ?? () }
+        if here?.isBusy == true {
+            if !live.isEmpty { proxy?.unmarkText() }
+            return here?.remove() ?? ()
+        }
         // Opening the app hides the keyboard as well. That dictation has only just begun.
         let isOpening = shared?.command.map { $0.action == .open && Date().timeIntervalSince($0.issuedAt) < 5 } ?? false
         if info.state == .listening, !isOpening { cancel() }
     }
 
+    /// Words of the running dictation that stand in the text field, underlined until the end.
+    @ObservationIgnored private var live = ""
+
+    /// The text before them. If it changes, the person has gone elsewhere.
+    @ObservationIgnored private var origin = ""
+    @ObservationIgnored private var hasMoved = false
+
+    /// Some apps count the underlined words as text before the cursor.
+    private var isElsewhere: Bool {
+        guard let proxy, proxy.documentIdentifier == document else { return true }
+        let before = proxy.documentContextBeforeInput ?? ""
+        return !live.isEmpty && before != origin && !before.hasSuffix(origin.suffix(20) + live)
+    }
+
+    private func show(_ words: String) {
+        guard timer != nil, !hasMoved, !words.isEmpty, let proxy else { return }
+        if isElsewhere {
+            hasMoved = true // iOS left the words where they were.
+            live = ""
+            return
+        }
+        if live.isEmpty { origin = proxy.documentContextBeforeInput ?? "" }
+        live = spaced(words)
+        proxy.setMarkedText(live, selectedRange: NSRange(location: live.utf16.count, length: 0))
+    }
+
+    /// Takes the unfinished words away. They come back with the next ones.
+    private func hideLive() {
+        guard !live.isEmpty else { return }
+        live = ""
+        proxy?.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+        proxy?.unmarkText()
+    }
+
     private func finished(_ text: String?, _ message: String?) {
         note = message
-        guard let text else { return }
-        if timer != nil, proxy?.documentIdentifier == document { insert(text) } else { waiting = text }
+        guard let text else {
+            // After a failure the words that were heard are better than none.
+            if !live.isEmpty { proxy?.unmarkText(); live = "" }
+            return
+        }
+        guard !text.isEmpty else { return hideLive() }
+        if timer != nil, !hasMoved, !isElsewhere { insert(text) }
+        else if timer != nil || live.isEmpty { waiting = text } // After closing the keyboard the words are in the text already.
+        live = ""
     }
 
     func refresh() {
@@ -113,12 +158,14 @@ final class PanelModel {
     }
 
     func suggest() {
+        guard live.isEmpty else { return }
         let new = proxy.map { engine.items(before: $0.documentContextBeforeInput ?? "", corrects: corrects) } ?? []
         if new != suggestions { suggestions = new }
     }
 
     func type(_ text: String) {
         note = nil
+        hideLive()
         let ends = text == " " || text == "\n" || text == ". " || (text.count == 1 && ".,?!;:".contains(text))
         if ends, let better = suggestions.first(where: \.isCorrection), let before = proxy?.documentContextBeforeInput {
             let word = Predictor.partial(before)
@@ -136,6 +183,7 @@ final class PanelModel {
     }
 
     func deleteBack() {
+        hideLive()
         hasOwnSpace = false
         if let corrected, proxy?.documentContextBeforeInput?.hasSuffix(corrected.to) == true {
             replace(corrected.to, with: corrected.from)
@@ -183,6 +231,7 @@ final class PanelModel {
         note = nil
         if here?.stage == .ready, info.state != .listening {
             document = proxy.documentIdentifier
+            hasMoved = false
             here?.start()
         } else if here?.isBusy == true {
             here?.finish()
@@ -198,7 +247,10 @@ final class PanelModel {
 
     func cancel() {
         defer { refresh() }
-        if here?.isBusy == true { return here?.cancel() ?? () }
+        if here?.isBusy == true {
+            here?.cancel()
+            return hideLive()
+        }
         guard let id = info.commandID else { return }
         request = nil
         stopped = id
@@ -223,11 +275,16 @@ final class PanelModel {
     }
 
     private func insert(_ text: String) {
-        let before = proxy?.documentContextBeforeInput?.last
-        let full = before.map { $0.isWhitespace } ?? true ? text : " " + text
-        proxy?.insertText(full)
+        let full = spaced(text)
+        proxy?.insertText(full) // Takes the place of the underlined words.
+        live = ""
         inserted = full
         suggest()
         typed()
+    }
+
+    private func spaced(_ text: String) -> String {
+        let before = live.isEmpty ? proxy?.documentContextBeforeInput : origin
+        return before?.last.map { $0.isWhitespace } ?? true ? text : " " + text
     }
 }

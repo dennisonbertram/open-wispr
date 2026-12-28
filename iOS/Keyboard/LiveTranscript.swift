@@ -8,8 +8,11 @@ final class LiveTranscript {
     static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
     enum Failure: Error { case format, tooSlow }
 
+    /// All words so far. The last ones may still change.
+    var heard: (String) -> Void = { _ in }
+
     private let input: AsyncStream<AnalyzerInput>.Continuation
-    private let work: Task<String, Error>
+    private var work: Task<String, Error>!
 
     /// The language to use, or nil if iOS has no recognizer for it on this iPhone.
     static func language() async -> Locale? {
@@ -21,7 +24,7 @@ final class LiveTranscript {
     init(language: Locale, terms: [String]) {
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         self.input = input
-        work = Task {
+        work = Task { [weak self] in
             _ = try? await AssetInventory.reserve(locale: language)
             let transcriber = SpeechTranscriber(locale: language, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
             let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
@@ -31,7 +34,7 @@ final class LiveTranscript {
             context.contextualStrings[.general] = terms
             try await analyzer.setContext(context)
             try await analyzer.prepareToAnalyze(in: Self.format)
-            async let text = transcriber.results.reduce(into: "") { if $1.isFinal { $0 += String($1.text.characters) } }
+            async let text = Self.words(from: transcriber) { self?.heard($0) }
             if let last = try await analyzer.analyzeSequence(stream) {
                 try await analyzer.finalizeAndFinish(through: last)
             } else {
@@ -39,6 +42,16 @@ final class LiveTranscript {
             }
             return try await text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+    }
+
+    private static func words(from transcriber: SpeechTranscriber, report: @MainActor @Sendable (String) -> Void) async throws -> String {
+        var sure = ""
+        for try await result in transcriber.results {
+            let new = String(result.text.characters)
+            if result.isFinal { sure += new }
+            report(result.isFinal ? sure : sure + new)
+        }
+        return sure
     }
 
     func add(_ samples: [Int16]) {
@@ -50,7 +63,7 @@ final class LiveTranscript {
 
     func finish() async throws -> String {
         input.finish()
-        let limit = Task { [work] in
+        let limit = Task { [work = work!] in
             try await Task.sleep(for: .seconds(6))
             work.cancel()
         }
@@ -59,6 +72,7 @@ final class LiveTranscript {
     }
 
     func cancel() {
+        heard = { _ in }
         input.finish()
         work.cancel()
     }

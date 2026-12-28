@@ -15,8 +15,11 @@ final class KeyboardDictation {
     private(set) var stage = Stage.unavailable
     private(set) var levels = [Float](repeating: 0, count: SharedSession.levelCount)
 
-    /// The text, or nil if there is none, and what to tell the person.
+    /// The text, which is empty if no words were heard and nil after a failure, and what to tell the person.
     @ObservationIgnored var done: (String?, String?) -> Void = { _, _ in }
+
+    /// The words so far, while the person speaks.
+    @ObservationIgnored var heard: (String) -> Void = { _ in }
 
     @ObservationIgnored private let shared: SharedSession
     @ObservationIgnored private var microphone: WebMicrophone?
@@ -50,6 +53,7 @@ final class KeyboardDictation {
         id = UUID()
         current = next ?? LiveTranscript(language: language, terms: terms.map(\.replacement))
         next = nil
+        current?.heard = { [weak self] in self?.heard($0) }
         file = try? CAFWriter(url: shared.audioURL(id))
         levels = levels.map { _ in 0 }
         stage = .starting
@@ -131,7 +135,7 @@ final class KeyboardDictation {
                 let text = PersonalDictionaryEngine.apply(to: DictationTidier.tidy(heard, dictionary: terms).text, entries: terms)
                 if !text.isEmpty { try? shared.write(SessionResult(commandID: id, text: text), for: id) }
                 discard()
-                done(text.isEmpty ? nil : text, text.isEmpty ? "No words were heard." : nil)
+                done(text, text.isEmpty ? "No words were heard." : nil)
             } catch {
                 done(nil, "This could not be turned into text. It is saved in History.") // The app finds the audio.
             }
