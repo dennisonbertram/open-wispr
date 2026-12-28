@@ -33,6 +33,7 @@ final class PanelModel {
     @ObservationIgnored private var document: UUID?
 
     var state: SessionInfo.State {
+        if info.state == .listening, info.commandID == stopped { return .working } // The app has yet to answer.
         if info.state == .meeting || info.state == .listening || info.state == .working { return info.state }
         return switch here?.stage {
         case .ready: .ready
@@ -41,6 +42,7 @@ final class PanelModel {
         default: info.state
         }
     }
+    private var stopped: UUID?
     var isStarting: Bool { here?.stage == .starting }
     var voice: [Float] { here?.stage == .listening ? here?.levels ?? [] : levels }
 
@@ -167,7 +169,6 @@ final class PanelModel {
         if !hasAccess { note = "To dictate, allow Full Access in Settings" }
         else if state == .off || state == .failed { turnOn() }
         else { talk() }
-        refresh()
     }
 
     func turnOn() {
@@ -178,6 +179,7 @@ final class PanelModel {
 
     func talk() {
         guard let proxy else { return }
+        defer { refresh() }
         note = nil
         if here?.stage == .ready, info.state != .listening {
             document = proxy.documentIdentifier
@@ -185,6 +187,7 @@ final class PanelModel {
         } else if here?.isBusy == true {
             here?.finish()
         } else if info.state == .listening, let id = info.commandID {
+            stopped = id
             try? shared?.send(SessionCommand(id: id, action: .stop))
         } else if info.state == .ready {
             let command = SessionCommand(action: .start)
@@ -194,9 +197,11 @@ final class PanelModel {
     }
 
     func cancel() {
+        defer { refresh() }
         if here?.isBusy == true { return here?.cancel() ?? () }
         guard let id = info.commandID else { return }
         request = nil
+        stopped = id
         try? shared?.send(SessionCommand(id: id, action: .cancel))
     }
 

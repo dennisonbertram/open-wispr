@@ -67,9 +67,9 @@ final class KeyboardDictation {
         guard stage == .listening else { return }
         stage = .writing
         microphone?.stop()
-        Task { // The page answers in 0.2 seconds unless iOS has ended it.
+        Task { [id] in // The page answers in 0.2 seconds unless iOS has ended it.
             try? await Task.sleep(for: .seconds(1))
-            write()
+            if id == self.id { write() } // A new dictation may have begun.
         }
     }
 

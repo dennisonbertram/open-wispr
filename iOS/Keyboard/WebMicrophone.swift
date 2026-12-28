@@ -77,7 +77,7 @@ final class WebMicrophone: NSObject {
     <!doctype html><script>
     const post = m => webkit.messageHandlers.mic.postMessage(m);
     let lastBeat = 0, active = null;
-    const close = () => {
+    const close = quiet => {
       if (!active) return;
       const a = active; active = null;
       clearInterval(a.watch);
@@ -85,22 +85,22 @@ final class WebMicrophone: NSObject {
       a.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
       a.context?.close().catch(() => {});
       try { navigator.audioSession.type = 'auto'; } catch (_) {}
-      post(2);
+      if (quiet !== true) post(2);
     };
-    const finish = () => setTimeout(close, 150);
+    const finish = () => { const a = active; setTimeout(() => { if (active === a) close(); }, 150); };
     const begin = async () => {
-      if (active) return;
+      if (active) close(true); // The last one was still closing.
       const a = active = {};
       lastBeat = performance.now();
       try {
         try { navigator.audioSession.type = 'play-and-record'; } catch (_) {}
         a.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
         if (active !== a) return a.stream.getTracks().forEach(t => t.stop());
-        a.stream.getTracks().forEach(t => t.onended = close);
+        a.stream.getTracks().forEach(t => t.onended = () => { if (active === a) close(); });
         a.context = new AudioContext();
         await a.context.resume();
         if (active !== a) return a.context.close();
-        a.context.onstatechange = () => { if (a.context.state !== 'running') close(); };
+        a.context.onstatechange = () => { if (active === a && a.context.state !== 'running') close(); };
         a.watch = setInterval(() => { if (performance.now() - lastBeat > 3000) close(); }, 500);
         const step = a.context.sampleRate / 16000;
         let position = 0, sum = 0, count = 0;

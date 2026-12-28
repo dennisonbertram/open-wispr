@@ -15,7 +15,7 @@ struct PanelView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.smooth(duration: 0.25), value: model.state)
+        .animation(.smooth(duration: 0.1), value: model.state)
         .foregroundStyle(Theme.text)
         .dynamicTypeSize(...DynamicTypeSize.xLarge) // The strip cannot grow; VoiceOver reads it in full.
     }
@@ -26,13 +26,13 @@ struct PanelView: View {
             Waveform(levels: model.voice.suffix(32), height: 28)
                 .foregroundStyle(Theme.accent).frame(maxWidth: .infinity)
                 .opacity(model.isStarting ? 0.4 : 1)
-            Button(action: model.talk) {
-                Text("Finish").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 34)
-                    .glassEffect(.regular.tint(Theme.recording).interactive(), in: .capsule)
-                    .frame(height: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
+            Text("Finish").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 16).frame(height: 34)
+                .glassEffect(.regular.tint(Theme.recording), in: .capsule)
+                .frame(height: 44).contentShape(.rect)
+                .onLongPressGesture(minimumDuration: 0, perform: model.talk) // As the finger goes down.
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { model.talk() }
         }
         .padding(.horizontal, 8)
         .transition(.opacity)

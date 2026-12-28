@@ -162,8 +162,10 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
         for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             finish()
             guard let index = key(at: touch.location(in: self)) else { continue }
-            active = (touch, index)
             UIDevice.current.playInputClick()
+            // Recording starts and ends as the finger goes down.
+            if caps[index].key == .microphone { talk(); continue }
+            active = (touch, index)
             restyle()
             if caps[index].key == .delete {
                 deleteBack()
@@ -185,7 +187,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let current = active, touches.contains(current.touch), caps[current.index].key != .delete,
-              let index = key(at: current.touch.location(in: self)), index != current.index, caps[index].key != .delete else { return }
+              let index = key(at: current.touch.location(in: self)), index != current.index, ![.delete, .microphone].contains(caps[index].key) else { return }
         active = (current.touch, index)
         restyle()
     }
