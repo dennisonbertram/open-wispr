@@ -258,8 +258,10 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
     override func accessibilityActivate() -> Bool { false }
     override var accessibilityElements: [Any]? {
         get {
-            caps.enumerated().map { index, cap in
-                let element = KeyElement(accessibilityContainer: self)
+            // iOS holds these weakly, so the view has to keep them.
+            while elements.count < caps.count { elements.append(KeyElement(accessibilityContainer: self)) }
+            return zip(caps.indices, zip(caps, elements)).map { index, pair in
+                let (cap, element) = pair
                 element.accessibilityLabel = cap.view.accessibilityLabel
                 element.accessibilityTraits = .keyboardKey
                 element.accessibilityFrameInContainerSpace = cap.view.frame
@@ -273,6 +275,8 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
         }
         set {}
     }
+
+    private var elements: [KeyElement] = []
 
     private final class KeyElement: UIAccessibilityElement {
         var run: () -> Void = {}
