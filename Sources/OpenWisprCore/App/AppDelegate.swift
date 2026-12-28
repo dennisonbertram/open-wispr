@@ -111,7 +111,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 dictations: self.model.dictations,
                 paste: { [weak coordinator] in coordinator?.paste($0) },
                 copyLast: { [weak coordinator] in coordinator?.copyLastDictation() },
-                openHistory: { [weak self] in self?.actions.openMainWindow(.history) }
+                openHistory: { [weak self, weak coordinator] in
+                    // Opening the window would take the cursor away from a dictation that has just started.
+                    guard coordinator?.isDictating != true else { return }
+                    self?.actions.openMainWindow(.history)
+                }
             ))
         }
         flowBar.onAutoDismiss = { [weak self] in

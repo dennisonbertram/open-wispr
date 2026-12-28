@@ -84,12 +84,19 @@ public final class HotkeyCoordinator {
     /// Pastes an earlier dictation at the cursor, for the menu on the pill.
     public func paste(_ dictation: Dictation) {
         guard !isDictating else { return }
-        processingTask?.cancel()
-        processingTask = Task { await insert(dictation, saved: true) }
+        // One at a time: a second paste must not take the first one's text for the user's clipboard.
+        let previous = processingTask
+        processingTask = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await insert(dictation, saved: true)
+        }
     }
 
     private func insert(_ dictation: Dictation, saved: Bool) async {
         guard let model else { return }
+        // The shortcut copies the last dictation only.
+        let remedy = dictation.id == model.dictations.first?.id ? "Press ⌃⌘C to copy." : "Copy it from History."
         let restoreDelay = watchdog.configuration.pasteRestoreDelayMs
         let outcome = await insertionService.insertAtCursor(text: dictation.text, restoreDelayMs: restoreDelay) {
             // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
@@ -102,15 +109,19 @@ public final class HotkeyCoordinator {
             if !saved { model.flowBarState = .error("Couldn’t save this dictation to History") }
         case .unfocusedFallback:
             if insertionService.lastFallbackReason == .secureInput {
-                model.flowBarState = .toast("Pasting is blocked here. Press ⌃⌘C to copy.")
+                model.flowBarState = .toast("Pasting is blocked here. \(remedy)")
             } else {
                 model.flowBarState = .toast("No text field focused. Click into one, then click here to paste.")
             }
         case .largeClipboardFallback:
-            model.flowBarState = .toast("Your clipboard is too large to restore. Press ⌃⌘C to copy.")
+            model.flowBarState = .toast("Your clipboard is too large to restore. \(remedy)")
         }
         // VoiceOver announcement only after the microphone and pipeline are done.
-        AccessibilityAnnouncer.announcePostMic(outcome: outcome)
+        if case let .toast(message) = model.flowBarState, dictation.id != model.dictations.first?.id {
+            AccessibilityAnnouncer.post(message)
+        } else {
+            AccessibilityAnnouncer.announcePostMic(outcome: outcome)
+        }
     }
 
     // MARK: - Action handling

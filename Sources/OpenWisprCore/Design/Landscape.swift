@@ -170,7 +170,8 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         let visible = window?.occlusionState.contains(.visible) == true
         let drifts = !reduceMotion && window?.isMainWindow == true && !ProcessInfo.processInfo.isLowPowerModeEnabled
         let runs = visible && (drifts || state.isMoving(at: now))
-        preferredFramesPerSecond = state.isMoving(at: now) ? 60 : 30
+        // Without the hills only the slow light moves.
+        preferredFramesPerSecond = state.isMoving(at: now) ? 60 : state.foot > 0 ? 30 : 10
         if isPaused == runs {
             isPaused = !runs
             enableSetNeedsDisplay = !runs

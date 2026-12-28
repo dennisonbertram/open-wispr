@@ -194,6 +194,21 @@ final class InsertionAndHotkeyTests: XCTestCase {
     }
 
     @MainActor
+    func testNothingIsPastedWhenTheTextFieldLosesFocusDuringTheWait() async {
+        let mock = MockPasteboard()
+        mock.setString("OLD_CLIPBOARD")
+        let log = EventLog()
+        let probe = MockFocusProbe()
+        let service = makeService(pasteboard: mock, probe: probe, log: log, onWait: { probe.editable = false })
+
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
+
+        XCTAssertEqual(outcome, .unfocusedFallback)
+        XCTAssertEqual(log.events, ["wait"])
+        XCTAssertEqual(mock.stringValue, "OLD_CLIPBOARD")
+    }
+
+    @MainActor
     func testInsertionIsReportedBeforeTheClipboardIsRestored() async {
         let mock = MockPasteboard()
         mock.setString("OLD_CLIPBOARD")

@@ -96,7 +96,7 @@ private struct Rise: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(isUp ? 1 : 0)
+            .opacity(isUp || reduceMotion ? 1 : 0)
             .offset(y: isUp || reduceMotion ? 0 : 24)
             .blur(radius: isUp || reduceMotion ? 0 : 6)
             .onAppear {
