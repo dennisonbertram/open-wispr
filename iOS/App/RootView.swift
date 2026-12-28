@@ -7,6 +7,7 @@ struct RootView: View {
     @AppStorage("setupDone") private var setupDone = false
     @State private var showsSetup = false
     @State private var showsMicrophone = false
+    @State private var edges = ScreenEdges()
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
@@ -24,6 +25,11 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaPadding(.top, edges.top < ScreenEdges.smallestTop ? ScreenEdges.smallestTop : 0)
+        .environment(\.screenEdges, edges)
+        .onGeometryChange(for: ScreenEdges.self) {
+            ScreenEdges(top: $0.safeAreaInsets.top, leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
+        } action: { edges = $0 }
         .background(LandscapeBackdrop(stage: model.stage, model: model))
         .foregroundStyle(Theme.text)
         .tint(Theme.accent)
@@ -58,7 +64,7 @@ struct RootView: View {
         .id(model.tab)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.tab != .meetings || model.openMeeting == nil || width == .regular {
+            if edges.rail == nil, model.tab != .meetings || model.openMeeting == nil || width == .regular {
                 HStack(spacing: 0) {
                     TabsBar(model: model)
                     Spacer(minLength: 8)
@@ -68,34 +74,44 @@ struct RootView: View {
                 .padding(.bottom, 4)
             }
         }
+        .overlay(alignment: Alignment(horizontal: edges.rail == .leading ? .leading : .trailing, vertical: .bottom)) {
+            if edges.rail != nil {
+                VStack(spacing: 10) { TabsBar(model: model, isVertical: true); RecordButton(model: model) }
+                    .frame(width: edges.railWidth)
+                    .padding(.bottom, 14)
+                    .offset(x: edges.rail == .leading ? -edges.railWidth : edges.railWidth)
+            }
+        }
     }
 }
 
 /// Floating glass tabs.
 struct TabsBar: View {
     @Bindable var model: AppModel
+    var isVertical = false
     @Namespace private var namespace
 
     var body: some View {
-        HStack(spacing: 0) {
+        let layout = isVertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
             ForEach(AppModel.Tab.allCases, id: \.self) { tab in
                 let isOn = model.tab == tab
                 Button { withAnimation(.spring(duration: 0.4, bounce: 0.2)) { model.tab = tab } } label: {
                     VStack(spacing: 2) {
                         Image(systemName: icon(tab)).font(.system(size: 19)).symbolEffect(.bounce, value: isOn).frame(height: 24)
-                        Text(tab.rawValue).font(.system(size: 11, weight: .semibold))
+                        Text(tab.rawValue).font(.system(size: isVertical ? 10 : 11, weight: .semibold))
                     }
-                    .frame(width: 68, height: 52)
+                    .frame(width: isVertical ? 60 : 68, height: 52)
                     .foregroundStyle(isOn ? Theme.accent : Theme.text)
-                    .background { if isOn { Capsule().fill(Theme.accent.opacity(0.16)).matchedGeometryEffect(id: "tab", in: namespace) } }
+                    .background { if isOn { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Theme.accent.opacity(0.16)).matchedGeometryEffect(id: "tab", in: namespace) } }
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .padding(6)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(isVertical ? 4 : 6)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: isVertical ? 30 : 32))
         .dynamicTypeSize(...DynamicTypeSize.large) // Tabs keep their size, like the system's.
     }
 

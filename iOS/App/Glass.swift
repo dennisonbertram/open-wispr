@@ -55,22 +55,45 @@ private struct Rise: ViewModifier {
     }
 }
 
-extension View {
-    func pane(radius: CGFloat = Pane.radius) -> some View { modifier(Pane(radius: radius)) }
-    func rise(_ order: Int) -> some View { modifier(Rise(order: order)) }
+private struct FadeAtTop: ViewModifier {
+    let bottom: CGFloat
+    @Environment(\.screenEdges) private var edges
 
-    /// Scrolling content fades out under the clock.
-    func fadesAtTop(bottom: CGFloat = 0) -> some View {
-        mask {
+    func body(content: Content) -> some View {
+        content.mask {
             VStack(spacing: 0) {
                 LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 68)
+                    .frame(height: max(ScreenEdges.smallestTop, edges.top + 6))
                 Color.black
                 if bottom > 0 { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom).padding(.bottom, 74) }
             }
             .ignoresSafeArea()
         }
     }
+}
+
+/// How much of each side of the screen the system keeps for itself.
+struct ScreenEdges: Equatable {
+    var top: CGFloat = 62
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+    static let smallestTop: CGFloat = 16
+
+    /// A closed iPhone Duo has the clock at one side. The tabs go below it, as system bars do.
+    var rail: HorizontalEdge? { abs(trailing - leading) < 40 ? nil : trailing > leading ? .trailing : .leading }
+    var railWidth: CGFloat { max(leading, trailing) }
+}
+
+extension EnvironmentValues {
+    @Entry var screenEdges = ScreenEdges()
+}
+
+extension View {
+    func pane(radius: CGFloat = Pane.radius) -> some View { modifier(Pane(radius: radius)) }
+    func rise(_ order: Int) -> some View { modifier(Rise(order: order)) }
+
+    /// Scrolling content fades out under the clock.
+    func fadesAtTop(bottom: CGFloat = 0) -> some View { modifier(FadeAtTop(bottom: bottom)) }
 
     /// Moves the landscape together with this scroll view.
     func moves(_ stage: LandscapeStage, _ name: String) -> some View {
