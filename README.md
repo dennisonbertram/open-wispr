@@ -83,16 +83,24 @@ Run a focused suite:
 swift test --filter OnboardingAndRecoveryTests
 ```
 
-Key modules under `Sources/OpenWisprCore/`:
+`Sources/OpenWisprKit/` holds the code shared with the iPhone app:
+
+| Area | Path |
+|---|---|
+| Recording files, voice levels, meeting capture | `Audio/` |
+| Transcription, dictation pipeline, diarization, summaries | `ML/` |
+| Model download | `Onboarding/` |
+| SQLite/FTS5 storage, export | `Storage/` |
+
+`Sources/OpenWisprCore/` holds the rest of the Mac app:
 
 | Area | Path |
 |---|---|
 | App lifecycle, windows, menu bar, Flow Bar | `App/` |
-| Audio capture, meeting detection, process taps | `Audio/` |
+| Microphone and system audio, meeting detection | `Audio/` |
 | Hotkey event tap, insertion, clipboard | `Hotkey/` |
-| Transcription, MLX cleanup, diarization, summaries | `ML/` |
-| Onboarding, permissions, model download | `Onboarding/` |
-| SQLite/FTS5 storage, export | `Storage/` |
+| MLX cleanup, AI providers | `ML/` |
+| Onboarding, permissions | `Onboarding/` |
 | Liquid Glass design system & SwiftUI screens | `Design/`, `UI/` |
 
 The marketing site lives in [`site/`](site/) and deploys to GitHub Pages via [`.github/workflows/pages.yml`](.github/workflows/pages.yml). Preview it locally with:

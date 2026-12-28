@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
+import OpenWisprKit
 
 /// AppKit lifecycle owner: opens the database, builds the shell (Flow Bar, menu bar,
 /// main window), wires `AppActions`, runs launch preflight, and owns the dictation +

@@ -34,15 +34,21 @@ public enum SummarySource: String, Codable, Sendable {
     /// Some map-reduce chunks used BYO while others fell back to local Qwen3-4B.
     case mixedBYOAndLocal = "BYO + Local Qwen3-4B"
 
+    #if os(macOS)
+    private static let device = "Mac"
+    #else
+    private static let device = "iPhone"
+    #endif
+
     /// On-screen credit. The raw values are stored in the database and in exports, so they stay as they are.
     public static func credit(for stored: String?) -> String {
-        guard let stored else { return "Written on this Mac" }
+        guard let stored else { return "Written on this \(device)" }
         switch SummarySource(rawValue: stored) {
-        case .localQwen: return "Written on this Mac"
+        case .localQwen: return "Written on this \(device)"
         case .byoAnthropic: return "Written by Anthropic"
         case .byoOpenAICompatible: return "Written by your AI provider"
         case .byoOllama: return "Written by Ollama"
-        case .mixedBYOAndLocal: return "Written by your AI provider and this Mac"
+        case .mixedBYOAndLocal: return "Written by your AI provider and this \(device)"
         case nil: return "Written by \(stored)"
         }
     }

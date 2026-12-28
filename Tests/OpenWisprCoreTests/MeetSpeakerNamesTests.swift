@@ -1,5 +1,6 @@
 import XCTest
 @testable import OpenWisprCore
+@testable import OpenWisprKit
 
 final class MeetSpeakerNamesTests: XCTestCase {
     private var root: URL!

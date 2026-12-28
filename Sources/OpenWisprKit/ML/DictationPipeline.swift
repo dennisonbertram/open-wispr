@@ -55,9 +55,9 @@ public extension DictationTranscribing {
 }
 
 /// How long unused models stay in memory.
-enum ModelResidency {
+package enum ModelResidency {
     /// Reloading makes the next dictation wait, so Macs with plenty of memory keep the models all day.
-    static let idleTimeoutMs: Int64 = ProcessInfo.processInfo.physicalMemory >= 32 << 30
+    package static let idleTimeoutMs: Int64 = ProcessInfo.processInfo.physicalMemory >= 32 << 30
         ? 12 * 60 * 60 * 1000
         : 15 * 60 * 1000
 }
@@ -146,7 +146,7 @@ public final class DictationPipeline: Sendable {
             let cleaned = try await cleaner.clean(rawText: tidied.text, dictionary: activeEntries)
             // Eject echoed `<dictionary>` / `<dictation>` wrapper blocks so tag
             // garbage can never be inserted; empty results hit `.emptyOutput`.
-            cleanedRaw = MLXQwenCleaner.stripPromptWrapperTags(cleaned)
+            cleanedRaw = PromptInjectionGuardrail.stripPromptWrapperTags(cleaned)
         } catch {
             logger.log(.inference, detail: "cleaner failed -> raw fallback")
             return DictationResult(
