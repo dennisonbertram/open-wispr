@@ -35,7 +35,7 @@ final class MicrophoneSession {
         }
         Task { [weak self] in
             for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification).map({ $0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt }) {
-                if note == AVAudioSession.InterruptionType.began.rawValue { self?.end(message: "Another app is using the microphone.") }
+                if note == AVAudioSession.InterruptionType.began.rawValue, self?.isOn == true { self?.end(message: "Another app is using the microphone.") }
             }
         }
         Task { [weak self] in
@@ -45,7 +45,25 @@ final class MicrophoneSession {
         }
     }
 
-    var isOn: Bool { info.state != .off && info.state != .failed }
+    var isOn: Bool { [.ready, .listening, .working].contains(info.state) }
+
+    /// While a meeting is recorded the keyboard says so and dictation is unavailable.
+    func setMeeting(_ isRecording: Bool) {
+        if isRecording {
+            if isOn { end() }
+            info = SessionInfo(state: .meeting)
+            beat = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.publish()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+        } else if info.state == .meeting {
+            beat?.cancel()
+            info = SessionInfo()
+        }
+        publish()
+    }
 
     /// True when the keyboard asked for the app in the last 10 seconds. Another app may open the same link.
     var keyboardAsked: Bool {
@@ -54,7 +72,7 @@ final class MicrophoneSession {
     }
 
     func start() async {
-        guard !isOn else { return }
+        guard !isOn, info.state != .meeting else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
             info = SessionInfo(state: .failed, message: "OpenWispr has no access to the microphone.")
             return publish()
@@ -127,6 +145,7 @@ final class MicrophoneSession {
         guard let command = shared?.command, command != lastCommand, command.version == SharedSession.version,
               Date().timeIntervalSince(command.issuedAt) < 5 else { return }
         lastCommand = command
+        guard info.state != .meeting else { return }
         switch command.action {
         case .open: break
         case .start:

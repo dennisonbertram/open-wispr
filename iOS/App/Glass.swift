@@ -86,6 +86,8 @@ struct Hairline: View {
 
 struct GlassButtonStyle: ButtonStyle {
     var isMain = false
+    var tint = Theme.button
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -93,7 +95,8 @@ struct GlassButtonStyle: ButtonStyle {
             .foregroundStyle(isMain ? .white : Theme.accent)
             .padding(.horizontal, 18)
             .frame(minHeight: 44)
-            .glassEffect(isMain ? .regular.tint(Theme.button).interactive() : .regular.tint(Theme.accent.opacity(0.16)).interactive(), in: .capsule)
+            .glassEffect(isMain ? .regular.tint(tint).interactive() : .regular.tint(Theme.accent.opacity(0.16)).interactive(), in: .capsule)
+            .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
     }

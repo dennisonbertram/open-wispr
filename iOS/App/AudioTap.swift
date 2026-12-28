@@ -9,9 +9,11 @@ final class AudioTap: @unchecked Sendable {
     private var samples: [Float]?
     private var recent = [Float](repeating: 0, count: SharedSession.levelCount)
     private var converter: AVAudioConverter?
+    private var forward: (@Sendable ([Float]) -> Void)?
 
-    func begin() {
-        lock.withLock { samples = []; recent = recent.map { _ in 0 } }
+    /// With `forward`, audio is passed on as it arrives and not kept here. A meeting can last hours.
+    func begin(forward: (@Sendable ([Float]) -> Void)? = nil) {
+        lock.withLock { samples = []; recent = recent.map { _ in 0 }; self.forward = forward }
         #if targetEnvironment(simulator)
         playFile()
         #endif
@@ -34,7 +36,7 @@ final class AudioTap: @unchecked Sendable {
     #endif
 
     /// Returns what was heard since `begin`, and stops keeping audio.
-    func finish() -> [Float] { lock.withLock { defer { samples = nil }; return samples ?? [] } }
+    func finish() -> [Float] { lock.withLock { defer { samples = nil; forward = nil }; return samples ?? [] } }
 
     /// The samples after the first `count`, so they can be saved while the person is still speaking.
     func samples(after count: Int) -> [Float] { lock.withLock { Array((samples ?? []).dropFirst(count)) } }
@@ -73,7 +75,7 @@ final class AudioTap: @unchecked Sendable {
         }
         guard let data = output.floatChannelData, output.frameLength > 0 else { return }
         let new = UnsafeBufferPointer(start: data[0], count: Int(output.frameLength))
-        samples?.append(contentsOf: new)
+        if let forward { forward(Array(new)) } else { samples?.append(contentsOf: new) }
         let power = (new.reduce(0) { $0 + $1 * $1 } / Float(new.count)).squareRoot()
         // -50 dB is silence in a quiet room, -10 dB is loud speech close to the phone.
         recent.removeFirst()

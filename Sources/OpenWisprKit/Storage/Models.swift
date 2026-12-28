@@ -33,6 +33,8 @@ public enum SummarySource: String, Codable, Sendable {
     case byoOllama = "BYO Ollama"
     /// Some map-reduce chunks used BYO while others fell back to local Qwen3-4B.
     case mixedBYOAndLocal = "BYO + Local Qwen3-4B"
+    /// Apple's language model on the iPhone that recorded the meeting.
+    case appleOnDevice = "Apple On-Device"
 
     #if os(macOS)
     private static let device = "Mac"
@@ -49,6 +51,7 @@ public enum SummarySource: String, Codable, Sendable {
         case .byoOpenAICompatible: return "Written by your AI provider"
         case .byoOllama: return "Written by Ollama"
         case .mixedBYOAndLocal: return "Written by your AI provider and this \(device)"
+        case .appleOnDevice: return "Written on this iPhone"
         case nil: return "Written by \(stored)"
         }
     }

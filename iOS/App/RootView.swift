@@ -8,10 +8,14 @@ struct RootView: View {
     @State private var showsSetup = false
     @State private var showsMicrophone = false
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         Group {
-            if showsMicrophone {
+            if model.showsRecording, width != .regular {
+                RecordingView(model: model).transition(.opacity)
+            } else if showsMicrophone {
                 MicrophoneView(model: model) { showsMicrophone = false }
             } else if showsSetup || !setupDone {
                 SetupView(model: model) { setupDone = true; showsSetup = false }
@@ -20,20 +24,24 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LandscapeBackdrop(stage: model.stage, microphone: model.microphone))
+        .background(LandscapeBackdrop(stage: model.stage, model: model))
         .foregroundStyle(Theme.text)
         .tint(Theme.accent)
         .preferredColorScheme(appearance == "night" ? .dark : appearance == "light" ? .light : nil)
         .overlay(alignment: .bottom) { NoticeView(model: model) }
+        .onChange(of: model.showsRecording && width != .regular && height != .compact, initial: true) { _, isTall in model.stage.isTall = isTall }
         .onOpenURL { url in
             guard url == SharedSession.microphoneURL, model.microphone.keyboardAsked else { return }
+            if model.recorder.isActive { return model.showsRecording = true }
             showsMicrophone = true
             Task { await model.turnOnMicrophone() }
         }
         .onChange(of: phase) { _, new in
             // The next visit starts on the normal screens again.
             if new == .background, model.microphone.isOn { showsMicrophone = false }
-            if new == .active { model.reload() }
+            if new == .background { model.askForTimeLater() }
+            model.isInFront = new == .active
+            if new == .active { model.reload(); model.prepareTranscripts() }
         }
     }
 
@@ -50,7 +58,15 @@ struct RootView: View {
         .id(model.tab)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.tab != .meetings || model.openMeeting == nil { TabsBar(model: model) }
+            if model.tab != .meetings || model.openMeeting == nil || width == .regular {
+                HStack(spacing: 0) {
+                    TabsBar(model: model)
+                    Spacer(minLength: 8)
+                    RecordButton(model: model)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+            }
         }
     }
 }
@@ -80,9 +96,6 @@ struct TabsBar: View {
         }
         .padding(6)
         .glassEffect(.regular.interactive(), in: .capsule)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.large) // Tabs keep their size, like the system's.
     }
 
@@ -93,6 +106,26 @@ struct TabsBar: View {
         case .dictionary: "character.book.closed"
         case .settings: "slider.horizontal.3"
         }
+    }
+}
+
+/// Starts a recording, or shows the one that is running.
+struct RecordButton: View {
+    let model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let isOn = model.recorder.isActive
+        Button { Task { await model.record() } } label: {
+            Circle().strokeBorder(.white, lineWidth: 3).frame(width: 24, height: 24)
+                .overlay { if isOn { Circle().fill(.white).padding(7) } }
+                .frame(width: 64, height: 64)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(isOn ? Theme.recording : Theme.button).interactive(), in: .circle)
+        .phaseAnimator([1, isOn && !reduceMotion ? 1.06 : 1]) { $0.scaleEffect($1) } animation: { _ in .easeInOut(duration: 1.1) }
+        .accessibilityLabel(isOn ? "Show recording" : "Record meeting")
     }
 }
 

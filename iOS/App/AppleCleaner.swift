@@ -28,7 +28,7 @@ struct AppleCleaner: DictationCleaning {
         let cleaned = try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
                 try await LanguageModelSession(instructions: Self.instructions)
-                    .respond(to: prompt, options: GenerationOptions(sampling: .greedy)).content
+                    .respond(to: prompt, options: GenerationOptions(samplingMode: .greedy)).content
             }
             group.addTask {
                 try await Task.sleep(for: Self.timeLimit)

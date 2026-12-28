@@ -11,6 +11,7 @@ final class AppModel {
     let database: DatabaseManager
     let models = SpeechModels()
     let microphone = MicrophoneSession()
+    let recorder: MeetingRecorder
     let stage = LandscapeStage()
     private(set) var dictations: [Dictation] = []
     private(set) var terms: [DictionaryEntry] = []
@@ -22,6 +23,16 @@ final class AppModel {
     var tab = Tab.meetings
     var openMeeting: String?
     var search = ""
+    var showsRecording = false
+
+    /// Meetings without a finished transcript, and how far each one is.
+    var progress: [String: MeetingProgress] = [:]
+    var recovered: Set<String> = []
+    /// Grows with every reload, so an open meeting reads its transcript again.
+    private(set) var revision = 0
+    var summarizing: Set<String> = []
+    @ObservationIgnored var preparing: Task<Void, Never>?
+    @ObservationIgnored var isInFront = true
 
     struct Notice: Equatable {
         let id = UUID()
@@ -32,9 +43,14 @@ final class AppModel {
 
     @ObservationIgnored private let transcriber = FluidAudioParakeetTranscriber()
     @ObservationIgnored private let pipeline: DictationPipeline
+    @ObservationIgnored let diarizer = FluidAudioDiarizer()
+    @ObservationIgnored private(set) lazy var processor = MeetingProcessor(database: database, transcriber: transcriber, diarizer: diarizer) { [weak self] id, now in
+        Task { @MainActor in if self?.progress[id] != nil { self?.progress[id] = now } }
+    }
 
     init(database: DatabaseManager) {
         self.database = database
+        recorder = MeetingRecorder(database: database)
         pipeline = DictationPipeline(transcriber: transcriber, cleaner: AppleCleaner()) {
             (try? database.activeDictionaryEntries()) ?? []
         }
@@ -44,14 +60,27 @@ final class AppModel {
             self?.recoverDictations()
             self?.reload()
         }
+        recorder.stopped = { [weak self] in self?.recordingStopped($0, $1) }
         recoverDictations()
+        recoverMeetings()
         reload()
+        let days = UserDefaults.standard.object(forKey: "keepAudioDays") as? Int ?? 14
+        if days > 0 { deleteAudio(olderThan: days) }
+        registerBackgroundWork()
+        prepareTranscripts()
+    }
+
+    /// Loudness for the hills behind every screen, from whichever recorder is listening.
+    var loudness: Float {
+        let recent = recorder.isActive ? recorder.levels.suffix(4) : microphone.info.state == .listening ? microphone.levels.suffix(4) : []
+        return recent.reduce(0, +) / 4
     }
 
     func reload() {
+        revision += 1
         dictations = (try? database.dictations()) ?? []
         terms = (try? database.dictionaryEntries()) ?? []
-        meetings = (try? database.allMeetings()) ?? []
+        meetings = ((try? database.allMeetings()) ?? []).filter { $0.statusValue != .recording }
     }
 
     // MARK: Dictation

@@ -104,6 +104,9 @@ struct SettingsView: View {
     let openSetup: () -> Void
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("microphoneMinutes") private var minutes = 15
+    @AppStorage("keepAudioDays") private var audioDays = 14
+    @State private var audioSize: Int64 = 0
+    @State private var asksToDelete = false
 
     var body: some View {
         Page(title: "Settings", stage: model.stage) {
@@ -127,13 +130,37 @@ struct SettingsView: View {
                     Button("Open", action: openSetup).buttonStyle(GlassButtonStyle())
                 }
             }
-            group("Appearance", 2) {
+            group("Meetings", 2) {
+                line("Audio on this iPhone", audioSize.formatted(.byteCount(style: .file))) {
+                    Button("Delete Audio") { asksToDelete = true }.buttonStyle(GlassButtonStyle()).disabled(audioSize == 0)
+                }
+                Hairline()
+                line("Keep audio for", "Transcripts always stay") {
+                    Picker("Keep audio for", selection: $audioDays) {
+                        ForEach([7, 14, 30, 90, 0], id: \.self) { Text($0 == 0 ? "Always" : "\($0) days").tag($0) }
+                    }
+                    .padding(.trailing, -12)
+                }
+            }
+            .confirmationDialog("Delete the audio of all meetings that have a transcript?", isPresented: $asksToDelete, titleVisibility: .visible) {
+                Button("Delete Audio", role: .destructive) {
+                    let before = audioSize
+                    model.deleteAudio()
+                    audioSize = AppModel.audioSize(model.meetings.map(\.id))
+                    model.show("\((before - audioSize).formatted(.byteCount(style: .file))) deleted")
+                }
+            } message: { Text("Transcripts and summaries stay.") }
+            group("Appearance", 3) {
                 HStack(spacing: 10) { look("System", "system"); look("Night", "night"); look("First Light", "light") }.padding(.vertical, 14)
             }
             Text("OpenWispr \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(.footnote).foregroundStyle(Theme.muted).padding(.horizontal, 20)
         }
         .onAppear { model.stage.show(VoiceMap()) }
+        .task {
+            let ids = model.meetings.map(\.id)
+            audioSize = await Task.detached { AppModel.audioSize(ids) }.value
+        }
     }
 
     private func group(_ title: String, _ order: Int, @ViewBuilder content: () -> some View) -> some View {
@@ -360,7 +387,7 @@ struct MicrophoneView: View {
 }
 
 /// Fills like water: the front edge moves in a slow wave.
-private struct DownloadBar: View {
+struct DownloadBar: View {
     let part: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

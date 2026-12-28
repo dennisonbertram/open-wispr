@@ -14,9 +14,25 @@ final class LandscapeStage {
 
     /// Distance from the top of the screen to where the hills end, and the clear space above a title.
     static let horizon: CGFloat = 268
+    /// While recording, the hills are the screen.
+    static let tallHorizon: CGFloat = 440
     static let titleSpace: CGFloat = 146
 
     var shift: CGFloat { max(0, scroll.values.max() ?? 0) }
+
+    var isTall = false { didSet { if isTall != oldValue { (tallFrom, tallAt) = (Self.eased(tallAt, tallFrom, oldValue), .now) } } }
+    @ObservationIgnored private var tallFrom: CGFloat = 0
+    @ObservationIgnored private var tallAt = Date.distantPast
+
+    private static func eased(_ since: Date, _ from: CGFloat, _ isTall: Bool, _ now: Date = .now) -> CGFloat {
+        let part = min(1, max(0, now.timeIntervalSince(since) / 1.1))
+        return from + ((isTall ? 1 : 0) - from) * (1 - pow(1 - part, 3))
+    }
+
+    func horizon(at now: Date, still: Bool) -> CGFloat {
+        let tall = still ? (isTall ? 1 : 0) : Self.eased(tallAt, tallFrom, isTall, now)
+        return Self.horizon + (Self.tallHorizon - Self.horizon) * tall - shift
+    }
 
     func show(_ next: VoiceMap) {
         guard next != map else { return }
@@ -41,7 +57,7 @@ final class LandscapeStage {
 
 struct LandscapeBackdrop: View {
     let stage: LandscapeStage
-    let microphone: MicrophoneSession
+    let model: AppModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -51,9 +67,8 @@ struct LandscapeBackdrop: View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
             let time = still ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000)
             let voices = (still ? stage.map.voices : stage.voices(at: context.date)).flatMap { [$0.x, $0.y, $0.z, $0.w] }
-            let recent = microphone.info.state == .listening ? microphone.levels.suffix(4) : []
-            let voice = stage.smoothed(recent.reduce(0, +) / 4)
-            let horizon = LandscapeStage.horizon - stage.shift
+            let voice = stage.smoothed(model.loudness)
+            let horizon = stage.horizon(at: context.date, still: still)
             let people = Float(min(VoiceMap.maxPeople, max(3, stage.map.people.count)))
             Rectangle().visualEffect { [scheme] content, proxy in
                 content.colorEffect(ShaderLibrary.landscape(
