@@ -4,9 +4,11 @@ import PackageDescription
 let package = Package(
     name: "OpenWispr",
     platforms: [
-        .macOS("14.2")
+        .macOS("14.2"),
+        .iOS("26.0")
     ],
     products: [
+        .library(name: "OpenWisprKit", targets: ["OpenWisprKit"]),
         .library(name: "OpenWisprCore", targets: ["OpenWisprCore"]),
         .executable(name: "OpenWispr", targets: ["OpenWisprApp"])
     ],
@@ -20,17 +22,28 @@ let package = Package(
         .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.31.4")
     ],
     targets: [
+        // Code shared with the iPhone app.
         .target(
-            name: "OpenWisprCore",
+            name: "OpenWisprKit",
             dependencies: [
                 .product(name: "GRDB", package: "GRDB.swift"),
-                .product(name: "FluidAudio", package: "FluidAudio"),
-                .product(name: "MLXLLM", package: "mlx-swift-lm"),
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-                .product(name: "MLX", package: "mlx-swift")
+                .product(name: "FluidAudio", package: "FluidAudio")
             ],
             resources: [
                 .copy("Resources/model-manifest.json")
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .target(
+            name: "OpenWisprCore",
+            dependencies: [
+                "OpenWisprKit",
+                .product(name: "GRDB", package: "GRDB.swift"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLX", package: "mlx-swift")
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
@@ -53,7 +66,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OpenWisprCoreTests",
-            dependencies: ["OpenWisprCore"],
+            dependencies: ["OpenWisprCore", "OpenWisprKit"],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]

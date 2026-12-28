@@ -109,4 +109,28 @@ public enum PromptInjectionGuardrail {
         }
         return .accept(trimmed)
     }
+
+    /// Prompt-wrapper tags that must never reach the insertion point. Qwen
+    /// sometimes parrots the `<dictionary>` / `<dictation>` delimiters back as
+    /// its answer; any such block (or stray tag token) is ejected here.
+    private static let promptWrapperPatterns: [String] = [
+        // Complete wrapper block, including its echoed contents.
+        "(?is)<\\s*(?:dictionary|dictation)\\b[^>]*>.*?</\\s*(?:dictionary|dictation)\\s*>",
+        // Unclosed opening wrapper tag: drop it and everything after it.
+        "(?is)<\\s*(?:dictionary|dictation)\\b[^>]*>.*$",
+        // Stray opening/closing wrapper tag tokens.
+        "(?is)<\\s*/?\\s*(?:dictionary|dictation)\\b[^>]*>"
+    ]
+
+    /// Removes prompt-wrapper XML tag blocks and stray tag tokens from cleaned
+    /// output, returning the remaining text trimmed of surrounding whitespace.
+    public static func stripPromptWrapperTags(_ text: String) -> String {
+        var result = text
+        for pattern in promptWrapperPatterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }

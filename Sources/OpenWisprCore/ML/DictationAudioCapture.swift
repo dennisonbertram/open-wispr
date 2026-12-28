@@ -3,6 +3,7 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 import os
+import OpenWisprKit
 
 /// Single-use wrapper so the converter input block can hand one buffer across
 /// the `@Sendable` boundary safely (the block is invoked serially by AVAudioConverter).

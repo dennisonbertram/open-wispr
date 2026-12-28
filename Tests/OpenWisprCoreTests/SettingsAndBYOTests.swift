@@ -968,10 +968,10 @@ final class SettingsAndBYOTests: XCTestCase {
         XCTAssertTrue(appDelegate.contains("attemptHotkeyStart()"))
         XCTAssertTrue(appDelegate.contains("hotkeyCoordinator?.start()"), "Re-verify must restart dictation listener")
         XCTAssertTrue(appDelegate.contains("refreshMLServicesAfterModelDownload()"))
-        let manifest = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprCore/Onboarding/ModelManifest.swift"), encoding: .utf8)
+        let manifest = try String(contentsOf: repoRoot.appendingPathComponent("Sources/OpenWisprKit/Onboarding/ModelManifest.swift"), encoding: .utf8)
         XCTAssertFalse(manifest.contains("?? .module"), "Model manifest must not rely on Bundle.module inside a packaged .app")
         XCTAssertFalse(manifest.contains("bundle ?? .module"))
-        XCTAssertTrue(manifest.contains("Contents/Resources/OpenWispr_OpenWisprCore.bundle"))
+        XCTAssertTrue(manifest.contains("Contents/Resources/OpenWispr_OpenWisprKit.bundle"))
     }
 
     // MARK: - Audio retention
