@@ -218,6 +218,8 @@ final class PanelModel {
         guard canUndo, let inserted else { return }
         for _ in inserted { proxy?.deleteBackward() }
         self.inserted = nil
+        suggest()
+        typed()
     }
 
     private func insert(_ text: String) {
@@ -225,5 +227,7 @@ final class PanelModel {
         let full = before.map { $0.isWhitespace } ?? true ? text : " " + text
         proxy?.insertText(full)
         inserted = full
+        suggest()
+        typed()
     }
 }
