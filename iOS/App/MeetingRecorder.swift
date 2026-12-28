@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import OpenWisprKit
+import os
 import UserNotifications
 
 /// Records people in the room. Audio goes to disk as it arrives; the transcript is made afterwards.
@@ -23,6 +24,8 @@ final class MeetingRecorder {
     /// Minutes left before storage runs out. Nil while there is enough.
     private(set) var minutesLeft: Int?
     private(set) var map = VoiceMap()
+    /// What was said, as heard so far. Only for reading along; the real transcript is made afterwards.
+    private(set) var words = ""
 
     static let spaceToStart: Int64 = 500_000_000
     static let spaceToStop: Int64 = 200_000_000
@@ -43,6 +46,10 @@ final class MeetingRecorder {
     @ObservationIgnored private var pausedAt: Date?
     @ObservationIgnored private var pausedTime: TimeInterval = 0
     @ObservationIgnored private let written = Counter()
+    /// Where audio also goes while someone reads along.
+    @ObservationIgnored private let reader = OSAllocatedUnfairLock<Reader?>(initialState: nil)
+
+    private struct Reader: Sendable { let id: UUID, audio: AsyncStream<[Int16]>.Continuation }
 
     /// Samples written so far. Counted on the audio thread.
     private final class Counter: @unchecked Sendable {
@@ -99,6 +106,7 @@ final class MeetingRecorder {
         pausedTime = 0
         minutesLeft = nil
         map = VoiceMap()
+        words = ""
         written.reset()
         listen()
         state = .recording
@@ -137,6 +145,25 @@ final class MeetingRecorder {
         state = .recording
     }
 
+    /// Keeps `words` up to date until the task is cancelled. Does nothing if iOS has no recognizer for the language.
+    func followWords(terms: [String]) async {
+        guard let language = await LiveTranscript.language(), !Task.isCancelled else { return }
+        let (stream, audio) = AsyncStream<[Int16]>.makeStream()
+        let id = UUID(), before = words.isEmpty ? "" : words + " "
+        let transcript = LiveTranscript(language: language, terms: terms)
+        transcript.heard = { [weak self] in self?.words = Self.recent(before + $0) }
+        reader.withLock { $0 = Reader(id: id, audio: audio) }
+        for await samples in stream { transcript.add(samples) }
+        reader.withLock { if $0?.id == id { $0 = nil } }
+        transcript.cancel()
+    }
+
+    /// The last few thousand letters. Cuts in large steps, so that the lines on screen rarely move.
+    static func recent(_ text: String) -> String {
+        let step = 2000, extra = (text.count / step - 1) * step
+        return extra > 0 ? String(text.dropFirst(extra).drop { !$0.isWhitespace }.dropFirst()) : text
+    }
+
     func stop(because reason: String? = nil) {
         guard isActive, let meetingID else { return }
         beat?.cancel()
@@ -151,8 +178,9 @@ final class MeetingRecorder {
     }
 
     private func listen() {
-        tap.begin { [capture, written] samples in
+        tap.begin { [capture, written, reader] samples in
             written.add(samples.count)
+            if let audio = reader.withLock({ $0?.audio }) { audio.yield(samples.map { Int16(max(-1, min(1, $0)) * 32_767) }) }
             capture.enqueueRemote(samples)
         }
     }

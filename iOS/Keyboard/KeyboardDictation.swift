@@ -36,6 +36,7 @@ final class KeyboardDictation {
 
     /// Loads everything when the keyboard appears, so that the first tap is quick too.
     func prepare(in view: UIView) async {
+        if stage == .ready, next == nil, let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
         guard stage == .unavailable, microphone == nil, AVAudioApplication.shared.recordPermission == .granted,
               let language = await LiveTranscript.language(), microphone == nil else { return }
         self.language = language
@@ -83,6 +84,12 @@ final class KeyboardDictation {
         discard()
         stage = .ready
         microphone?.stop()
+    }
+
+    /// Lets go of the recognizer that waits for the next dictation. iOS runs only a few.
+    func rest() {
+        next?.cancel()
+        next = nil
     }
 
     func remove() {

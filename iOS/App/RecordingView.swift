@@ -6,6 +6,8 @@ struct RecordingView: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.screenEdges) private var edges
 
     private var recorder: MeetingRecorder { model.recorder }
 
@@ -19,11 +21,39 @@ struct RecordingView: View {
                     .animation(.smooth(duration: 0.3), value: Int(recorder.time(at: context.date)))
             }
             Text(status).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 8)
-            buttons.padding(.top, 26)
+            if !recorder.words.isEmpty {
+                ScrollView {
+                    Text(recorder.words)
+                        .font(.title3)
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .scrollIndicators(.hidden)
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12)
+                        Color.black
+                    }
+                }
+                .frame(maxHeight: height == .compact ? 72 : 180)
+                .padding(.top, 8)
+                .transition(.opacity)
+                .accessibilityLabel("Live transcript")
+                .accessibilityValue(recorder.words)
+            }
+            buttons.padding(.top, recorder.words.isEmpty ? 26 : 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 20)
-        .padding(.bottom, height == .compact ? 12 : width == .regular ? 120 : 84)
+        .padding(.bottom, height == .compact ? 12 : edges.rail != nil ? 28 : width == .regular ? 120 : 84)
+        .animation(.smooth, value: recorder.words.isEmpty)
+        // Nobody reads along while the iPhone is locked, so the recognizer rests then.
+        .task(id: recorder.state == .recording && phase == .active) {
+            if recorder.state == .recording, phase == .active { await recorder.followWords(terms: model.terms.map(\.replacement)) }
+        }
         .overlay(alignment: .topLeading) {
             IconButton(name: "Hide recording", icon: "chevron.down") { withAnimation(.smooth(duration: 0.5)) { model.showsRecording = false } }
                 .glassEffect(.regular.interactive(), in: .circle)

@@ -79,7 +79,7 @@ struct ScreenEdges: Equatable {
     var trailing: CGFloat = 0
     static let smallestTop: CGFloat = 16
 
-    /// A closed iPhone Duo has the clock at one side. The tabs go below it, as system bars do.
+    /// An iPhone Duo has the clock at one side. The tabs go below it, as system bars do.
     var rail: HorizontalEdge? { abs(trailing - leading) < 40 ? nil : trailing > leading ? .trailing : .leading }
     var railWidth: CGFloat { max(leading, trailing) }
 }

@@ -71,6 +71,7 @@ final class PanelModel {
             if !live.isEmpty { proxy?.unmarkText() }
             return here?.remove() ?? ()
         }
+        here?.rest()
         // Opening the app hides the keyboard as well. That dictation has only just begun.
         let isOpening = shared?.command.map { $0.action == .open && Date().timeIntervalSince($0.issuedAt) < 5 } ?? false
         if info.state == .listening, !isOpening { cancel() }
