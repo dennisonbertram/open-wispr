@@ -1,6 +1,7 @@
 import XCTest
 import os
 @testable import OpenWisprCore
+@testable import OpenWisprKit
 
 // MARK: - Fakes
 

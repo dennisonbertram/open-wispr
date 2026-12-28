@@ -99,21 +99,21 @@ public struct ModelManifest: Codable, Equatable, Sendable {
         }
         let fileName = "\(bundledResourceName).json"
         let bundleCandidates: [URL?] = [
-            Bundle.main.resourceURL?.appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
-            Bundle.main.bundleURL.appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
-            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OpenWispr_OpenWisprCore.bundle"),
-            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
+            Bundle.main.resourceURL?.appendingPathComponent("OpenWispr_OpenWisprKit.bundle"),
+            Bundle.main.bundleURL.appendingPathComponent("OpenWispr_OpenWisprKit.bundle"),
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/OpenWispr_OpenWisprKit.bundle"),
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("OpenWispr_OpenWisprKit.bundle"),
             URL(fileURLWithPath: CommandLine.arguments.first ?? "")
                 .deletingLastPathComponent()
-                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle"),
+                .appendingPathComponent("OpenWispr_OpenWisprKit.bundle"),
             // Xcode build products directory (when running tests/binaries from build dir).
             URL(fileURLWithPath: CommandLine.arguments.first ?? "")
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
                 .deletingLastPathComponent()
-                .appendingPathComponent("Resources/OpenWispr_OpenWisprCore.bundle"),
+                .appendingPathComponent("Resources/OpenWispr_OpenWisprKit.bundle"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("OpenWispr_OpenWisprCore.bundle")
+                .appendingPathComponent("OpenWispr_OpenWisprKit.bundle")
         ]
         if let url = locateManifest(in: bundleCandidates.compactMap { $0 }) {
             return try load(from: url)
@@ -122,7 +122,7 @@ public struct ModelManifest: Codable, Equatable, Sendable {
         let directCandidates: [URL?] = [
             Bundle.main.url(forResource: bundledResourceName, withExtension: "json"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("Sources/OpenWisprCore/Resources/\(fileName)")
+                .appendingPathComponent("Sources/OpenWisprKit/Resources/\(fileName)")
         ]
         for candidate in directCandidates {
             if let candidate, FileManager.default.fileExists(atPath: candidate.path) {

@@ -45,7 +45,7 @@ public struct VoiceLevels: Equatable, Sendable {
     }
 
     /// 0 (silence) to 1. -55 dB is a quiet room, -12 dB is a loud voice close to the microphone.
-    static func level(meanSquare: Float) -> Float {
+    package static func level(meanSquare: Float) -> Float {
         guard meanSquare > 0 else { return 0 }
         return min(1, max(0, (10 * log10(meanSquare) + 55) / 43))
     }
@@ -63,7 +63,7 @@ public struct VoiceLevels: Equatable, Sendable {
     }
 
     /// Measures and saves one meeting while its audio still exists. Slow for long meetings, so call it off the main thread.
-    static func save(meetingID: String, database: DatabaseManager) {
+    package static func save(meetingID: String, database: DatabaseManager) {
         guard let meeting = try? database.meeting(id: meetingID), let path = meeting.audioDir else { return }
         let levels = measure(directory: URL(fileURLWithPath: path, isDirectory: true))
         guard !levels.isEmpty else { return }
@@ -71,7 +71,7 @@ public struct VoiceLevels: Equatable, Sendable {
     }
 
     /// Covers meetings recorded before the app measured loudness. Returns true if it added any.
-    static func saveMissing(database: DatabaseManager) -> Bool {
+    package static func saveMissing(database: DatabaseManager) -> Bool {
         let ids = (try? database.meetingIDsWithoutVoiceLevels()) ?? []
         ids.forEach { save(meetingID: $0, database: database) }
         return !ids.isEmpty

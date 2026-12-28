@@ -2,6 +2,7 @@ import SwiftUI
 import XCTest
 import os
 @testable import OpenWisprCore
+@testable import OpenWisprKit
 
 // MARK: - Fakes
 
@@ -533,11 +534,11 @@ final class OnboardingAndRecoveryTests: XCTestCase {
     func testManifestLoaderHandlesXcodeBundleLayout() throws {
         // xcodebuild resource bundles use macOS layout: *.bundle/Contents/Resources/*.
         let root = try makeTempDirectory()
-        let bundleURL = root.appendingPathComponent("OpenWispr_OpenWisprCore.bundle", isDirectory: true)
+        let bundleURL = root.appendingPathComponent("OpenWispr_OpenWisprKit.bundle", isDirectory: true)
         let resources = bundleURL.appendingPathComponent("Contents/Resources", isDirectory: true)
         try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
         let source = repoRootForTests()
-            .appendingPathComponent("Sources/OpenWisprCore/Resources/model-manifest.json")
+            .appendingPathComponent("Sources/OpenWisprKit/Resources/model-manifest.json")
         try FileManager.default.copyItem(at: source, to: resources.appendingPathComponent("model-manifest.json"))
         let located = ModelManifest.locateManifest(in: [bundleURL])
         XCTAssertEqual(located?.lastPathComponent, "model-manifest.json")
@@ -546,7 +547,7 @@ final class OnboardingAndRecoveryTests: XCTestCase {
 
         // Flat SwiftPM layout also works.
         let flatRoot = try makeTempDirectory()
-        let flatBundle = flatRoot.appendingPathComponent("OpenWispr_OpenWisprCore.bundle", isDirectory: true)
+        let flatBundle = flatRoot.appendingPathComponent("OpenWispr_OpenWisprKit.bundle", isDirectory: true)
         try FileManager.default.createDirectory(at: flatBundle, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: source, to: flatBundle.appendingPathComponent("model-manifest.json"))
         XCTAssertNotNil(ModelManifest.locateManifest(in: [flatBundle]))
