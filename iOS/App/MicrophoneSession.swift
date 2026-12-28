@@ -1,4 +1,5 @@
 import AVFoundation
+import OpenWisprKit
 import Observation
 import UIKit
 
@@ -9,14 +10,19 @@ final class MicrophoneSession {
     var idleLimit: TimeInterval = 15 * 60
     static let longestDictation: TimeInterval = 5 * 60
 
-    /// Turns the samples of one dictation into text.
-    var transcribe: @MainActor ([Float]) async throws -> String = { samples in
-        let peak = samples.reduce(0) { max($0, abs($1)) }
-        return String(format: "OpenWispr heard %.1f seconds, peak %.2f.", Double(samples.count) / AudioTap.sampleRate, peak)
-    }
+    /// Turns one dictation into text. The audio is already saved under its ID.
+    @ObservationIgnored var transcribe: (UUID, [Float]) async throws -> String = { _, _ in "" }
+    @ObservationIgnored var discard: (UUID) -> Void = { _ in }
+    /// A dictation was cut off. Its audio is saved.
+    @ObservationIgnored var cutOff: () -> Void = {}
+    /// Setup's practice field gets its text here. It never reaches the keyboard or History.
+    private(set) var practiceText: String?
+    @ObservationIgnored private var practiceID: UUID?
+    @ObservationIgnored private var file: CAFWriter?
+    private(set) var levels = [Float](repeating: 0, count: SharedSession.levelCount)
 
     @ObservationIgnored private let shared: SharedSession?
-    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private var engine = AVAudioEngine()
     @ObservationIgnored private let tap = AudioTap()
     @ObservationIgnored private var beat: Task<Void, Never>?
     @ObservationIgnored private var lastCommand: SessionCommand?
@@ -73,17 +79,24 @@ final class MicrophoneSession {
         beat?.cancel()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
+        save()
+        file = nil
         _ = tap.finish()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let wasListening = info.state == .listening
         info = SessionInfo(message: message)
         publish()
+        if wasListening { cutOff() }
     }
 
     private func startEngine() throws {
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP, .defaultToSpeaker])
         try audio.setActive(true)
-        engine.inputNode.removeTap(onBus: 0)
+        // A used engine keeps the audio format of its last session and stops the app if that has changed.
+        engine.stop()
+        engine = AVAudioEngine()
+        guard engine.inputNode.outputFormat(forBus: 0).sampleRate > 0 else { throw CocoaError(.featureUnsupported) }
         tap.install(on: engine.inputNode)
         engine.prepare()
         try engine.start()
@@ -97,7 +110,9 @@ final class MicrophoneSession {
     private func tick() {
         if let endsAt = info.endsAt, endsAt < Date(), info.state == .ready { return end() }
         if info.state == .listening {
-            shared?.write(levels: tap.levels)
+            levels = tap.levels
+            shared?.write(levels: levels)
+            save()
             if tap.seconds >= Self.longestDictation, let id = info.commandID { finish(id) }
         }
         if Date().timeIntervalSince(info.heartbeat) >= 1 { publish(); shared?.clearOldResult() }
@@ -115,35 +130,83 @@ final class MicrophoneSession {
         switch command.action {
         case .open: break
         case .start:
-            guard info.state == .ready else { return }
-            tap.begin()
-            info.state = .listening
-            info.commandID = command.id
-            publish()
+            begin(command.id)
         case .stop: finish(command.id)
         case .cancel:
-            guard info.state == .listening, info.commandID == command.id else { return }
-            _ = tap.finish()
-            ready()
+            cancel(command.id)
         case .end: end()
         }
     }
 
+    func startPractice() {
+        guard info.state == .ready else { return }
+        practiceText = nil
+        let id = UUID()
+        practiceID = id
+        begin(id)
+    }
+
+    func finishPractice() { if let practiceID { finish(practiceID) } }
+
+    private func begin(_ id: UUID) {
+        guard info.state == .ready else { return }
+        tap.begin()
+        file = try? CAFWriter(url: Self.audioURL(id))
+        info.state = .listening
+        info.commandID = id
+        info.message = nil
+        publish()
+    }
+
+    private func cancel(_ id: UUID) {
+        guard info.state == .listening, info.commandID == id else { return }
+        _ = tap.finish()
+        file = nil
+        discard(id)
+        ready()
+    }
+
+    /// Audio reaches the disk while the person speaks, so nothing is lost if iOS ends the app.
+    private func save() {
+        guard let file else { return }
+        try? file.append(tap.samples(after: Int(file.framesWritten)))
+    }
+
+    nonisolated static func audioURL(_ id: UUID) -> URL {
+        DatabaseManager.defaultDataDirectory().appending(path: "Dictations/\(id.uuidString).caf")
+    }
+
     private func finish(_ id: UUID) {
         guard info.state == .listening, info.commandID == id else { return }
+        save()
+        file = nil
         let samples = tap.finish()
         info.state = .working
         publish()
         Task {
+            // Keeps iOS from pausing the app if the session ends while the text is being written.
+            let background = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(background) }
+            var message: String?
             do {
-                let text = try await transcribe(samples)
-                if !text.isEmpty { try shared?.write(SessionResult(commandID: id, text: text)) }
-                if isOn { ready(message: text.isEmpty ? "No words were heard." : nil) }
+                let text = try await transcribe(id, samples)
+                if id == practiceID {
+                    practiceText = text.isEmpty ? nil : text
+                    discard(id)
+                } else if !text.isEmpty {
+                    try shared?.write(SessionResult(commandID: id, text: text))
+                }
+                if text.isEmpty { message = "No words were heard." }
             } catch {
-                if isOn { ready(message: "This could not be turned into text.") }
+                if id == practiceID { discard(id) }
+                message = "This could not be turned into text. It is saved in History."
             }
+            if info.state == .working { ready(message: message) }
         }
     }
+
+    /// True while `id` is practice, which is never kept.
+    func isPractice(_ id: UUID) -> Bool { id == practiceID }
 
     private func ready(message: String? = nil) {
         info = SessionInfo(state: .ready, endsAt: Date().addingTimeInterval(idleLimit), message: message)

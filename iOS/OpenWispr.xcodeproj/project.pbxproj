@@ -7,13 +7,27 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		002F8BCFA02D8C18B362DFCF /* LandscapeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2312F8D33FC4550FCB54ECF /* LandscapeView.swift */; };
+		02E15B823C109A8EF76347D7 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC4DBA5BBA5C666AD0374AAC /* Glass.swift */; };
 		0ED7939B2C56CCF1C0C3BA0E /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DCD935EAADEF6A11EC44E15 /* PanelView.swift */; };
+		1B9590B87D4A090AB719A060 /* Waveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED50EFB70DAFC2E9F61783B3 /* Waveform.swift */; };
+		1D6F4B2747F8CBE64CF22127 /* OpenWisprKit in Frameworks */ = {isa = PBXBuildFile; productRef = C2D75A0680F60D7FD32A8789 /* OpenWisprKit */; };
+		1E46B422D616CC61B4DDD654 /* SpeechModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2702ABBCA7E2934ECCA6F32 /* SpeechModels.swift */; };
+		36693C951C6299AF33003F05 /* KeysView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E826613BACF347F87B5A33 /* KeysView.swift */; };
 		3728389C5755E1D9D4334780 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F8130A919C63680EB2577C /* KeyboardViewController.swift */; };
 		44C3FB13BE5D1CEBBD0C2381 /* SharedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3825283ECE2B0BD3E30DCDF6 /* SharedSession.swift */; };
+		4B4CF29F21F92BA4ACB1C953 /* Pages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D267225323391EF50A42832 /* Pages.swift */; };
 		80FCA74C0FD6ADAD6526279E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADA81D5B7440705B063FDAB /* Theme.swift */; };
 		874AEE4F0BF8890B0FE5469B /* OpenWisprMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE56ADEE92D4E996F7DED20 /* OpenWisprMobileApp.swift */; };
+		9FD1184F2329D75899DA7B75 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F398356367685C11E54947E4 /* AppModel.swift */; };
 		AAF5797BD1CA8E9B161F5661 /* Keyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B48083512695185CD7E28C9E /* Keyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AF09181B686A047A9562AEAC /* Landscape.metal in Sources */ = {isa = PBXBuildFile; fileRef = D9D4AB10E36A3730ABF62E98 /* Landscape.metal */; };
+		BE24F376F62E98051DB6A554 /* MeetingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B18F10B5AA81E37CE067DB /* MeetingsView.swift */; };
 		C730D45FA77358EF17B8FA0E /* SharedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3825283ECE2B0BD3E30DCDF6 /* SharedSession.swift */; };
+		D0BC4996994A907C04BB475E /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 325960CC165832C9C829284D /* RootView.swift */; };
+		E2AFB134DC656CF1D621E726 /* Waveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED50EFB70DAFC2E9F61783B3 /* Waveform.swift */; };
+		E32AF6011C27EE77DF8DF32E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 06DCC42489BB6CFEFC2F1B87 /* Assets.xcassets */; };
+		F0A583CCDCA9FC9C2DEC00F4 /* AppleCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B801733211D6973B7A1B36 /* AppleCleaner.swift */; };
 		F59AE7DEE57443658C5E0E15 /* MicrophoneSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 423793DA633D7141C035F808 /* MicrophoneSession.swift */; };
 		F5D94371DB56326B87C773D9 /* AudioTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = E75066272CD6B55DFD4C2F8E /* AudioTap.swift */; };
 		F8706C1F7BBF9E5B2A8598DD /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADA81D5B7440705B063FDAB /* Theme.swift */; };
@@ -45,21 +59,45 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		06DCC42489BB6CFEFC2F1B87 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		0EE56ADEE92D4E996F7DED20 /* OpenWisprMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenWisprMobileApp.swift; sourceTree = "<group>"; };
+		20B801733211D6973B7A1B36 /* AppleCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCleaner.swift; sourceTree = "<group>"; };
 		2DCD935EAADEF6A11EC44E15 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
+		325960CC165832C9C829284D /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		3825283ECE2B0BD3E30DCDF6 /* SharedSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSession.swift; sourceTree = "<group>"; };
 		3AD2F169F5B404A53861CE81 /* OpenWispr.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpenWispr.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		423793DA633D7141C035F808 /* MicrophoneSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneSession.swift; sourceTree = "<group>"; };
 		4ADA81D5B7440705B063FDAB /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		75AAA94C9C154B04490D69F4 /* Keyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Keyboard.entitlements; sourceTree = "<group>"; };
+		81E826613BACF347F87B5A33 /* KeysView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeysView.swift; sourceTree = "<group>"; };
+		86B18F10B5AA81E37CE067DB /* MeetingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsView.swift; sourceTree = "<group>"; };
 		88B96F30919DDA91669FB19F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		8D267225323391EF50A42832 /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		8FF6A1799B92B5EBAE88BD06 /* OpenWispr.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OpenWispr.entitlements; sourceTree = "<group>"; };
+		A2702ABBCA7E2934ECCA6F32 /* SpeechModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechModels.swift; sourceTree = "<group>"; };
 		A797B55EF4EC88FDED921AB7 /* PanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelModel.swift; sourceTree = "<group>"; };
 		B48083512695185CD7E28C9E /* Keyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Keyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		BBF400B9FA85DE3751504401 /* open-wispr-ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "open-wispr-ios"; path = ..; sourceTree = SOURCE_ROOT; };
+		BC4DBA5BBA5C666AD0374AAC /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		C2F8130A919C63680EB2577C /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
 		CFFD910FC7947D856CC71138 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D2312F8D33FC4550FCB54ECF /* LandscapeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LandscapeView.swift; sourceTree = "<group>"; };
+		D9D4AB10E36A3730ABF62E98 /* Landscape.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Landscape.metal; sourceTree = "<group>"; };
 		E75066272CD6B55DFD4C2F8E /* AudioTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTap.swift; sourceTree = "<group>"; };
+		ED50EFB70DAFC2E9F61783B3 /* Waveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Waveform.swift; sourceTree = "<group>"; };
+		F398356367685C11E54947E4 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BD0371FBEFC8B04C3F291A2F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D6F4B2747F8CBE64CF22127 /* OpenWisprKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		0C45C47E336BB26B24808152 /* Shared */ = {
@@ -67,6 +105,7 @@
 			children = (
 				3825283ECE2B0BD3E30DCDF6 /* SharedSession.swift */,
 				4ADA81D5B7440705B063FDAB /* Theme.swift */,
+				ED50EFB70DAFC2E9F61783B3 /* Waveform.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -86,6 +125,7 @@
 				CFFD910FC7947D856CC71138 /* Info.plist */,
 				75AAA94C9C154B04490D69F4 /* Keyboard.entitlements */,
 				C2F8130A919C63680EB2577C /* KeyboardViewController.swift */,
+				81E826613BACF347F87B5A33 /* KeysView.swift */,
 				A797B55EF4EC88FDED921AB7 /* PanelModel.swift */,
 				2DCD935EAADEF6A11EC44E15 /* PanelView.swift */,
 			);
@@ -95,11 +135,21 @@
 		870E55789BD59B1E84D44FFC /* App */ = {
 			isa = PBXGroup;
 			children = (
+				20B801733211D6973B7A1B36 /* AppleCleaner.swift */,
+				F398356367685C11E54947E4 /* AppModel.swift */,
+				06DCC42489BB6CFEFC2F1B87 /* Assets.xcassets */,
 				E75066272CD6B55DFD4C2F8E /* AudioTap.swift */,
+				BC4DBA5BBA5C666AD0374AAC /* Glass.swift */,
 				88B96F30919DDA91669FB19F /* Info.plist */,
+				D9D4AB10E36A3730ABF62E98 /* Landscape.metal */,
+				D2312F8D33FC4550FCB54ECF /* LandscapeView.swift */,
+				86B18F10B5AA81E37CE067DB /* MeetingsView.swift */,
 				423793DA633D7141C035F808 /* MicrophoneSession.swift */,
 				8FF6A1799B92B5EBAE88BD06 /* OpenWispr.entitlements */,
 				0EE56ADEE92D4E996F7DED20 /* OpenWisprMobileApp.swift */,
+				8D267225323391EF50A42832 /* Pages.swift */,
+				325960CC165832C9C829284D /* RootView.swift */,
+				A2702ABBCA7E2934ECCA6F32 /* SpeechModels.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -109,9 +159,18 @@
 			children = (
 				870E55789BD59B1E84D44FFC /* App */,
 				4BE77E96D6E3D277665D2E86 /* Keyboard */,
+				C38111027C176883ED25EA53 /* Packages */,
 				0C45C47E336BB26B24808152 /* Shared */,
 				3E702A790252415B1735DEFA /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		C38111027C176883ED25EA53 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				BBF400B9FA85DE3751504401 /* open-wispr-ios */,
+			);
+			name = Packages;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -139,6 +198,8 @@
 			buildConfigurationList = A7FFEA8068C97C4D02CD2CE4 /* Build configuration list for PBXNativeTarget "OpenWispr" */;
 			buildPhases = (
 				8769A5F8B28342040917AFB5 /* Sources */,
+				CA4577D87DEAAD09356652D6 /* Resources */,
+				BD0371FBEFC8B04C3F291A2F /* Frameworks */,
 				21C4DD446D8ECF2647945080 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -148,6 +209,7 @@
 			);
 			name = OpenWispr;
 			packageProductDependencies = (
+				C2D75A0680F60D7FD32A8789 /* OpenWisprKit */,
 			);
 			productName = OpenWispr;
 			productReference = 3AD2F169F5B404A53861CE81 /* OpenWispr.app */;
@@ -181,6 +243,9 @@
 			);
 			mainGroup = 97AA0CC089BF00729BF39EB1;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				2001DDFDB4849226390D3DB6 /* XCLocalSwiftPackageReference ".." */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 3E702A790252415B1735DEFA /* Products */;
 			projectDirPath = "";
@@ -192,16 +257,37 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		CA4577D87DEAAD09356652D6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E32AF6011C27EE77DF8DF32E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		8769A5F8B28342040917AFB5 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9FD1184F2329D75899DA7B75 /* AppModel.swift in Sources */,
+				F0A583CCDCA9FC9C2DEC00F4 /* AppleCleaner.swift in Sources */,
 				F5D94371DB56326B87C773D9 /* AudioTap.swift in Sources */,
+				02E15B823C109A8EF76347D7 /* Glass.swift in Sources */,
+				AF09181B686A047A9562AEAC /* Landscape.metal in Sources */,
+				002F8BCFA02D8C18B362DFCF /* LandscapeView.swift in Sources */,
+				BE24F376F62E98051DB6A554 /* MeetingsView.swift in Sources */,
 				F59AE7DEE57443658C5E0E15 /* MicrophoneSession.swift in Sources */,
 				874AEE4F0BF8890B0FE5469B /* OpenWisprMobileApp.swift in Sources */,
+				4B4CF29F21F92BA4ACB1C953 /* Pages.swift in Sources */,
+				D0BC4996994A907C04BB475E /* RootView.swift in Sources */,
 				44C3FB13BE5D1CEBBD0C2381 /* SharedSession.swift in Sources */,
+				1E46B422D616CC61B4DDD654 /* SpeechModels.swift in Sources */,
 				F8706C1F7BBF9E5B2A8598DD /* Theme.swift in Sources */,
+				E2AFB134DC656CF1D621E726 /* Waveform.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,10 +296,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				3728389C5755E1D9D4334780 /* KeyboardViewController.swift in Sources */,
+				36693C951C6299AF33003F05 /* KeysView.swift in Sources */,
 				FAA040E725AB84750754C8CD /* PanelModel.swift in Sources */,
 				0ED7939B2C56CCF1C0C3BA0E /* PanelView.swift in Sources */,
 				C730D45FA77358EF17B8FA0E /* SharedSession.swift in Sources */,
 				80FCA74C0FD6ADAD6526279E /* Theme.swift in Sources */,
+				1B9590B87D4A090AB719A060 /* Waveform.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -454,6 +542,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2001DDFDB4849226390D3DB6 /* XCLocalSwiftPackageReference ".." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C2D75A0680F60D7FD32A8789 /* OpenWisprKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenWisprKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 288489F8015DD539AECF3EC2 /* Project object */;
 }

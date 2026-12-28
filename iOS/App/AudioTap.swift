@@ -10,10 +10,34 @@ final class AudioTap: @unchecked Sendable {
     private var recent = [Float](repeating: 0, count: SharedSession.levelCount)
     private var converter: AVAudioConverter?
 
-    func begin() { lock.withLock { samples = []; recent = recent.map { _ in 0 } } }
+    func begin() {
+        lock.withLock { samples = []; recent = recent.map { _ in 0 } }
+        #if targetEnvironment(simulator)
+        playFile()
+        #endif
+    }
+
+    #if targetEnvironment(simulator)
+    /// The simulator can hear `Documents/microphone.wav` instead of the Mac's microphone.
+    private var isPlaying = false
+    private func playFile() {
+        guard let file = try? AVAudioFile(forReading: .documentsDirectory.appending(path: "microphone.wav")) else { return }
+        isPlaying = true
+        Task.detached { [self] in
+            while let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 2048),
+                  (try? file.read(into: buffer)) != nil, buffer.frameLength > 0, lock.withLock({ samples != nil }) {
+                add(buffer)
+                try? await Task.sleep(for: .seconds(Double(buffer.frameLength) / buffer.format.sampleRate))
+            }
+        }
+    }
+    #endif
 
     /// Returns what was heard since `begin`, and stops keeping audio.
     func finish() -> [Float] { lock.withLock { defer { samples = nil }; return samples ?? [] } }
+
+    /// The samples after the first `count`, so they can be saved while the person is still speaking.
+    func samples(after count: Int) -> [Float] { lock.withLock { Array((samples ?? []).dropFirst(count)) } }
 
     var levels: [Float] { lock.withLock { recent } }
     var seconds: Double { lock.withLock { Double(samples?.count ?? 0) / Self.sampleRate } }
@@ -26,6 +50,13 @@ final class AudioTap: @unchecked Sendable {
     }
 
     func receive(_ buffer: AVAudioPCMBuffer) {
+        #if targetEnvironment(simulator)
+        if isPlaying { return }
+        #endif
+        add(buffer)
+    }
+
+    private func add(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
         guard samples != nil else { return }

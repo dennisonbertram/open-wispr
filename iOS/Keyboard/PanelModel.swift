@@ -6,8 +6,6 @@ final class PanelModel {
     private(set) var info = SessionInfo()
     private(set) var levels = [Float](repeating: 0, count: SharedSession.levelCount)
     private(set) var hasAccess = true
-    /// False where iOS draws its own globe under the panel.
-    private(set) var needsGlobe = true
     private(set) var note: String?
     /// Text that was ready after the person had moved on.
     private(set) var waiting: String?
@@ -26,7 +24,6 @@ final class PanelModel {
     func appear() {
         hasAccess = controller?.hasFullAccess ?? false
         if hasAccess { shared?.write(KeyboardSeen(fullAccess: true)) }
-        needsGlobe = controller?.needsInputModeSwitchKey ?? true
         refresh()
         // Reading small files ten times a second also covers a stopped app, which can send no signal.
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -98,11 +95,6 @@ final class PanelModel {
         for _ in inserted { proxy?.deleteBackward() }
         self.inserted = nil
     }
-
-    func space() { proxy?.insertText(" ") }
-    func newLine() { proxy?.insertText("\n") }
-    func delete() { proxy?.deleteBackward() }
-    func nextKeyboard() { controller?.advanceToNextInputMode() }
 
     private func insert(_ text: String) {
         let before = proxy?.documentContextBeforeInput?.last
