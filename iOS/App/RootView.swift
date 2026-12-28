@@ -35,6 +35,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .preferredColorScheme(appearance == "night" ? .dark : appearance == "light" ? .light : nil)
         .overlay(alignment: .bottom) { NoticeView(model: model) }
+        .onChange(of: model.showsRecording && width == .regular) { _, isBeside in if isBeside { model.tab = .meetings } }
         .onChange(of: model.showsRecording && width != .regular && height != .compact, initial: true) { _, isTall in model.stage.isTall = isTall }
         .onOpenURL { url in
             guard url == SharedSession.microphoneURL, model.microphone.keyboardAsked else { return }
@@ -171,6 +172,7 @@ struct Page<Content: View>: View {
     let title: String
     let stage: LandscapeStage
     @ViewBuilder let content: Content
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         ScrollView {
@@ -179,9 +181,9 @@ struct Page<Content: View>: View {
                 content
             }
             .padding(.top, LandscapeStage.titleSpace)
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, width == .regular ? 32 : 20)
             .padding(.bottom, 24)
         }
         .moves(stage, title)

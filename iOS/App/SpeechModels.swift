@@ -13,11 +13,24 @@ final class SpeechModels {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init() {
+        Self.clearOldCompiledModels()
         downloader = (try? ModelManifest.loadBundled()).map {
             ModelDownloader(manifest: Self.phoneManifest($0), transport: ChunkedModelTransport())
         }
         state = .missing
         if installed { state = .ready }
+    }
+
+    /// iOS keeps a 1.1 GB compiled copy of the speech model for each folder the app has lived in
+    /// and never removes the old ones. An update moves the app, so the old copy goes here.
+    private static func clearOldCompiledModels() {
+        let place = NSHomeDirectory() + ProcessInfo.processInfo.operatingSystemVersionString
+        guard UserDefaults.standard.string(forKey: "compiledModelsPlace") != place, let id = Bundle.main.bundleIdentifier else { return }
+        let cache = URL.cachesDirectory.appending(path: "\(id)/com.apple.e5rt.e5bundlecache")
+        do {
+            if FileManager.default.fileExists(atPath: cache.path) { try FileManager.default.removeItem(at: cache) }
+            UserDefaults.standard.set(place, forKey: "compiledModelsPlace")
+        } catch {} // Tried again at the next launch.
     }
 
     private var installed: Bool {
