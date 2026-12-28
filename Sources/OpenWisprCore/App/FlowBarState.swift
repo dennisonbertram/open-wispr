@@ -17,8 +17,8 @@ public enum FlowBarState: Equatable, Sendable {
         return true
     }
 
-    /// Clicking these opens the dictation history. The rest let clicks through to the app below.
-    public var opensHistory: Bool {
+    /// Clicking these opens the menu of recent dictations. The rest let clicks through to the app below.
+    public var opensMenu: Bool {
         switch self {
         case .idle, .toast: return true
         default: return false

@@ -93,7 +93,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         // Keep the Flow Bar in sync with model state.
         model.$flowBarState
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main) // RunLoop.main would wait until an open menu closes.
             .sink { [weak self] state in
                 self?.renderFlowBar(state)
             }
@@ -106,8 +106,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             .store(in: &cancellables)
         flowBar.panel.onClick = { [weak self] in
-            guard let self, self.hotkeyCoordinator?.isDictating != true else { return }
-            self.actions.openMainWindow(.history)
+            guard let self, let coordinator = self.hotkeyCoordinator, !coordinator.isDictating else { return }
+            self.flowBar.popUp(RecentDictationsMenu(
+                dictations: self.model.dictations,
+                paste: { [weak coordinator] in coordinator?.paste($0) },
+                copyLast: { [weak coordinator] in coordinator?.copyLastDictation() },
+                openHistory: { [weak self, weak coordinator] in
+                    // Opening the window would take the cursor away from a dictation that has just started.
+                    guard coordinator?.isDictating != true else { return }
+                    self?.actions.openMainWindow(.history)
+                }
+            ))
         }
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle
@@ -275,11 +284,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let controller = NSHostingController(rootView: rootView)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 720, height: 700),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "OpenWispr Setup"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 680, height: 620)
         window.isReleasedWhenClosed = false
         window.contentViewController = controller

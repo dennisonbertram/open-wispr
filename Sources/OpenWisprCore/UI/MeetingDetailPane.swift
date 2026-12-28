@@ -27,6 +27,7 @@ struct MeetingDetailPane: View {
     @State private var map = VoiceMap()
     /// The moment under the pointer, from 0 to 1.
     @State private var pointed: CGFloat?
+    @Namespace private var tabs
     @EnvironmentObject private var landscape: LandscapeState
     private let liveTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
     private let voiceTimer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
@@ -59,14 +60,10 @@ struct MeetingDetailPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     timeline
-                    VStack(alignment: .leading, spacing: 24) {
-                        header
-                        tabsRow
-                        if tab == .summary {
-                            summaryTab.padding(.top, 6)
-                        } else {
-                            transcriptTab
-                        }
+                    VStack(alignment: .leading, spacing: 20) {
+                        header.rise(0)
+                        tabsRow.rise(1)
+                        Group { if tab == .summary { summaryTab } else { transcriptTab } }.rise(2)
                     }
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding([.horizontal, .bottom], GlassDesign.pageMargin)
@@ -257,22 +254,36 @@ struct MeetingDetailPane: View {
     // MARK: - Tabs
 
     private var tabsRow: some View {
-        Picker("Meeting detail tabs", selection: $tab) {
-            Text("Summary").tag(MeetingDetailTab.summary)
-            Text("Transcript").tag(MeetingDetailTab.transcript)
+        HStack(spacing: 0) {
+            tabButton("Summary", .summary)
+            tabButton("Transcript", .transcript)
         }
-        .pickerStyle(.segmented)
-        .controlSize(.large)
-        .tint(EditorialPaper.selectedSegment) // Teal is for the main action.
-        .labelsHidden()
-        .fixedSize()
+        .padding(4)
+        .glassCapsuleChrome()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Meeting detail tabs")
+    }
+
+    private func tabButton(_ title: String, _ value: MeetingDetailTab) -> some View {
+        let isOn = tab == value
+        return Button { withAnimation(.spring(duration: 0.35, bounce: 0.2)) { tab = value } } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isOn ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(height: 28)
+                .background { if isOn { Capsule().fill(EditorialPaper.brandTeal.opacity(0.16)).matchedGeometryEffect(id: "tab", in: tabs) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     // MARK: - Summary tab
 
     @ViewBuilder
     private var summaryTab: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: 12) {
             if let notice = model.summaryNotice {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -353,7 +364,7 @@ struct MeetingDetailPane: View {
             } else {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Text(item)
-                        .font(.system(size: 16))
+                        .font(.system(size: 15))
                         .lineSpacing(3)
                         .foregroundStyle(EditorialPaper.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -361,7 +372,9 @@ struct MeetingDetailPane: View {
                 }
             }
         }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .pane()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -386,8 +399,9 @@ struct MeetingDetailPane: View {
                         transcriptRow(turn)
                     }
                 }
-                .padding(.horizontal, -8) // rows carry their own highlight inset
+                .padding(12) // Rows carry their own highlight inset.
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .pane()
             }
         }
     }

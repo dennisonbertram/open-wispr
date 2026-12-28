@@ -54,11 +54,11 @@ public struct SidebarView: View {
             HStack(spacing: 11) {
                 Image(systemName: section.symbol)
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(EditorialPaper.brandTeal)
+                    .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
                     .frame(width: 18)
                 Text(section.title)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(EditorialPaper.textPrimary)
+                    .foregroundStyle(isSelected ? EditorialPaper.brandTeal : EditorialPaper.textPrimary)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 11)
