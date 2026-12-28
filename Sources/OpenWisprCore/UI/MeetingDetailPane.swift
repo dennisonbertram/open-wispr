@@ -444,11 +444,11 @@ struct MeetingDetailPane: View {
         }
         .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: GlassDesign.rowRadius, style: .continuous)
                 .fill(isHighlighted ? EditorialPaper.brandTeal.opacity(0.14) : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: GlassDesign.rowRadius, style: .continuous)
                 .strokeBorder(isHighlighted ? EditorialPaper.brandTeal.opacity(0.55) : Color.clear, lineWidth: GlassDesign.borderWidth)
         )
         .id(turn.id)

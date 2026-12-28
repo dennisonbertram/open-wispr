@@ -9,6 +9,8 @@ public enum GlassDesign {
     // Radii
     public static let cardRadius: CGFloat = 16
     public static let controlRadius: CGFloat = 10
+    /// Highlighted rows. Matches the selection that macOS draws in the sidebar and lists.
+    public static let rowRadius: CGFloat = 8
     public static let modalRadius: CGFloat = 26
     public static let calloutRadius: CGFloat = 12
 

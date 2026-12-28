@@ -361,6 +361,7 @@ public struct OnboardingView: View {
                             Text(key.title).tag(key)
                         }
                     }
+                    .buttonBorderShape(.capsule)
                     .labelsHidden()
                     .frame(width: 170, alignment: .leading)
                     .accessibilityLabel("Primary push-to-talk key")
@@ -375,6 +376,7 @@ public struct OnboardingView: View {
                             Text(key.title).tag(key)
                         }
                     }
+                    .buttonBorderShape(.capsule)
                     .labelsHidden()
                     .frame(width: 170, alignment: .leading)
                     .accessibilityLabel("Second push-to-talk key")

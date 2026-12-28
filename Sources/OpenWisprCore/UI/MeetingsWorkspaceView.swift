@@ -283,6 +283,8 @@ private struct MeetingRow: View {
         }
         .font(.subheadline)
         .padding(.vertical, 6)
+        // In line with the window title, and the same inset as the sidebar's rows.
+        .padding(.horizontal, 4)
         .task(id: model.dataRevision) {
             guard let database = model.database, meeting.statusValue != .recording else { return }
             let id = meeting.id

@@ -27,6 +27,7 @@ public struct MainWindowView: View {
         }
         .environmentObject(landscape)
         .tint(EditorialPaper.brandTeal)
+        .buttonBorderShape(.capsule)
         .frame(minWidth: 900, minHeight: 640)
         // Handled here because ⌘K may arrive before the Meetings screen exists.
         .onChange(of: model.searchFocusRequest) { _, _ in
