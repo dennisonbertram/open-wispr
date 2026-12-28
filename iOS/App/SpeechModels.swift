@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OpenWisprKit
+import Speech
 
 /// Downloads and checks the speech models.
 @MainActor @Observable
@@ -19,6 +20,7 @@ final class SpeechModels {
         }
         state = .missing
         if installed { state = .ready }
+        Task { await Self.installForKeyboard() }
     }
 
     /// iOS keeps a 1.1 GB compiled copy of the speech model for each folder the app has lived in
@@ -31,6 +33,13 @@ final class SpeechModels {
             if FileManager.default.fileExists(atPath: cache.path) { try FileManager.default.removeItem(at: cache) }
             UserDefaults.standard.set(place, forKey: "compiledModelsPlace")
         } catch {} // Tried again at the next launch.
+    }
+
+    /// The keyboard has too little memory for our models and uses the recognizer of iOS, which iOS downloads and shares.
+    private static func installForKeyboard() async {
+        guard SpeechTranscriber.isAvailable, let language = await SpeechTranscriber.supportedLocale(equivalentTo: .current) else { return }
+        let transcriber = SpeechTranscriber(locale: language, preset: .transcription)
+        try? await AssetInventory.assetInstallationRequest(supporting: [transcriber])?.downloadAndInstall()
     }
 
     private var installed: Bool {

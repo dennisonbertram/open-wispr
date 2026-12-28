@@ -19,12 +19,33 @@ final class PanelModel {
 
     init(controller: KeyboardViewController) { self.controller = controller }
 
+    /// Dictation without the app. The app is used where this is unavailable.
+    @ObservationIgnored private(set) lazy var here = shared.map { KeyboardDictation(shared: $0) }
+    @ObservationIgnored private var document: UUID?
+
+    var state: SessionInfo.State {
+        if info.state == .meeting || info.state == .listening || info.state == .working { return info.state }
+        return switch here?.stage {
+        case .ready: .ready
+        case .starting, .listening: .listening
+        case .writing: .working
+        default: info.state
+        }
+    }
+    var isStarting: Bool { here?.stage == .starting }
+    var voice: [Float] { here?.stage == .listening ? here?.levels ?? [] : levels }
+
     private var proxy: UITextDocumentProxy? { controller?.textDocumentProxy }
 
     func appear() {
         hasAccess = controller?.hasFullAccess ?? false
         if hasAccess { shared?.write(KeyboardSeen(fullAccess: true)) }
+        if shared?.command?.action == .open { request = nil }
         refresh()
+        if hasAccess, let here, let view = controller?.view {
+            here.done = { [weak self] in self?.finished($0, $1) }
+            Task { await here.prepare(in: view) }
+        }
         // Reading small files ten times a second also covers a stopped app, which can send no signal.
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -34,7 +55,16 @@ final class PanelModel {
     func disappear() {
         timer?.invalidate()
         timer = nil
-        if info.state == .listening { cancel() }
+        if here?.isBusy == true { return here?.remove() ?? () }
+        // Opening the app hides the keyboard as well. That dictation has only just begun.
+        let isOpening = shared?.command.map { $0.action == .open && Date().timeIntervalSince($0.issuedAt) < 5 } ?? false
+        if info.state == .listening, !isOpening { cancel() }
+    }
+
+    private func finished(_ text: String?, _ message: String?) {
+        note = message
+        guard let text else { return }
+        if timer != nil, proxy?.documentIdentifier == document { insert(text) } else { waiting = text }
     }
 
     func refresh() {
@@ -44,7 +74,13 @@ final class PanelModel {
             if new.state != .off || new.message != nil { note = new.message }
             info = new
         }
-        if info.state == .listening { levels = shared.levels }
+        if info.state == .listening {
+            levels = shared.levels
+            // The app started listening when the keyboard opened it. The text belongs where the person is now.
+            if request == nil, let id = info.commandID, let command = shared.command, command.action == .open, command.id == id, let proxy {
+                request = (id, proxy.documentIdentifier)
+            }
+        }
         if let request, let result = shared.result(for: request.id) {
             self.request = nil
             if proxy?.documentIdentifier == request.document {
@@ -66,7 +102,12 @@ final class PanelModel {
     func talk() {
         guard let proxy else { return }
         note = nil
-        if info.state == .listening, let id = info.commandID {
+        if here?.stage == .ready, info.state != .listening {
+            document = proxy.documentIdentifier
+            here?.start()
+        } else if here?.isBusy == true {
+            here?.finish()
+        } else if info.state == .listening, let id = info.commandID {
             try? shared?.send(SessionCommand(id: id, action: .stop))
         } else if info.state == .ready {
             let command = SessionCommand(action: .start)
@@ -76,6 +117,7 @@ final class PanelModel {
     }
 
     func cancel() {
+        if here?.isBusy == true { return here?.cancel() ?? () }
         guard let id = info.commandID else { return }
         request = nil
         try? shared?.send(SessionCommand(id: id, action: .cancel))

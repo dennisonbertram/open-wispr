@@ -1,0 +1,142 @@
+import AVFoundation
+import Observation
+import UIKit
+
+/// The part of the shared type that the text rules need. The app's own type belongs to its database.
+public struct DictionaryEntry: Codable, Sendable {
+    public var misspelling: String
+    public var replacement: String
+}
+
+/// One dictation after another, without leaving the app that the person is typing in.
+@MainActor @Observable
+final class KeyboardDictation {
+    enum Stage { case unavailable, ready, starting, listening, writing }
+    private(set) var stage = Stage.unavailable
+    private(set) var levels = [Float](repeating: 0, count: SharedSession.levelCount)
+
+    /// The text, or nil if there is none, and what to tell the person.
+    @ObservationIgnored var done: (String?, String?) -> Void = { _, _ in }
+
+    @ObservationIgnored private let shared: SharedSession
+    @ObservationIgnored private var microphone: WebMicrophone?
+    @ObservationIgnored private var language: Locale?
+    @ObservationIgnored private var next: LiveTranscript?
+    @ObservationIgnored private var current: LiveTranscript?
+    @ObservationIgnored private var file: CAFWriter?
+    @ObservationIgnored private var id = UUID()
+    @ObservationIgnored private var limit: Task<Void, Never>?
+
+    init(shared: SharedSession) { self.shared = shared }
+
+    var isBusy: Bool { [.starting, .listening, .writing].contains(stage) }
+
+    /// Loads everything when the keyboard appears, so that the first tap is quick too.
+    func prepare(in view: UIView) async {
+        guard stage == .unavailable, microphone == nil, AVAudioApplication.shared.recordPermission == .granted,
+              let language = await LiveTranscript.language(), microphone == nil else { return }
+        self.language = language
+        let microphone = WebMicrophone(in: view)
+        microphone.receive = { [weak self] in self?.receive($0) }
+        self.microphone = microphone
+        next = LiveTranscript(language: language, terms: terms.map(\.replacement))
+        stage = .ready
+    }
+
+    private var terms: [DictionaryEntry] { shared.terms() ?? [] }
+
+    func start() {
+        guard stage == .ready, let language else { return }
+        id = UUID()
+        current = next ?? LiveTranscript(language: language, terms: terms.map(\.replacement))
+        next = nil
+        file = try? CAFWriter(url: shared.audioURL(id))
+        levels = levels.map { _ in 0 }
+        stage = .starting
+        microphone?.start()
+        limit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, self?.stage == .starting { self?.fail() }
+            try? await Task.sleep(for: .seconds(295))
+            if !Task.isCancelled { self?.finish() }
+        }
+    }
+
+    func finish() {
+        if stage == .starting { return cancel() }
+        guard stage == .listening else { return }
+        stage = .writing
+        microphone?.stop()
+        Task { // The page answers in 0.2 seconds unless iOS has ended it.
+            try? await Task.sleep(for: .seconds(1))
+            write()
+        }
+    }
+
+    func cancel() {
+        guard stage == .starting || stage == .listening else { return }
+        reset()
+        discard()
+        stage = .ready
+        microphone?.stop()
+    }
+
+    func remove() {
+        if stage == .listening { finish() } else { cancel() }
+    }
+
+    private func receive(_ event: WebMicrophone.Event) {
+        switch event {
+        case .started: if stage == .starting { stage = .listening }
+        case let .samples(samples):
+            guard isBusy, let current else { return }
+            current.add(samples)
+            try? file?.appendInt16(samples)
+            let power = (samples.reduce(Float(0)) { $0 + Float($1) * Float($1) } / Float(max(1, samples.count))).squareRoot() / 32768
+            levels.removeFirst()
+            levels.append(max(0, min(1, (20 * log10(max(power, 1e-6)) + 50) / 40)))
+        case .ended: if stage == .starting { fail() } else { write() }
+        case .failed: if stage == .starting { fail() }
+        }
+    }
+
+    /// iOS did not give the microphone. From here on the app is asked.
+    private func fail() {
+        reset()
+        discard()
+        microphone?.remove()
+        stage = .unavailable
+        done(nil, "Tap again to use the microphone in OpenWispr.")
+    }
+
+    private func reset() {
+        limit?.cancel()
+        current?.cancel()
+        current = nil
+        file = nil
+    }
+
+    private func discard() { try? FileManager.default.removeItem(at: shared.audioURL(id)) }
+
+    private func write() {
+        guard let current else { return }
+        stage = .writing
+        limit?.cancel()
+        self.current = nil
+        file = nil
+        Task {
+            do {
+                let heard = try await current.finish()
+                let terms = terms
+                let text = PersonalDictionaryEngine.apply(to: DictationTidier.tidy(heard, dictionary: terms).text, entries: terms)
+                if !text.isEmpty { try? shared.write(SessionResult(commandID: id, text: text), for: id) }
+                discard()
+                done(text.isEmpty ? nil : text, text.isEmpty ? "No words were heard." : nil)
+            } catch {
+                done(nil, "This could not be turned into text. It is saved in History.") // The app finds the audio.
+            }
+            stage = .ready
+            if let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
+        }
+    }
+}

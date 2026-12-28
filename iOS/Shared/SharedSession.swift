@@ -93,6 +93,34 @@ struct SharedSession: Sendable {
         if now.timeIntervalSince(result.createdAt) >= Self.resultLifetime { clearResult() }
     }
 
+    // MARK: Dictations made in the keyboard
+
+    /// Audio is here from the first word until its text is safe. The app moves what is left to History.
+    private var dictations: URL { folder.appending(path: "Dictations") }
+    func audioURL(_ id: UUID) -> URL { dictations.appending(path: "\(id.uuidString).caf") }
+    func write(_ result: SessionResult, for id: UUID) throws { try write(result, "Dictations/\(id.uuidString).json") }
+
+    /// Finished texts, and audio that never became text. Audio that is still growing is left alone.
+    func takeDictations(text: (SessionResult) throws -> Void, audio: (UUID, URL) throws -> Void) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dictations, includingPropertiesForKeys: nil)) ?? []
+        for file in files {
+            if file.pathExtension == "json" {
+                guard let result: SessionResult = read("Dictations/\(file.lastPathComponent)"), (try? text(result)) != nil else { continue }
+                try? FileManager.default.removeItem(at: audioURL(result.commandID))
+                try? FileManager.default.removeItem(at: file)
+            } else if let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
+                      !files.contains(where: { $0.lastPathComponent == "\(id.uuidString).json" }),
+                      let changed = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                      Date().timeIntervalSince(changed) > 15 {
+                try? audio(id, file)
+            }
+        }
+    }
+
+    /// The personal dictionary, for the keyboard.
+    func terms<T: Decodable>() -> [T]? { read("terms.json") }
+    func write(terms: [some Encodable]) { try? write(terms, "terms.json") }
+
     var keyboard: KeyboardSeen? { read("keyboard.json") }
     func write(_ seen: KeyboardSeen) { try? write(seen, "keyboard.json") }
 

@@ -6,15 +6,15 @@ struct PanelView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if model.info.state == .listening {
+            if model.state == .listening {
                 small("Cancel", "xmark", action: model.cancel)
-            } else if model.info.state == .ready, model.canUndo {
+            } else if model.canUndo, model.state == .ready || model.state == .off {
                 small("Undo last dictation", "arrow.uturn.backward", action: model.undo)
             }
             main
-            if model.info.state == .ready { small("Turn off microphone", "mic.slash", action: model.turnOff) }
+            if model.info.state == .ready, model.state == .ready { small("Turn off microphone", "mic.slash", action: model.turnOff) }
         }
-        .animation(.spring(duration: 0.35, bounce: 0.2), value: model.info.state)
+        .animation(.spring(duration: 0.35, bounce: 0.2), value: model.state)
         .frame(height: 48)
         .padding(.horizontal, 6)
         .foregroundStyle(Theme.text)
@@ -27,16 +27,16 @@ struct PanelView: View {
         } else if model.waiting != nil {
             big("Insert Last", "text.insert", action: model.insertWaiting)
         } else {
-            switch model.info.state {
-            case .off, .failed: big(model.note ?? "Turn On Microphone", "mic", action: model.turnOn)
+            switch model.state {
+            case .off, .failed: big(model.note ?? "Dictate with OpenWispr", "mic", action: model.turnOn)
             case .ready: big(model.note ?? "Tap to Dictate", "waveform", action: model.talk)
             case .working: message("Writing")
             case .meeting: message("A meeting is being recorded")
             case .listening:
                 Button(action: model.talk) {
                     HStack(spacing: 14) {
-                        Waveform(levels: model.levels.suffix(24), height: 30)
-                        Text("Finish").font(.headline)
+                        Waveform(levels: model.voice.suffix(24), height: 30)
+                        Text(model.isStarting ? "Starting" : "Finish").font(.headline)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .glassEffect(.regular.tint(Theme.recording).interactive(), in: .capsule)

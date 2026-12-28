@@ -48,7 +48,13 @@ targets:
   Keyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, { path: Shared, excludes: [LockScreenStatus.swift] }]
+    sources:
+      - Keyboard
+      - { path: Shared, excludes: [LockScreenStatus.swift] }
+      # Only the plain text rules and the audio file. The whole kit would bring the database and speech models along.
+      - { path: ../Sources/OpenWisprKit/ML/DictationTidier.swift, group: Keyboard }
+      - { path: ../Sources/OpenWisprKit/ML/DictionaryEngine.swift, group: Keyboard }
+      - { path: ../Sources/OpenWisprKit/Audio/CAFWriter.swift, group: Keyboard }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.openwispr.ios.keyboard
@@ -62,6 +68,7 @@ targets:
         CFBundleDisplayName: OpenWispr
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSMicrophoneUsageDescription: OpenWispr turns your speech into text on this iPhone.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController

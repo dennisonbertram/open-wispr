@@ -79,15 +79,33 @@ final class AppModel {
 
     func reload() {
         revision += 1
+        takeFromKeyboard()
         dictations = (try? database.dictations()) ?? []
         terms = (try? database.dictionaryEntries()) ?? []
         meetings = ((try? database.allMeetings()) ?? []).filter { $0.statusValue != .recording }
     }
 
+    /// Dictations that the keyboard made by itself, and the dictionary that it uses for the next ones.
+    private func takeFromKeyboard() {
+        guard let shared = SharedSession.live else { return }
+        shared.takeDictations { result in
+            try database.deleteDictation(id: result.commandID.uuidString)
+            try database.insertDictation(Dictation(id: result.commandID.uuidString, text: result.text, createdAt: Int64(result.createdAt.timeIntervalSince1970 * 1000)))
+        } audio: { id, file in
+            let kept = MicrophoneSession.audioURL(id)
+            try FileManager.default.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: kept)
+            try database.insertDictation(Dictation(id: id.uuidString, text: ""))
+        }
+        shared.write(terms: (try? database.activeDictionaryEntries()) ?? [])
+    }
+
     // MARK: Dictation
 
     func turnOnMicrophone() async {
+        let asked = microphone.keyboardAsked
         await microphone.start()
+        if asked, models.state == .ready { microphone.startForKeyboard() }
         await prepareSpeech()
     }
 

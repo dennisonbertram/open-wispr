@@ -367,8 +367,8 @@ struct MicrophoneView: View {
         let microphone = model.microphone
         VStack(spacing: 18) {
             Color.clear.frame(height: LandscapeStage.titleSpace + 40)
-            Text(microphone.isOn ? "Microphone on" : microphone.info.state == .failed ? "Microphone off" : "Starting").font(.largeTitle.bold())
-            Text(microphone.info.message ?? "Swipe back to your app and tap to dictate.")
+            Text(microphone.info.state == .listening ? "Listening" : microphone.isOn ? "Microphone on" : microphone.info.state == .failed ? "Microphone off" : "Starting").font(.largeTitle.bold())
+            Text(microphone.info.message ?? (microphone.info.state == .listening ? "Swipe back to your app and speak. Tap Finish on the keyboard." : "Swipe back to your app and tap to dictate."))
                 .foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             if model.models.state != .ready {
                 Text("Speech recognition is not set up yet.").foregroundStyle(Theme.recording)

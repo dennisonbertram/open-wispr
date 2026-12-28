@@ -157,6 +157,12 @@ final class MicrophoneSession {
         }
     }
 
+    /// Starts listening for the keyboard that opened the app, so the person only has to go back and speak.
+    func startForKeyboard() {
+        guard keyboardAsked, let command = shared?.command else { return }
+        begin(command.id)
+    }
+
     func startPractice() {
         guard info.state == .ready else { return }
         practiceText = nil
