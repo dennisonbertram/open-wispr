@@ -135,7 +135,7 @@ final class SourceHygieneTests: XCTestCase {
     // MARK: - VIEW-02 non-activating overlays (REQ-020)
 
     @MainActor
-    func testFlowBarTakesClicksOnlyWhenTheyOpenHistory() throws {
+    func testFlowBarTakesClicksOnlyWhenTheyOpenTheMenu() throws {
         let controller = FlowBarController()
         defer { controller.hide() }
         var clicks = 0
@@ -152,6 +152,20 @@ final class SourceHygieneTests: XCTestCase {
         XCTAssertEqual(clicks, 1)
         controller.render(.processing)
         XCTAssertTrue(controller.panel.ignoresMouseEvents)
+    }
+
+    @MainActor
+    func testPillMenuPastesTheChosenDictation() throws {
+        let dictations = (1...7).map { Dictation(text: "number \($0)\nline", createdAt: Int64(100 - $0)) }
+        var pasted: [String] = []
+        let menu = RecentDictationsMenu(dictations: dictations, paste: { pasted.append($0.text) }, copyLast: {}, openHistory: {})
+        menu.performActionForItem(at: 0)
+        menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "number 5 line" }))
+        XCTAssertEqual(pasted, ["number 1\nline", "number 5\nline"])
+        XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("number 6") }, "Only the last five are offered")
+
+        let empty = RecentDictationsMenu(dictations: [], paste: { _ in }, copyLast: {}, openHistory: {})
+        XCTAssertFalse(try XCTUnwrap(empty.items.first).isEnabled)
     }
 
     @MainActor

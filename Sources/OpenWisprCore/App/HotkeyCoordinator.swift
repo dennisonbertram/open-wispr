@@ -81,6 +81,38 @@ public final class HotkeyCoordinator {
         model.flowBarState = copied ? .toast("Copied last dictation") : .toast("No last dictation yet")
     }
 
+    /// Pastes an earlier dictation at the cursor, for the menu on the pill.
+    public func paste(_ dictation: Dictation) {
+        guard !isDictating else { return }
+        processingTask?.cancel()
+        processingTask = Task { await insert(dictation, saved: true) }
+    }
+
+    private func insert(_ dictation: Dictation, saved: Bool) async {
+        guard let model else { return }
+        let restoreDelay = watchdog.configuration.pasteRestoreDelayMs
+        let outcome = await insertionService.insertAtCursor(text: dictation.text, restoreDelayMs: restoreDelay) {
+            // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
+            model.markDictationInserted(id: dictation.id)
+            if !Task.isCancelled { model.flowBarState = .idle }
+        }
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .directAX, .transientPaste:
+            if !saved { model.flowBarState = .error("Couldn’t save this dictation to History") }
+        case .unfocusedFallback:
+            if insertionService.lastFallbackReason == .secureInput {
+                model.flowBarState = .toast("Pasting is blocked here. Press ⌃⌘C to copy.")
+            } else {
+                model.flowBarState = .toast("No text field focused. Click into one, then click here to paste.")
+            }
+        case .largeClipboardFallback:
+            model.flowBarState = .toast("Your clipboard is too large to restore. Press ⌃⌘C to copy.")
+        }
+        // VoiceOver announcement only after the microphone and pipeline are done.
+        AccessibilityAnnouncer.announcePostMic(outcome: outcome)
+    }
+
     // MARK: - Action handling
 
     private func handle(_ action: HotkeyAction) {
@@ -124,27 +156,7 @@ public final class HotkeyCoordinator {
                     AccessibilityAnnouncer.post("No speech detected.")
                     return
                 }
-                let restoreDelay = self.watchdog.configuration.pasteRestoreDelayMs
-                let outcome = await self.insertionService.insertAtCursor(text: dictation.text, restoreDelayMs: restoreDelay) {
-                    // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
-                    model.markDictationInserted(id: dictation.id)
-                    if !Task.isCancelled { model.flowBarState = .idle }
-                }
-                guard !Task.isCancelled else { return }
-                switch outcome {
-                case .directAX, .transientPaste:
-                    if !saved { model.flowBarState = .error("Couldn’t save this dictation to History") }
-                case .unfocusedFallback:
-                    if self.insertionService.lastFallbackReason == .secureInput {
-                        model.flowBarState = .toast("Pasting is blocked here. Press ⌃⌘C to copy.")
-                    } else {
-                        model.flowBarState = .toast("No text field focused. Press ⌃⌘C to copy.")
-                    }
-                case .largeClipboardFallback:
-                    model.flowBarState = .toast("Your clipboard is too large to restore. Press ⌃⌘C to copy.")
-                }
-                // VoiceOver announcement only after the microphone and pipeline are done.
-                AccessibilityAnnouncer.announcePostMic(outcome: outcome)
+                await self.insert(dictation, saved: saved)
             }
 
         case let .shortTapIgnored(heldMs):

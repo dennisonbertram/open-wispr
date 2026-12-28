@@ -5,13 +5,13 @@ public struct FlowBarView: View {
     public let state: FlowBarState
 
     private let levels: (Int) -> [CGFloat]
-    private let openHistory: () -> Void
+    private let openMenu: () -> Void
 
     /// `levels` returns the loudness of the last moments of speech, oldest first, one value per bar.
-    public init(state: FlowBarState, levels: @escaping (Int) -> [CGFloat] = { _ in [] }, openHistory: @escaping () -> Void = {}) {
+    public init(state: FlowBarState, levels: @escaping (Int) -> [CGFloat] = { _ in [] }, openMenu: @escaping () -> Void = {}) {
         self.state = state
         self.levels = levels
-        self.openHistory = openHistory
+        self.openMenu = openMenu
     }
 
     public var body: some View {
@@ -25,7 +25,7 @@ public struct FlowBarView: View {
                     .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    .help("Open dictation history")
+                    .help("Paste a recent dictation")
             case .listening:
                 WaveformBars(levels: levels, barCount: 17, height: 30)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,9 +88,9 @@ public struct FlowBarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.accessibilityLabel)
-        .accessibilityAddTraits(state.opensHistory ? .isButton : [])
-        .accessibilityHint(state.opensHistory ? "Opens dictation history" : "")
-        .accessibilityAction { if state.opensHistory { openHistory() } }
+        .accessibilityAddTraits(state.opensMenu ? .isButton : [])
+        .accessibilityHint(state.opensMenu ? "Shows recent dictations to paste" : "")
+        .accessibilityAction { if state.opensMenu { openMenu() } }
     }
 }
 

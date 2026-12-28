@@ -93,7 +93,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         // Keep the Flow Bar in sync with model state.
         model.$flowBarState
-            .receive(on: RunLoop.main)
+            .receive(on: DispatchQueue.main) // RunLoop.main would wait until an open menu closes.
             .sink { [weak self] state in
                 self?.renderFlowBar(state)
             }
@@ -106,8 +106,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             .store(in: &cancellables)
         flowBar.panel.onClick = { [weak self] in
-            guard let self, self.hotkeyCoordinator?.isDictating != true else { return }
-            self.actions.openMainWindow(.history)
+            guard let self, let coordinator = self.hotkeyCoordinator, !coordinator.isDictating else { return }
+            self.flowBar.popUp(RecentDictationsMenu(
+                dictations: self.model.dictations,
+                paste: { [weak coordinator] in coordinator?.paste($0) },
+                copyLast: { [weak coordinator] in coordinator?.copyLastDictation() },
+                openHistory: { [weak self] in self?.actions.openMainWindow(.history) }
+            ))
         }
         flowBar.onAutoDismiss = { [weak self] in
             self?.model.flowBarState = .idle
