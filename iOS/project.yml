@@ -1,0 +1,69 @@
+name: OpenWispr
+options:
+  bundleIdPrefix: com.openwispr
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ZJGVG56S32
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  OpenWispr:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: Keyboard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openwispr.ios
+    entitlements:
+      path: App/OpenWispr.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.openwispr.ios]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: OpenWispr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        NSMicrophoneUsageDescription: OpenWispr turns your speech into text on this iPhone.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.openwispr.ios
+            CFBundleURLSchemes: [openwispr]
+  Keyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openwispr.ios.keyboard
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.openwispr.ios]
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: OpenWispr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: mul
+            RequestsOpenAccess: true
+schemes:
+  OpenWispr:
+    build:
+      targets: { OpenWispr: all }
