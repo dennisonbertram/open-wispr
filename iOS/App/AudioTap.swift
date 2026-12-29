@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import OpenWisprKit
 
 /// Receives microphone buffers on the audio thread and keeps 16 kHz mono samples only while asked to.
 final class AudioTap: @unchecked Sendable {
@@ -8,6 +9,7 @@ final class AudioTap: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Float]?
     private var recent = [Float](repeating: 0, count: SharedSession.levelCount)
+    private var meter = VoiceMeter()
     private var converter: AVAudioConverter?
     private var forward: (@Sendable ([Float]) -> Void)?
 
@@ -76,9 +78,9 @@ final class AudioTap: @unchecked Sendable {
         guard let data = output.floatChannelData, output.frameLength > 0 else { return }
         let new = UnsafeBufferPointer(start: data[0], count: Int(output.frameLength))
         if let forward { forward(Array(new)) } else { samples?.append(contentsOf: new) }
-        let power = (new.reduce(0) { $0 + $1 * $1 } / Float(new.count)).squareRoot()
-        // -50 dB is silence in a quiet room, -10 dB is loud speech close to the phone.
+        let power = new.reduce(0) { $0 + $1 * $1 } / Float(new.count)
+        meter.hear(meanSquare: power)
         recent.removeFirst()
-        recent.append(max(0, min(1, (20 * log10(max(power, 1e-6)) + 50) / 40)))
+        recent.append(meter.height(meanSquare: power))
     }
 }

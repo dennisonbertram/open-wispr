@@ -28,6 +28,7 @@
 		63EC697ED6CFBA3CE130A9A2 /* DictationTidier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2844B883412E25107B2D3C02 /* DictationTidier.swift */; };
 		6B65065253B530B38B3DF697 /* AppleSummarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 786A9147B3417C35B804F347 /* AppleSummarizer.swift */; };
 		71A8E5CE63BF5F8D50DD79B8 /* MeetingActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A06FC1343506359F7A044F7 /* MeetingActions.swift */; };
+		7997FF7AC9A13EA18640F5AC /* VoiceMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0BFD5AB2A7B5547FB901E5 /* VoiceMeter.swift */; };
 		80FCA74C0FD6ADAD6526279E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADA81D5B7440705B063FDAB /* Theme.swift */; };
 		83D912A4ED51478C92163DD9 /* KeyboardDictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE32DC27CC3AE7348F9A23D0 /* KeyboardDictation.swift */; };
 		874AEE4F0BF8890B0FE5469B /* OpenWisprMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EE56ADEE92D4E996F7DED20 /* OpenWisprMobileApp.swift */; };
@@ -119,6 +120,7 @@
 		8D267225323391EF50A42832 /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		8FF6A1799B92B5EBAE88BD06 /* OpenWispr.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OpenWispr.entitlements; sourceTree = "<group>"; };
 		9155A0677A1B35536015A2D6 /* MeetingRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingRecorder.swift; sourceTree = "<group>"; };
+		9F0BFD5AB2A7B5547FB901E5 /* VoiceMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoiceMeter.swift; path = ../../Sources/OpenWisprKit/Audio/VoiceMeter.swift; sourceTree = "<group>"; };
 		A2702ABBCA7E2934ECCA6F32 /* SpeechModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechModels.swift; sourceTree = "<group>"; };
 		A797B55EF4EC88FDED921AB7 /* PanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelModel.swift; sourceTree = "<group>"; };
 		B48083512695185CD7E28C9E /* Keyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Keyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -197,6 +199,7 @@
 				A797B55EF4EC88FDED921AB7 /* PanelModel.swift */,
 				2DCD935EAADEF6A11EC44E15 /* PanelView.swift */,
 				174A17EC94B6A555A0D337E6 /* Suggestions.swift */,
+				9F0BFD5AB2A7B5547FB901E5 /* VoiceMeter.swift */,
 				2B58E82B92238F1E467D7FFE /* WebMicrophone.swift */,
 				4E1E481FF7B0972F05B76A2C /* words.txt */,
 			);
@@ -439,6 +442,7 @@
 				C730D45FA77358EF17B8FA0E /* SharedSession.swift in Sources */,
 				A49501D19AE552E149BA822D /* Suggestions.swift in Sources */,
 				80FCA74C0FD6ADAD6526279E /* Theme.swift in Sources */,
+				7997FF7AC9A13EA18640F5AC /* VoiceMeter.swift in Sources */,
 				1B9590B87D4A090AB719A060 /* Waveform.swift in Sources */,
 				4605CFB41316110CDB55F580 /* WebMicrophone.swift in Sources */,
 			);

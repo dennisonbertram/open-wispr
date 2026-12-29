@@ -28,6 +28,7 @@ final class KeyboardDictation {
     @ObservationIgnored private var current: LiveTranscript?
     @ObservationIgnored private var file: CAFWriter?
     @ObservationIgnored private var id = UUID()
+    @ObservationIgnored private var meter = VoiceMeter()
     @ObservationIgnored private var limit: Task<Void, Never>?
 
     init(shared: SharedSession) { self.shared = shared }
@@ -103,9 +104,10 @@ final class KeyboardDictation {
             guard isBusy, let current else { return }
             current.add(samples)
             try? file?.appendInt16(samples)
-            let power = (samples.reduce(Float(0)) { $0 + Float($1) * Float($1) } / Float(max(1, samples.count))).squareRoot() / 32768
+            let power = samples.reduce(Float(0)) { $0 + Float($1) * Float($1) } / Float(max(1, samples.count)) / (32768 * 32768)
+            meter.hear(meanSquare: power)
             levels.removeFirst()
-            levels.append(max(0, min(1, (20 * log10(max(power, 1e-6)) + 50) / 40)))
+            levels.append(meter.height(meanSquare: power))
         case .ended: if stage == .starting { fail() } else { write() }
         case .failed: if stage == .starting { fail() }
         }
