@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Measures dictation accuracy and speed with the installed models.
 # Usage: Scripts/bench.sh [dev|held-out|all] [raw|clean] [-v]
+#        Scripts/bench.sh summaries [01 02 ...] [-v]   (made-up meetings against their answer keys)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --product DictationBench >&2

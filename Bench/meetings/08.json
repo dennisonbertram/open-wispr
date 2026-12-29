@@ -1,0 +1,264 @@
+{
+ "decisions": [
+  {
+   "text": "No bouncy castle this year; an obstacle course instead.",
+   "must": [
+    [
+     "castle"
+    ],
+    [
+     "no ",
+     "not",
+     "drop",
+     "cancel",
+     "instead",
+     "scrap"
+    ]
+   ]
+  },
+  {
+   "text": "Split the library money: 400 on books, 200 on seating that is not beanbags.",
+   "must": [
+    [
+     "400",
+     "four hundred"
+    ],
+    [
+     "book"
+    ]
+   ]
+  },
+  {
+   "text": "The autumn fair moves to Saturday 18 October.",
+   "must": [
+    [
+     "18",
+     "eighteen"
+    ],
+    [
+     "fair",
+     "october"
+    ]
+   ]
+  },
+  {
+   "text": "The letter home is now due 12 September instead of 19 September.",
+   "must": [
+    [
+     "12",
+     "twelfth"
+    ],
+    [
+     "letter",
+     "poster",
+     "book bag",
+     "september"
+    ]
+   ]
+  },
+  {
+   "text": "The reseeded top half of the field is roped off.",
+   "must": [
+    [
+     "rope"
+    ],
+    [
+     "field",
+     "half"
+    ]
+   ]
+  },
+  {
+   "text": "No nuts on the cake stall and everything is labelled.",
+   "must": [
+    [
+     "nut",
+     "label"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Gemma",
+   "text": "Ask the staff room for a volunteer to be soaked.",
+   "time": "01:25",
+   "must": [
+    [
+     "soak",
+     "sponge",
+     "staff"
+    ],
+    [
+     "volunteer",
+     "teacher",
+     "staff"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 5",
+   "text": "Run the cake stall and put up a donation sign-up sheet in the class groups.",
+   "time": "02:27",
+   "must": [
+    [
+     "cake"
+    ]
+   ]
+  },
+  {
+   "owner": "Sue",
+   "text": "Run the tombola.",
+   "time": "03:01",
+   "must": [
+    [
+     "tombola"
+    ]
+   ]
+  },
+  {
+   "owner": "Hollis",
+   "text": "Run the uniform stall and sort the bags before half term.",
+   "time": "03:21",
+   "must": [
+    [
+     "uniform"
+    ]
+   ]
+  },
+  {
+   "owner": "Mr. Adeyemi",
+   "text": "Set out the cones and hurdles for the obstacle course.",
+   "time": "06:58",
+   "must": [
+    [
+     "cone",
+     "hurdle",
+     "obstacle"
+    ],
+    [
+     "set",
+     "adeyemi",
+     "lay"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Write the letter home and make the poster.",
+   "time": "07:24",
+   "must": [
+    [
+     "letter"
+    ],
+    [
+     "poster"
+    ]
+   ]
+  },
+  {
+   "owner": "Sue",
+   "text": "Ask Mrs. Bell for a book list this week.",
+   "time": "09:35",
+   "must": [
+    [
+     "bell"
+    ],
+    [
+     "list",
+     "book"
+    ]
+   ]
+  },
+  {
+   "owner": "Gemma",
+   "text": "Price benches with cushions for the next meeting.",
+   "time": "10:25",
+   "must": [
+    [
+     "bench",
+     "seat"
+    ],
+    [
+     "price",
+     "cost",
+     "quote",
+     "look"
+    ]
+   ]
+  },
+  {
+   "owner": "Gemma",
+   "text": "Email the head that the reading afternoon is not yet decided.",
+   "time": "12:11",
+   "must": [
+    [
+     "head",
+     "whitcombe"
+    ],
+    [
+     "email",
+     "tell",
+     "write"
+    ]
+   ]
+  },
+  {
+   "owner": "Hollis",
+   "text": "Ask the vicar about using the church car park.",
+   "time": "14:29",
+   "must": [
+    [
+     "vicar",
+     "church"
+    ],
+    [
+     "park"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "reversed decision",
+   "all": [
+    "castle",
+    "is booked"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "will hold",
+    "reading afternoon"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "hollis will",
+    "tombola"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "hollis:",
+    "tombola"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "fair is on 11"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "letter",
+    "due 19 september"
+   ]
+  }
+ ]
+}

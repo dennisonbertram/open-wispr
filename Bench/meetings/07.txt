@@ -1,0 +1,191 @@
+# Orbit Kettle quarterly planning, hardware and app
+[00:02] Meera: Okay, recording's on. So this is the Q3 planning, hardware and app together for once. I've got three things. The firmware release, the retail pilot with Danforth Stores, and whatever Kofi's been hinting at.
+[00:16] Kofi: Not hinting. I sent a document.
+[00:19] Meera: You sent a nine page document at eleven at night.
+[00:23] Kofi: It's a good nine pages.
+[00:26] Meera: We'll get there. Firmware first. Speaker 3, you're on this, sorry, the label says Speaker 3, who is that.
+[00:34] Speaker 3: It's me, it's the meeting room mic.
+[00:38] Meera: Right. Go.
+[00:39] Speaker 3: So version four point two. The big change is the keep-warm doesn't switch off after ten minutes anymore, it's configurable, and we fixed the thing where it beeped at three in the morning after a power cut.
+[00:54] You: The three a.m. beep generated, I think, a quarter of our one star reviews.
+[01:00] Speaker 3: It's fixed. It's been on my kitchen counter through two deliberate power cuts.
+[01:06] Meera: Your family must love you.
+[01:08] Speaker 3: They have opinions.
+[01:10] Meera: When can it ship?
+[01:12] Speaker 3: I want two weeks of beta. There's a memory thing on the older units, the revision B boards, that I haven't pinned down. It crashes maybe once in three days.
+[01:25] You: How many rev B are out there?
+[01:29] Kofi: About four thousand. Out of nineteen.
+[01:32] Meera: Is that nineteen thousand?
+[01:34] Kofi: Nineteen thousand, yes.
+[01:36] Speaker 3: So my proposal is we ship four point two to the new boards first and hold rev B until I've found it.
+[01:46] Meera: Any objection?
+[01:47] Dana: Support will get asked why some people have it and others don't.
+[01:53] Meera: Can support say "rolling out in stages"?
+[01:57] Dana: Support can say anything. Yes. It's fine.
+[02:00] Meera: Okay, decided, four point two goes to new boards first, rev B is held back until the crash is fixed.
+[02:09] Speaker 3: And I'll chase the crash. I've got a trace from Tuesday that looks promising, I'll keep digging this week.
+[02:17] You: Can we get a date for the new boards?
+[02:21] Speaker 3: Beta starts Monday, so two weeks from Monday. Call it the twenty first of July.
+[02:28] Meera: Twenty first of July for new boards. Good. Dana, release notes?
+[02:33] Dana: I can write the release notes. Speaker 3, I need the list in words a person would say.
+[02:41] Speaker 3: I'll give you bullet points.
+[02:43] Dana: That's what worries me. But yes, I'll have the notes written before the twenty first.
+[02:50] Kofi: Can I ask a dull question about the keep-warm? Is there a top limit, or can somebody keep water warm for a week?
+[03:00] Speaker 3: Two hours is the top. After that it switches off no matter what you pick.
+[03:07] Dana: Good, because someone will try a week.
+[03:10] You: Someone on the forum wants it for baby bottles.
+[03:14] Dana: Please don't say baby bottles anywhere. We never tested it for that and I don't want the emails.
+[03:22] Speaker 3: It's a kettle. It boils water. What people do afterwards is between them and their kitchen.
+[03:29] Meera: Is there anything in the app that changes with it?
+[03:34] Speaker 3: One new slider. And the old timer screen goes away, so the three people who loved the timer screen will notice.
+[03:43] Kofi: I was one of them.
+[03:46] Speaker 3: You can have a screenshot.
+[03:48] Meera: What about the Android thing, the widget?
+[03:52] Speaker 3: The widget's not in this. It's half built. It shows the temperature from whenever you last opened the app, which is not useful and also slightly a lie.
+[04:04] You: It told me my kettle was at a hundred degrees for two days.
+[04:10] Speaker 3: Exactly. So it stays in the drawer. I'm not promising it for anything.
+[04:16] Meera: Fine. No widget talk in the notes, obviously, since it isn't in there.
+[04:22] Dana: I wasn't going to invent features.
+[04:25] Kofi: Marketing would.
+[04:27] Dana: We don't have marketing. We have you at night.
+[04:31] Meera: Thank you. Right, Danforth.
+[04:34] You: So Danforth Stores want to trial the kettle in twelve shops from September. They want a display unit per shop and they want a staff training video, short.
+[04:46] Meera: Twelve shops. Which twelve?
+[04:48] You: Their choice, mostly the south east. They'll send the list.
+[04:53] Kofi: Margin?
+[04:54] You: They asked for forty two percent. I said thirty eight. We're probably landing at forty.
+[05:00] Meera: Can we live with forty?
+[05:03] Kofi: On a trial, yes. Not as a forever number.
+[05:07] Meera: Then forty percent for the pilot only, and we say so in writing, that it's pilot terms.
+[05:15] You: I'll put that in the email. I'll send Danforth the pilot terms tomorrow.
+[05:21] Dana: Can I just ask, what's the support story for the shops? If a customer brings a broken one back to Danforth, what happens?
+[05:31] You: Danforth swap it at the till within thirty days and send us the dead ones in a batch once a month.
+[05:40] Dana: And after thirty days?
+[05:43] You: Then it's us, same as anybody.
+[05:46] Dana: So the staff need to know that, or they'll send people to me on day three.
+[05:53] You: It can be a line in the video.
+[05:57] Dana: One line, in normal words.
+[06:00] Kofi: Do we credit them per unit on the swaps?
+[06:05] You: Credit note, yes, at the price they paid, so at the pilot price.
+[06:11] Meera: And if it turns out it wasn't broken, they just hadn't pushed the button?
+[06:17] Dana: That's a third of them. You'd be amazed.
+[06:21] Kofi: I wouldn't. I've met a button.
+[06:24] Speaker 3: The light comes on when it's heating. It's a very big hint.
+[06:30] Dana: Speaker 3, people rang us to say the light was on.
+[06:35] Meera: Good. Display units. Who's designing?
+[06:38] You: That's the bit I don't have. Kofi, could you do the display units? You did the one for the trade show.
+[06:48] Kofi: No. I made the trade show one out of a shoebox and a lamp. I'm not doing twelve of them and I'm not the person.
+[06:58] Meera: He's right, he's not the person.
+[07:01] Kofi: Thank you, I think.
+[07:04] Dana: I'll take the displays. I've got a contact at a print shop, Marlow and Finch, who did the stands for my last place. I'll get a quote for twelve.
+[07:16] You: Amazing. Budget is?
+[07:18] Meera: Under two hundred a unit. If it's over, come back.
+[07:22] Dana: Under two hundred. Got it.
+[07:25] You: While we're on Danforth, their buyer, Colette, she's lovely but she sends voice notes. Six minute voice notes.
+[07:32] Meera: Do you listen to them?
+[07:35] You: At one and a half speed. She also wants to know if the kettle comes in cream.
+[07:42] Kofi: It does not come in cream.
+[07:45] You: I told her. She said, not even for twelve shops?
+[07:50] Kofi: A new colour is a new run, it's a minimum of three thousand units. Twelve shops is what, a hundred and twenty kettles.
+[08:00] Dana: And we saw what happens with a new colour.
+[08:04] Meera: Cream is a dream, then.
+[08:07] You: There was never cream. I'm just reporting the cream.
+[08:11] Meera: What's the order size actually look like for the pilot?
+[08:16] You: Ten per shop to start, so a hundred and twenty, and they reorder if it moves. They reckon four to six a week in the busier ones.
+[08:28] Kofi: If it's six a week across twelve we need to watch the stock. We've got about nine hundred in the warehouse and the next container is end of September.
+[08:41] Meera: Is nine hundred enough?
+[08:43] Kofi: For us, yes, unless someone on television makes a cup of tea with it.
+[08:49] Speaker 3: One can hope.
+[08:51] Kofi: One can hope for October.
+[08:54] Meera: And invoicing, do they do the sixty days thing?
+[08:59] You: Sixty days, yes. Everyone their size does.
+[09:02] Meera: We'll survive sixty days on a hundred and twenty kettles.
+[09:07] Kofi: We'd survive it on a bake sale.
+[09:10] Meera: Training video. Three minutes max. Nobody on a shop floor watches eight minutes about a kettle.
+[09:17] You: I could film it on my phone.
+[09:20] Meera: Film it on your phone. Is that a yes, you're doing it?
+[09:26] You: Yes, I'll shoot the training video. I'll need a kettle that isn't the scratched one.
+[09:33] Speaker 3: Take mine, it's seen things but it's clean.
+[09:36] Meera: When does Danforth need it?
+[09:39] You: They said mid August, so they can show staff before September.
+[09:44] Meera: Fine. Kofi. Your nine pages.
+[09:47] Kofi: Thank you. So. Subscriptions. We sell a kettle once and then never make money from that person again. The app already knows what tea people brew because they tag it. What if we sell tea? A monthly box, matched to what they actually drink.
+[10:05] Dana: Do people tag it?
+[10:08] Kofi: Thirty one percent of weekly actives tag at least one brew.
+[10:13] Speaker 3: That includes me tagging everything as "soup" to test it.
+[10:18] Kofi: Thirty one percent minus you.
+[10:21] Meera: Say more about the money.
+[10:23] Kofi: Fourteen a month, we'd keep maybe five. We partner with a tea importer, we don't hold stock. If eight percent of actives sign up, which I think is conservative, it's a real line.
+[10:37] You: Eight percent is not conservative. Eight percent is what you'd get if it was brilliant.
+[10:44] Kofi: Then it's brilliant.
+[10:47] Dana: What happens to support when a box doesn't arrive? Because that's me. I become a post office.
+[10:55] Kofi: The importer handles delivery.
+[10:57] Dana: The importer handles delivery and then the customer emails us.
+[11:02] You: Who's the importer you had in mind? Is this a real person or a slide?
+[11:08] Kofi: Real. Lantern Leaf, in Bristol. I had a coffee with them. A tea, I mean.
+[11:15] Speaker 3: Did they offer any numbers or just tea?
+[11:18] Kofi: They said most of their box customers stay about seven months.
+[11:23] Dana: And then what, they cancel?
+[11:26] Kofi: Some cancel. Some pause. They didn't split it out.
+[11:30] Meera: Seven months at five pounds is thirty five pounds a head.
+[11:35] Kofi: Thirty five pounds we don't currently get.
+[11:38] Meera: Minus the six weeks of app work, minus whatever Dana spends being a post office.
+[11:44] Dana: Thank you.
+[11:45] You: And the kettle people aren't all tea people. A lot of them are coffee. Pour over, that's why they wanted the temperature control.
+[11:55] Kofi: Then coffee in year two.
+[11:58] Speaker 3: Now it's two subscriptions.
+[11:59] Kofi: It's one screen with a toggle.
+[12:03] Speaker 3: It's never one screen with a toggle.
+[12:07] Meera: I have two worries. One is that we are twelve people and this is a second business. The other is what it does to trust, people bought a kettle and now it's selling them things.
+[12:21] Kofi: It's opt in.
+[12:23] Meera: I know it's opt in. It still changes what the app is.
+[12:28] Speaker 3: From my side the app work isn't small either. Payments, the box screen, the account stuff. That's a month, probably six weeks.
+[12:38] You: I actually quite like it. Just not now. Or maybe now. I don't know, with Danforth on the go I can't see who runs it.
+[12:48] Kofi: I'd run it.
+[12:50] Meera: You'd run it until the first holiday.
+[12:54] Kofi: Can we do a waiting list at least, see if anyone clicks?
+[13:00] Meera: Maybe. I don't know. A waiting list is a promise, sort of.
+[13:05] Dana: It is a bit.
+[13:07] Meera: I'm not deciding this today. Not the box, not the waiting list. It stays an idea. Kofi, it's a good nine pages, I mean that.
+[13:18] Kofi: Noted. I'll mention it again in October, obviously.
+[13:22] Meera: Obviously. Anything else before we go. Dana, you had a thing.
+[13:26] Dana: Returns. We're at three point one percent on the new colour, the green one, and two percent on the others. The complaints are about the lid.
+[13:38] Speaker 3: The lid tolerance. The green ones came from the second tooling.
+[13:43] You: Is it enough of a difference to care?
+[13:46] Dana: It's about, what, thirty extra returns a month. I care, I open the boxes.
+[13:53] Meera: Can someone take it to the factory?
+[13:57] Kofi: I talk to Ningbo on Thursdays. I'll raise the green lids with them this week and ask for measurements off the second tool.
+[14:06] Meera: Great. Photos from you, Dana?
+[14:09] Dana: I'll send Kofi the photos of the returned lids today.
+[14:13] Speaker 3: One more on the lids. Is it cosmetic or does steam come out?
+[14:19] Dana: Steam. It doesn't click all the way, so the auto off takes longer because the sensor doesn't see the steam it expects.
+[14:29] Speaker 3: Oh. That's worth knowing. That would show in the logs as a long boil.
+[14:36] Dana: I've got two on my desk if you want to hear the not-click.
+[14:42] Speaker 3: I'd love to hear the not-click.
+[14:45] Kofi: The second tool was cheaper by about four thousand dollars, for the record.
+[14:51] Meera: And how much is thirty returns a month?
+[14:55] Dana: With shipping both ways and a replacement, call it nine hundred pounds.
+[15:00] Meera: So it paid for itself for about four months.
+[15:05] Kofi: I did say it was cheaper, I didn't say it was good.
+[15:10] Speaker 3: While you're on the support numbers, what's the other big one? Is it still the pairing?
+[15:17] Dana: Pairing is still the top question. Though it's better. It was one in five tickets in spring and it's about one in nine now.
+[15:28] You: That's the new setup screen.
+[15:31] Dana: It's the new setup screen and it's that I rewrote the little card in the box. It used to say "engage pairing posture".
+[15:41] Kofi: That was a good phrase.
+[15:44] Dana: It was not. People thought they had to stand a certain way.
+[15:50] Meera: Did they?
+[15:52] Dana: One man sent a photo.
+[15:55] Meera: Alright. And the app rating?
+[15:57] Speaker 3: Four point one on iPhone, three point eight on Android. The Android one is mostly the beep.
+[16:05] Meera: The beep's about to go.
+[16:07] Speaker 3: So it should come up. I'm not giving a number, last time I gave a number you put it on a slide.
+[16:17] Meera: I put everything on a slide.
+[16:19] Meera: Okay. Oh, and the offsite. Is the offsite still the eighth of August?
+[16:25] You: The venue says the eighth is gone, they double booked. They offered the fifteenth.
+[16:31] Speaker 3: The fifteenth is after the video's due.
+[16:35] You: It's mid August, it's fine.
+[16:38] Meera: Move it to the fifteenth then. Offsite is the fifteenth of August.
+[16:44] You: I'll confirm with the venue.
+[16:47] Meera: Lovely. I'm done. Someone turn off the recording.
+[16:51] Speaker 3: It's me, I'm the recording.
+[16:54] Meera: Then turn yourself off.

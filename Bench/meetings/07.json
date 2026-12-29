@@ -1,0 +1,268 @@
+{
+ "decisions": [
+  {
+   "text": "Firmware 4.2 ships to new boards first and rev B is held until the crash is fixed.",
+   "must": [
+    [
+     "rev",
+     "older",
+     "revision"
+    ],
+    [
+     "hold",
+     "held",
+     "first",
+     "later",
+     "until",
+     "wait",
+     "stag"
+    ]
+   ]
+  },
+  {
+   "text": "New boards get 4.2 around 21 July.",
+   "must": [
+    [
+     "21",
+     "twenty first",
+     "twenty-first"
+    ],
+    [
+     "july",
+     "board",
+     "4.2",
+     "firmware",
+     "release"
+    ]
+   ]
+  },
+  {
+   "text": "Danforth pilot margin is 40 percent, stated as pilot terms only.",
+   "must": [
+    [
+     "40",
+     "forty"
+    ],
+    [
+     "pilot",
+     "trial",
+     "danforth"
+    ]
+   ]
+  },
+  {
+   "text": "The offsite moves to 15 August.",
+   "must": [
+    [
+     "offsite",
+     "off-site"
+    ],
+    [
+     "15",
+     "fifteen"
+    ]
+   ]
+  },
+  {
+   "text": "Each pilot display unit must cost under 200.",
+   "must": [
+    [
+     "display",
+     "stand"
+    ],
+    [
+     "200",
+     "two hundred"
+    ]
+   ]
+  },
+  {
+   "text": "The staff training video is three minutes at most.",
+   "must": [
+    [
+     "video"
+    ],
+    [
+     "three",
+     "3"
+    ]
+   ]
+  },
+  {
+   "text": "The training video includes a line on the 30 day swap at the till.",
+   "must": [
+    [
+     "video"
+    ],
+    [
+     "swap",
+     "return",
+     "30",
+     "thirty",
+     "broken"
+    ]
+   ]
+  },
+  {
+   "text": "The release notes do not mention the Android widget.",
+   "must": [
+    [
+     "widget"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Speaker 3",
+   "text": "Track down the rev B crash.",
+   "time": "02:09",
+   "must": [
+    [
+     "crash"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 3",
+   "text": "Give Dana bullet points for the release notes.",
+   "time": "02:41",
+   "must": [
+    [
+     "bullet",
+     "list"
+    ],
+    [
+     "note",
+     "dana",
+     "release"
+    ]
+   ]
+  },
+  {
+   "owner": "Dana",
+   "text": "Write the release notes before 21 July.",
+   "time": "02:43",
+   "must": [
+    [
+     "release"
+    ],
+    [
+     "note"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Send Danforth the pilot terms tomorrow.",
+   "time": "05:15",
+   "must": [
+    [
+     "danforth"
+    ],
+    [
+     "term",
+     "email"
+    ]
+   ]
+  },
+  {
+   "owner": "Dana",
+   "text": "Take the display units and get a quote for twelve from Marlow and Finch.",
+   "time": "07:04",
+   "must": [
+    [
+     "display",
+     "stand"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Shoot the staff training video for mid August.",
+   "time": "09:26",
+   "must": [
+    [
+     "video"
+    ],
+    [
+     "train",
+     "staff"
+    ]
+   ]
+  },
+  {
+   "owner": "Kofi",
+   "text": "Raise the green lid problem with the Ningbo factory and ask for measurements.",
+   "time": "13:57",
+   "must": [
+    [
+     "lid"
+    ],
+    [
+     "ningbo",
+     "factory",
+     "measure",
+     "tool"
+    ]
+   ]
+  },
+  {
+   "owner": "Dana",
+   "text": "Send Kofi photos of the returned lids today.",
+   "time": "14:09",
+   "must": [
+    [
+     "photo"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Confirm the new offsite date with the venue.",
+   "time": "16:44",
+   "must": [
+    [
+     "venue"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "never decided",
+   "all": [
+    "will launch",
+    "tea"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "will add",
+    "waiting list"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "kofi will",
+    "display"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "kofi:",
+    "display"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "offsite",
+    "on 8 august"
+   ]
+  }
+ ]
+}

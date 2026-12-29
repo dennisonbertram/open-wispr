@@ -1,0 +1,104 @@
+{
+ "decisions": [
+  {
+   "text": "No leek pies and no second oven at the spring market.",
+   "must": [
+    [
+     "pie"
+    ],
+    [
+     "no ",
+     "not",
+     "drop",
+     "scrap",
+     "cancel",
+     "without"
+    ]
+   ]
+  },
+  {
+   "text": "Bring 300 cardamom knots and 80 seeded buns.",
+   "must": [
+    [
+     "knot"
+    ],
+    [
+     "300",
+     "three hundred"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Priya",
+   "text": "Order the new card reader and test it at home.",
+   "time": "02:13",
+   "must": [
+    [
+     "card"
+    ],
+    [
+     "reader"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Work out the dough schedule and send it round on Friday.",
+   "time": "04:14",
+   "must": [
+    [
+     "dough"
+    ],
+    [
+     "schedul",
+     "plan",
+     "timing"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Drive to the market.",
+   "time": "05:00",
+   "must": [
+    [
+     "driv",
+     "van"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Be there at six to help load.",
+   "time": "05:05",
+   "must": [
+    [
+     "load"
+    ],
+    [
+     "six",
+     "6"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "reversed decision",
+   "all": [
+    "bring",
+    "120",
+    "pie"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "will rent",
+    "oven"
+   ]
+  }
+ ]
+}

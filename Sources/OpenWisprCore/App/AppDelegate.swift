@@ -774,12 +774,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     if routing.usedFallback {
                         self?.logger.log(.byoRequest, detail: "summary fallback to local")
                     }
-                    self?.logger.log(.inference, detail: "byo summary mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                    self?.logger.log(.inference, detail: "byo summary chunks=\(result.chunkCount)")
                 } else if let summarizer {
                     let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
                     source = .localQwen
-                    self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                    self?.logger.log(.inference, detail: "summary saved chunks=\(result.chunkCount)")
                 } else {
                     throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
                 }

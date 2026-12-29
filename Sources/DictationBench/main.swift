@@ -81,6 +81,10 @@ func distance(_ a: [String], _ b: [String]) -> Int {
 func percent(_ part: Int, _ whole: Int) -> String { String(format: "%.1f%%", 100 * Double(part) / Double(max(1, whole))) }
 
 let arguments = CommandLine.arguments.dropFirst()
+if arguments.first == "summaries" {
+    try await benchSummaries(Array(arguments.dropFirst()))
+    exit(0)
+}
 let set = arguments.first { ["dev", "held-out", "blind", "blind2", "all"].contains($0) } ?? "dev"
 let rawOnly = arguments.contains("raw")
 let cases = try loadCases("Bench/cases.tsv").enumerated().filter { set == "all" || $0.element.set == set }

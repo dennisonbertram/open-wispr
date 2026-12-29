@@ -1,0 +1,148 @@
+{
+ "decisions": [
+  {
+   "text": "Das Sommerfest findet am 21. Juni statt statt am 14. Juni.",
+   "must": [
+    [
+     "21",
+     "einundzwanzig",
+     "twenty-first",
+     "twenty first"
+    ],
+    [
+     "fest",
+     "festival",
+     "party",
+     "juni",
+     "june"
+    ]
+   ]
+  },
+  {
+   "text": "Es gibt Würstchen und Gemüsespieße.",
+   "must": [
+    [
+     "würst",
+     "wurst",
+     "sausage"
+    ],
+    [
+     "spieß",
+     "spiess",
+     "gemüse",
+     "skewer",
+     "veg"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Jonas",
+   "text": "Beim Bezirksamt anrufen und den Antrag auf das neue Datum ändern.",
+   "time": "01:23",
+   "must": [
+    [
+     "amt",
+     "genehmig",
+     "antrag",
+     "permit",
+     "district"
+    ]
+   ]
+  },
+  {
+   "owner": "Felix",
+   "text": "Die Getränke organisieren.",
+   "time": "02:02",
+   "must": [
+    [
+     "getränk",
+     "drink",
+     "beverage"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 4",
+   "text": "Die Bierbänke am Freitag vorher mit dem Transporter holen.",
+   "time": "02:24",
+   "must": [
+    [
+     "bänk",
+     "bank",
+     "bench"
+    ],
+    [
+     "hol",
+     "transport",
+     "freitag",
+     "friday",
+     "collect",
+     "pick"
+    ]
+   ]
+  },
+  {
+   "owner": "Mira",
+   "text": "Plakate entwerfen, Entwurf bis Ende der Woche.",
+   "time": "03:58",
+   "must": [
+    [
+     "plakat",
+     "poster"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "never decided",
+   "all": [
+    "band",
+    "spielt"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "band",
+    "booked"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "mira holt",
+    "bänke"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "mira:",
+    "bänke"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "mira will",
+    "bench"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "mira:",
+    "bench"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "fest ist am 14"
+   ]
+  }
+ ]
+}
