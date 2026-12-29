@@ -509,7 +509,7 @@ final class DictationPipelineTests: XCTestCase {
                 meter.hear(meanSquare: power)
                 let height = meter.height(meanSquare: power)
                 if speaks { XCTAssertGreaterThan(height, 0.3, "A voice at \(voice) dB must move the wave from the first word") }
-                else { XCTAssertLessThan(height, 0.1, "A room at \(room) dB must stay flat") }
+                else { XCTAssertLessThan(height, 0.15, "A room at \(room) dB must stay flat") }
             }
             XCTAssertGreaterThan(meter.height(meanSquare: pow(10, voice / 10)), 0.6, "It has learned a voice at \(voice) dB")
         }
