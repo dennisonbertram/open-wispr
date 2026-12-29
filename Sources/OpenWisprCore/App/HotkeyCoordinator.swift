@@ -25,6 +25,19 @@ public final class HotkeyCoordinator {
     public var endMeetingPrivateDictation: @MainActor () -> Void = {}
     /// True from key-down until the text is inserted. Opening a window then would move the cursor's target.
     public private(set) var isDictating = false
+    /// Dictations in the text field that three taps can still delete, newest last.
+    private var deletable: [(text: String, app: String?, atMs: Int64)] = []
+    /// Whether the newest dictation reached a text field.
+    private var landed = false
+    var lastTypedMs: () -> Int64 = { 0 }
+    var hasClicked: (_ sinceMs: Int64) -> Bool = { since in
+        let seconds = Double(EpochClock.nowMs() - since) / 1000
+        return [CGEventType.leftMouseDown, .rightMouseDown].contains {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < seconds
+        }
+    }
+    /// Stops a recording before the buffer is full, which would lose its first words.
+    private var limit: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
     /// The last task that pasted. It ends when the clipboard is back.
     private var inserting: Task<Void, Never>?
@@ -41,10 +54,10 @@ public final class HotkeyCoordinator {
         self.watchdog = CGEventTapWatchdog(configuration: configuration)
         self.dictationProvider = dictationProvider ?? { _ in ("Test insertion", "Test insertion") }
         self.watchdog.onAction = { [weak self] action in
-            Task { @MainActor [weak self] in
-                self?.handle(action)
-            }
+            // The main queue keeps the order; separate tasks do not promise it.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(action) } }
         }
+        lastTypedMs = { [watchdog] in watchdog.lastTypedMs }
     }
 
     @discardableResult
@@ -101,6 +114,7 @@ public final class HotkeyCoordinator {
         let outcome = await insertionService.insertAtCursor(text: dictation.text, restoreDelayMs: restoreDelay) {
             // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
             model.markDictationInserted(id: dictation.id)
+            self.remember(dictation.text)
             if !Task.isCancelled { model.flowBarState = .idle }
         }
         guard !Task.isCancelled else { return }
@@ -124,6 +138,35 @@ public final class HotkeyCoordinator {
         }
     }
 
+    private func remember(_ text: String) {
+        landed = true
+        deletable = deletable.suffix(19) + [(text, insertionService.frontmostBundleID, EpochClock.nowMs())]
+    }
+
+    /// Three quick taps: takes the last dictation out of the text field. It stays in the history.
+    private func deleteLast() async {
+        await inserting?.value // The clipboard must be back first.
+        guard !Task.isCancelled, let model else { return }
+        // The one before it is not what the user means.
+        guard landed || deletable.isEmpty else {
+            model.flowBarState = .toast("The last dictation was not inserted")
+            return
+        }
+        // Undo would take back whatever the user did since.
+        func isUntouched(_ last: (text: String, app: String?, atMs: Int64)) -> Bool {
+            lastTypedMs() <= last.atMs && !hasClicked(last.atMs) && insertionService.frontmostBundleID == last.app
+        }
+        guard let last = deletable.popLast(), isUntouched(last) else {
+            deletable = []
+            model.flowBarState = .toast("Tap three times right after dictating to delete it")
+            return
+        }
+        let deleted = await insertionService.deleteInserted(last.text) { isUntouched(last) }
+        if !deleted { deletable = [] }
+        guard !Task.isCancelled else { return }
+        model.flowBarState = .toast(deleted ? "Deleted. It is still in History." : "Couldn’t delete it here")
+    }
+
     // MARK: - Action handling
 
     private func handle(_ action: HotkeyAction) {
@@ -132,6 +175,11 @@ public final class HotkeyCoordinator {
         case let .startDictation(trigger):
             isDictating = true
             processingTask?.cancel()
+            limit?.cancel()
+            limit = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(DictationAudioCapture.bufferCapacitySeconds - 10))
+                if !Task.isCancelled { self?.watchdog.finishDictation() }
+            }
             logger.log(.hotkeyState, detail: "start \(trigger.rawValue)")
             // Capture begins immediately, before the ANE model wakes (REQ-004).
             let privateDuringMeeting = beginMeetingPrivateDictation()
@@ -139,6 +187,8 @@ public final class HotkeyCoordinator {
             model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening
 
         case let .stopDictation(heldMs):
+            limit?.cancel()
+            landed = false
             // Before the task below: a quick second press must find the microphone free.
             endAudioCapture()
             endMeetingPrivateDictation()
@@ -172,13 +222,15 @@ public final class HotkeyCoordinator {
 
         case let .shortTapIgnored(heldMs):
             isDictating = false
+            limit?.cancel()
             endMeetingPrivateDictation()
             cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
-            model.flowBarState = .toast("Hold the key while you speak")
+            model.flowBarState = .toast("Hold the key to speak, or tap it twice")
 
         case let .cancelDictation(reason):
             isDictating = false
+            limit?.cancel()
             processingTask?.cancel()
             cancelAudioCapture()
             endMeetingPrivateDictation()
@@ -187,6 +239,16 @@ public final class HotkeyCoordinator {
 
         case .copyLastDictation:
             copyLastDictation()
+
+        case .deleteLastDictation:
+            isDictating = false
+            limit?.cancel()
+            cancelAudioCapture()
+            endMeetingPrivateDictation()
+            logger.log(.hotkeyState, detail: "delete last")
+            model.flowBarState = .idle
+            processingTask?.cancel()
+            processingTask = Task { await deleteLast() }
         }
     }
 }

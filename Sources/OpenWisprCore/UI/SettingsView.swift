@@ -265,7 +265,7 @@ public struct SettingsView: View {
     }
 
     private var shortcutsSection: some View {
-        Section("Shortcuts & Dictation") {
+        Section {
             MenuPicker("Activation mode", value: viewModel.activationMode.title, selection: Binding(
                 get: { viewModel.activationMode },
                 set: { viewModel.setActivationMode($0) }
@@ -313,6 +313,12 @@ public struct SettingsView: View {
                     rowLabel("Restore clipboard after", "Raise this if an app pastes your old clipboard instead of your words.")
                 }
             }
+        } header: {
+            Text("Shortcuts & Dictation")
+        } footer: {
+            footer(viewModel.activationMode == .hold
+                ? "Tap the key twice to keep listening, and once more to finish. Tap it three times right after dictating to delete what you said."
+                : "Tap the key three times right after dictating to delete what you said.")
         }
     }
 

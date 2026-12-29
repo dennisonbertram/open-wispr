@@ -73,7 +73,7 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
     }
 
     public func updateConfiguration(_ configuration: HotkeyConfiguration) {
-        state.withLock { $0.processor.updateConfiguration(configuration) }
+        state.withLock { send($0.processor.updateConfiguration(configuration)) }
     }
 
     /// Starts the event tap. Returns `true` when the tap was created and enabled.
@@ -248,9 +248,19 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
     }
 
     private func handleEnvironmentCancel(reason: HotkeyCancelReason) {
-        let actions: [HotkeyAction] = state.withLock { s in
-            s.processor.cancel(reason: reason, atMs: EpochClock.nowMs())
-        }
+        state.withLock { send($0.processor.cancel(reason: reason, atMs: EpochClock.nowMs())) }
+    }
+
+    /// Ends the recording as if the key had been released.
+    public func finishDictation() {
+        state.withLock { send($0.processor.stop(atMs: EpochClock.nowMs())) }
+    }
+
+    /// When the user last pressed a key other than the push-to-talk keys.
+    public var lastTypedMs: Int64 { state.withLock { $0.processor.stateMachine.lastTypedMs } }
+
+    /// Call it inside the lock, so that actions arrive in the order in which the state changed.
+    private func send(_ actions: [HotkeyAction]) {
         guard !actions.isEmpty else { return }
         callbackQueue.async { [weak self] in
             guard let self else { return }
@@ -269,6 +279,10 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
     }
 
     private func handleTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // The app's own ⌘V, ⌘Z and Delete are not the user typing.
+        if event.getIntegerValueField(.eventSourceUserData) == CursorInsertionDefaults.eventMark {
+            return Unmanaged.passUnretained(event)
+        }
         let flags = event.flags
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let isRepeat = type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -276,7 +290,7 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
         let nowMs = EpochClock.nowMs()
 
         let dispatch: HotkeyDispatch = state.withLock { s in
-            s.processor.process(
+            let dispatch = s.processor.process(
                 type: type,
                 flags: flags,
                 keyCode: keyCode,
@@ -284,6 +298,8 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
                 atMs: nowMs,
                 secureInputEnabled: secure
             )
+            send(dispatch.actions)
+            return dispatch
         }
 
         if dispatch.shouldReenableTap {
@@ -295,14 +311,6 @@ public final class CGEventTapWatchdog: @unchecked Sendable {
             }
         }
 
-        if !dispatch.actions.isEmpty {
-            callbackQueue.async { [weak self] in
-                guard let self else { return }
-                for action in dispatch.actions {
-                    self.onAction?(action)
-                }
-            }
-        }
         return dispatch.consumeEvent ? nil : Unmanaged.passUnretained(event)
     }
 }
