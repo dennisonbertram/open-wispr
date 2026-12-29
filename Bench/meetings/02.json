@@ -1,0 +1,34 @@
+{
+ "decisions": [],
+ "actions": [],
+ "wrong": [
+  {
+   "why": "never decided",
+   "all": [
+    "action",
+    "tablet"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "will fix",
+    "tablet"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "action",
+    "plant"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "will move",
+    "toner"
+   ]
+  }
+ ]
+}

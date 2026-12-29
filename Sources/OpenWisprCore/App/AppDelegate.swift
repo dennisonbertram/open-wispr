@@ -724,16 +724,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     // MARK: - STEP-07 summaries, Markdown export & search helpers
 
+    private var summaryTask: Task<Void, Never>?
+    /// Meetings that ended while another one was being summarized.
+    private var waitingForSummary: [String] = []
+
     private func makeSummarizer() -> MeetingSummarizer? {
         guard let qwen = qwenCleaner else { return nil }
-        return MeetingSummarizer(generator: qwen)
+        return MeetingSummarizer(generator: SteppedGenerator(qwen, thinking: true))
     }
 
     /// Questions follow the summary setting: the user's own provider only where it already reads meetings.
     private func chatModelAccess() -> ChatModelAccess? {
         let config = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore)
         let qwen = qwenCleaner
-        let local: any LLMTextGenerating = qwen.map(SteppedGenerator.init) ?? UnavailableLocalGenerator()
+        let local: any LLMTextGenerating = qwen.map { SteppedGenerator($0) } ?? UnavailableLocalGenerator()
         if let config {
             return ChatModelAccess(generator: SummaryRoutingGenerator(client: byoClient, config: config, local: local))
         }
@@ -752,6 +756,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         guard MeetingSummaryPolicy.shouldAutoSummarize(durationMs: duration) else { return }
         let hasBYO = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore) != nil
         guard qwenCleaner != nil || hasBYO else { return }
+        guard (try? database.turns(meetingID: meetingID))?.isEmpty == false else { return }
+        if model.summarizingMeetingID != nil {
+            waitingForSummary.append(meetingID)
+            return
+        }
         generateSummary(meetingID: meetingID, regenerate: false)
     }
 
@@ -778,19 +787,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let client = byoClient!
         model.summarizingMeetingID = meetingID
         model.summaryNotice = nil
-        Task { @MainActor [weak self] in
-            defer { self?.model.summarizingMeetingID = nil }
+        summaryTask = Task { @MainActor [weak self] in
+            defer {
+                self?.model.summarizingMeetingID = nil
+                while let self, self.model.summarizingMeetingID == nil, !self.waitingForSummary.isEmpty {
+                    self.autoSummarizeIfEligible(meetingID: self.waitingForSummary.removeFirst())
+                }
+            }
             do {
                 let summary: MeetingSummary
                 let source: SummarySource
                 var fallbackNotice: String?
+                var missedParts = false
                 if let byoConfig {
-                    // Route every map-reduce chunk through BYO, falling back per call to local Qwen3-4B.
+                    // Route every part through BYO, falling back per call to local Qwen3-4B.
                     let localGenerator: any LLMTextGenerating = summarizer?.generator ?? UnavailableLocalGenerator()
                     let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: localGenerator)
-                    let routedSummarizer = MeetingSummarizer(generator: routing)
+                    let routedSummarizer = MeetingSummarizer(generator: routing, chunkTokens: MeetingSummarizer.providerChunkTokenLimit)
                     let result = try await routedSummarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
+                    missedParts = result.missedChunks > 0
                     if routing.usedFallback && routing.usedBYO {
                         source = .mixedBYOAndLocal
                         fallbackNotice = "\(byoConfig.provider.title) didn’t answer every time, so this Mac wrote part of the summary."
@@ -803,21 +819,29 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     if routing.usedFallback {
                         self?.logger.log(.byoRequest, detail: "summary fallback to local")
                     }
-                    self?.logger.log(.inference, detail: "byo summary mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                    self?.logger.log(.inference, detail: "byo summary chunks=\(result.chunkCount)")
                 } else if let summarizer {
                     let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
+                    missedParts = result.missedChunks > 0
                     source = .localQwen
-                    self?.logger.log(.inference, detail: "summary saved mapReduce=\(result.usedMapReduce) chunks=\(result.chunkCount)")
+                    self?.logger.log(.inference, detail: "summary saved chunks=\(result.chunkCount)")
                 } else {
                     throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
                 }
+                try Task.checkCancellation()
+                if missedParts, meeting.summaryJSON != nil {
+                    self?.model.summaryNotice = "The new summary was incomplete, so the earlier one was kept. Try again."
+                    return
+                }
                 try database.setSummary(meetingID: meetingID, summary: summary, source: source)
-                self?.model.summaryNotice = fallbackNotice
+                self?.model.summaryNotice = missedParts ? "Part of this meeting is missing from the summary. Regenerate it to try again." : fallbackNotice
                 self?.model.bumpDataRevision()
                 self?.model.reloadMeetings()
                 self?.autoExportMarkdownIfConfigured(meetingID: meetingID)
             } catch {
+                // The meeting was deleted, or everything is being erased.
+                if Task.isCancelled { return }
                 self?.model.summaryNotice = "Couldn’t write a summary: \(error.localizedDescription)"
                 self?.logger.log(.inference, detail: "summary generation failed")
             }
@@ -901,6 +925,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     /// Called BEFORE uninstall wipe deletes files: stop capture and close audio first.
     private func prepareForWipe() {
         model?.chat.stop()
+        waitingForSummary.removeAll()
+        summaryTask?.cancel()
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil
         if let controller = meetingCapture, controller.isRecording {
@@ -1290,6 +1316,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.recordingStartedAt = nil
             model.meetingAlert = nil
         }
+        if model.summarizingMeetingID == id { summaryTask?.cancel() }
         model.deleteMeeting(id: id)
     }
 

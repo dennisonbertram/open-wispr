@@ -1,0 +1,69 @@
+# Lumen Desk launch checklist
+[00:02] Raj: Is this the meeting with snacks?
+[00:04] Theo: It was advertised as the meeting with snacks.
+[00:08] Carla: It was never advertised as that. Sit down.
+[00:12] Carla: Alright, launch of the Lumen Desk lamp, three weeks out. I want to leave with names next to things. Who's got the product page?
+[00:22] Theo: Me, mostly. The page exists. It doesn't have good photos.
+[00:26] Carla: Raj, photos?
+[00:28] Raj: The photographer cancelled. Again. I've got another one, Ines something, she can do Thursday.
+[00:34] Carla: Book her.
+[00:36] Raj: Already did, I mean, she's pencilled. I'll confirm her this afternoon and send her the sample units.
+[00:44] Carla: Good. How many units?
+[00:46] Raj: Two black, one of the sand colour. The sand one has the scratch on the base so she'll have to shoot around it.
+[00:56] Theo: Or we retouch it.
+[00:58] Carla: Fine. Theo, the page. The spec table is wrong, it says eight hundred lumens.
+[01:04] Theo: What should it say?
+[01:06] Raj: Six hundred and fifty. Eight hundred was the old driver.
+[01:11] Theo: Oh. That's, okay, that's quite different.
+[01:14] Carla: Theo can you fix the spec table and check the rest of the numbers against the data sheet? The whole table, not just that one.
+[01:25] Theo: Yep, I'll go through the whole thing today.
+[01:30] Carla: Thank you. Next, the manual. The manual is still the factory translation.
+[01:35] Raj: "Please to not expose the lamp to wetness."
+[01:39] Carla: Yes. That. Hana, could you rewrite the manual?
+[01:43] Hana: I can't, honestly. I've got the whole returns system migration until the end of the month and if I take the manual it'll be bad and late. I'm saying no.
+[01:56] Carla: Okay. That's fair. Um. Who else.
+[01:59] Theo: I'm not a writer.
+[02:02] Carla: You're writing the page.
+[02:04] Theo: Under protest.
+[02:06] Owen: I'll take the manual. I've had the lamp on my desk for two months, I know what all the buttons do. Including the one that doesn't do anything.
+[02:18] Carla: There's a button that doesn't do anything?
+[02:21] Owen: Long press on the dimmer. Nothing.
+[02:25] Raj: It's reserved.
+[02:26] Owen: For what?
+[02:27] Raj: For the future.
+[02:29] Carla: Owen has the manual. Can we get it before the print date?
+[02:35] Owen: When's print?
+[02:37] Carla: The eighteenth.
+[02:38] Owen: I'll get you a draft on the twelfth, then.
+[02:43] Theo: Quick question on the page, do we say warm white or do we give the number, the kelvin thing?
+[02:51] Raj: Twenty seven hundred to five thousand. Say both, the nerds want the number.
+[02:57] Owen: I am the nerd and I want the number.
+[03:02] Carla: Both is fine, it's a spec table, that's what it's for.
+[03:07] Carla: Great. Price. We said eighty nine.
+[03:11] Raj: Eighty nine, yeah. I still think that's cheap but we said it.
+[03:16] Carla: We're sticking with eighty nine. Early bird?
+[03:20] Theo: Ten pounds off for the first week?
+[03:23] Carla: Yeah, seventy nine for the first week, then eighty nine. Done. Anyone object?
+[03:29] Hana: No.
+[03:30] Raj: No. Seventy nine for one week.
+[03:33] Owen: Can I raise the box thing?
+[03:36] Carla: What box thing.
+[03:38] Owen: The inner foam. Two of the samples arrived with the arm bent.
+[03:43] Hana: That was the courier. The box looked like it had been in a fight.
+[03:49] Owen: Maybe. I don't know.
+[03:52] Carla: Raj, can you ask the factory about drop testing?
+[03:56] Raj: Yeah, I'll email Mr. Liang about a drop test tonight, their morning.
+[04:01] Theo: Do we know what the bent ones looked like? For the page, I mean, if we say it folds flat people are going to fold it flat very hard.
+[04:14] Owen: The hinge is fine. It's the arm, halfway up. You can see a crease.
+[04:20] Raj: The factory will say it was the courier.
+[04:24] Hana: It was the courier.
+[04:26] Raj: Then they'll be right, which is annoying.
+[04:30] Carla: Good. Hana, anything you do need from us on returns?
+[04:34] Hana: Just, don't launch anything else the same week.
+[04:38] Theo: There's the clip-on version.
+[04:41] Carla: The clip-on is not that week. The clip-on is not this year, possibly.
+[04:47] Raj: It's in the deck as autumn.
+[04:50] Carla: The deck is aspirational. Okay. I think we're done. Lunch is the, the noodle place, if anyone's coming.
+[04:58] Owen: Is that the one with the slow card machine?
+[05:02] Carla: That's the one.
+[05:04] Hana: I'll pass.

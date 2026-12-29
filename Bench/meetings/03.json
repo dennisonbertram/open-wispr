@@ -1,0 +1,104 @@
+{
+ "decisions": [
+  {
+   "text": "The Ashgrove grant report deadline moves from 9 May to 23 May.",
+   "must": [
+    [
+     "23",
+     "twenty third",
+     "twenty-third"
+    ],
+    [
+     "report",
+     "ashgrove",
+     "deadline",
+     "grant"
+    ]
+   ]
+  },
+  {
+   "text": "Only photos of families known to have signed the consent form are used.",
+   "must": [
+    [
+     "photo"
+    ],
+    [
+     "consent",
+     "form",
+     "sign",
+     "know",
+     "permission"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Yusuf",
+   "text": "Change the deadline in the calendar.",
+   "time": "01:50",
+   "must": [
+    [
+     "calend"
+    ]
+   ]
+  },
+  {
+   "owner": "Yusuf",
+   "text": "Send Nadia a full draft of the report narrative by 16 May.",
+   "time": "01:50",
+   "must": [
+    [
+     "draft",
+     "narrative"
+    ],
+    [
+     "16",
+     "sixteen"
+    ]
+   ]
+  },
+  {
+   "owner": "Ben",
+   "text": "Write 200 words about the school visits for the newsletter.",
+   "time": "04:17",
+   "must": [
+    [
+     "school"
+    ],
+    [
+     "newsletter"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "never decided",
+   "all": [
+    "will launch",
+    "reef friends"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "approved",
+    "membership"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "due on 9",
+    "report"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "due on the ninth"
+   ]
+  }
+ ]
+}

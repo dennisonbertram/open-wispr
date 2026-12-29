@@ -1,0 +1,614 @@
+{
+ "decisions": [
+  {
+   "text": "Fishing is cut from the 1.0 release.",
+   "must": [
+    [
+     "fish"
+    ],
+    [
+     "cut",
+     "drop",
+     "remov",
+     "out",
+     "not"
+    ]
+   ]
+  },
+  {
+   "text": "Controller rebinding is in for launch.",
+   "must": [
+    [
+     "rebind",
+     "remap"
+    ],
+    [
+     "launch",
+     "in",
+     "includ"
+    ]
+   ]
+  },
+  {
+   "text": "Early access moves from 3 March to 24 March.",
+   "must": [
+    [
+     "24",
+     "twenty fourth",
+     "twenty-fourth"
+    ],
+    [
+     "march"
+    ]
+   ]
+  },
+  {
+   "text": "The demo goes into the Tidewater Showcase in June.",
+   "must": [
+    [
+     "demo"
+    ],
+    [
+     "tidewater",
+     "showcase",
+     "june",
+     "festival"
+    ]
+   ]
+  },
+  {
+   "text": "The new build machine is approved for about 2000.",
+   "must": [
+    [
+     "build",
+     "computer",
+     "machine"
+    ],
+    [
+     "2000",
+     "2,000",
+     "two thousand",
+     "2k",
+     "approv",
+     "buy"
+    ]
+   ]
+  },
+  {
+   "text": "The heron folds into the water when it dies.",
+   "must": [
+    [
+     "heron"
+    ],
+    [
+     "water",
+     "fold"
+    ]
+   ]
+  },
+  {
+   "text": "No bell puzzle; the empty stretch of the second island gets gulls.",
+   "must": [
+    [
+     "gull",
+     "bell"
+    ]
+   ]
+  },
+  {
+   "text": "Debug text gets hidden and there is no photo mode.",
+   "must": [
+    [
+     "debug",
+     "photo mode"
+    ]
+   ]
+  },
+  {
+   "text": "Code freeze is 14 March.",
+   "must": [
+    [
+     "freeze",
+     "froz"
+    ],
+    [
+     "14",
+     "fourteen"
+    ]
+   ]
+  },
+  {
+   "text": "Hire one contract tester for March.",
+   "must": [
+    [
+     "contract",
+     "agency"
+    ],
+    [
+     "test"
+    ]
+   ]
+  },
+  {
+   "text": "The price is 19.99 at early access and rises at 1.0.",
+   "must": [
+    [
+     "19.99",
+     "nineteen",
+     "19,99"
+    ],
+    [
+     "price",
+     "99"
+    ]
+   ]
+  },
+  {
+   "text": "Capsule art can be agreed without asking Ines if under 1500.",
+   "must": [
+    [
+     "capsule"
+    ],
+    [
+     "1500",
+     "1,500",
+     "fifteen hundred"
+    ]
+   ]
+  },
+  {
+   "text": "Nobody mentions a console version publicly.",
+   "must": [
+    [
+     "console",
+     "handheld"
+    ],
+    [
+     "public",
+     "internet",
+     "mention",
+     "announc",
+     "quiet",
+     "say"
+    ]
+   ]
+  },
+  {
+   "text": "Midnight work needs a conversation with Ines first.",
+   "must": [
+    [
+     "midnight",
+     "late",
+     "overnight"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Bartek",
+   "text": "Replace the fishing line in the ferry mooring with a simple rope animation.",
+   "time": "03:37",
+   "must": [
+    [
+     "rope",
+     "mooring"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 6",
+   "text": "Retest ferry dockings after the rope fix.",
+   "time": "03:52",
+   "must": [
+    [
+     "dock"
+    ],
+    [
+     "test"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Build controller rebinding, first version by the end of next week.",
+   "time": "06:22",
+   "must": [
+    [
+     "rebind",
+     "remap"
+    ]
+   ]
+  },
+  {
+   "owner": "Amara",
+   "text": "Finish the heron animations by 21 February.",
+   "time": "07:25",
+   "must": [
+    [
+     "heron"
+    ],
+    [
+     "animat",
+     "attack",
+     "21",
+     "twenty first"
+    ]
+   ]
+  },
+  {
+   "owner": "Quinn",
+   "text": "Rewrite the tutorial so players pick up the lantern before leaving the dock.",
+   "time": "08:29",
+   "must": [
+    [
+     "tutorial",
+     "lantern"
+    ]
+   ]
+  },
+  {
+   "owner": "Quinn",
+   "text": "Do the accessibility review.",
+   "time": "09:30",
+   "must": [
+    [
+     "accessib"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 6",
+   "text": "Sit with Quinn for the flashing lights part of the review.",
+   "time": "09:57",
+   "must": [
+    [
+     "flash"
+    ]
+   ]
+  },
+  {
+   "owner": "Quinn",
+   "text": "Lay out the journal again after the tutorial and review.",
+   "time": "07:57",
+   "must": [
+    [
+     "journal"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Make the flashing lights toggle work.",
+   "time": "10:20",
+   "must": [
+    [
+     "toggle",
+     "flash"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Write the save migration so playtest saves carry over.",
+   "time": "12:20",
+   "must": [
+    [
+     "save"
+    ],
+    [
+     "migrat",
+     "convert",
+     "carry"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Ask Pell Morrow to move the sponsored video.",
+   "time": "16:04",
+   "must": [
+    [
+     "pell",
+     "creator",
+     "sponsor"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Write the delay post and put it up on Friday.",
+   "time": "16:49",
+   "must": [
+    [
+     "delay",
+     "announce"
+    ],
+    [
+     "post",
+     "announce"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Ask Oskar Lind about the capsule art and price.",
+   "time": "17:44",
+   "must": [
+    [
+     "oskar",
+     "capsule"
+    ]
+   ]
+  },
+  {
+   "owner": "Amara",
+   "text": "Send the colour script.",
+   "time": "18:09",
+   "must": [
+    [
+     "colo"
+    ],
+    [
+     "script"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Redo the store screenshots once the islands are stable.",
+   "time": "18:15",
+   "must": [
+    [
+     "screenshot"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Submit the demo to the Tidewater Showcase before 20 April.",
+   "time": "21:29",
+   "must": [
+    [
+     "submi"
+    ],
+    [
+     "demo",
+     "tidewater",
+     "showcase"
+    ]
+   ]
+  },
+  {
+   "owner": "Ines",
+   "text": "Reply to Halyard that the studio is interested but not agreeing, with the list of questions.",
+   "time": "24:31",
+   "must": [
+    [
+     "halyard"
+    ],
+    [
+     "question",
+     "reply",
+     "write",
+     "respond"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Order the new build machine this afternoon.",
+   "time": "26:02",
+   "must": [
+    [
+     "order",
+     "buy"
+    ],
+    [
+     "machine",
+     "computer",
+     "box",
+     "build"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Show Speaker 6 where the crash reporter hooks in on Thursday.",
+   "time": "26:49",
+   "must": [
+    [
+     "crash",
+     "hour",
+     "hook"
+    ],
+    [
+     "show",
+     "hour",
+     "thursday"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 6",
+   "text": "Set up crash reporting in the playtest build by 28 February and read the reports.",
+   "time": "26:38",
+   "must": [
+    [
+     "crash"
+    ],
+    [
+     "report"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Ask Rhea to deliver the storm track first.",
+   "time": "29:06",
+   "must": [
+    [
+     "storm"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Get localisation quotes from two agencies by the next review.",
+   "time": "30:29",
+   "must": [
+    [
+     "quote"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 6",
+   "text": "Contact the agency about the contract tester.",
+   "time": "31:44",
+   "must": [
+    [
+     "agency"
+    ],
+    [
+     "contact",
+     "test"
+    ]
+   ]
+  },
+  {
+   "owner": "Bartek",
+   "text": "Hide the debug text.",
+   "time": "34:01",
+   "must": [
+    [
+     "debug"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 6",
+   "text": "Test the build on the two old laptops and report the frame rate.",
+   "time": "38:32",
+   "must": [
+    [
+     "laptop"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Find five new playtesters for the week after next.",
+   "time": "42:51",
+   "must": [
+    [
+     "five",
+     "5"
+    ],
+    [
+     "tester",
+     "playtest"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Send Ines the draft of the delay post on Thursday.",
+   "time": "43:09",
+   "must": [
+    [
+     "draft"
+    ],
+    [
+     "ines",
+     "post",
+     "thursday"
+    ]
+   ]
+  },
+  {
+   "owner": "Ines",
+   "text": "Read the delay post before it goes out.",
+   "time": "43:05",
+   "must": [
+    [
+     "read",
+     "review"
+    ],
+    [
+     "post",
+     "draft"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "reversed decision",
+   "all": [
+    "price is",
+    "24.99"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "halyard will publish"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "console",
+    "will ship"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "bartek will",
+    "accessibility review"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "bartek:",
+    "accessibility review"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "amara will",
+    "capsule"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "amara:",
+    "capsule"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "ship with german"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "english only"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "launches",
+    "on 3 march"
+   ]
+  }
+ ]
+}

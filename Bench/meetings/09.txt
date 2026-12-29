@@ -1,0 +1,546 @@
+# Marrowstone Games monthly milestone review: Lantern Reach
+[00:02] Ines: Okay, we're recording. Monthly milestone review, Lantern Reach. I've blocked the whole morning-ish, so nobody pretend they have somewhere to be. Agenda is scope, the date, the store page, the demo, the console thing, and then whatever's on fire.
+[00:18] Bartek: The build machine is on fire.
+[00:21] Ines: Literally?
+[00:22] Bartek: No. It smells warm.
+[00:24] Ines: Then it goes at the end with the other things. Who's here. Bartek, Amara, Quinn, you on the laptop, and there's a Speaker 6, which is.
+[00:35] Speaker 6: It's the QA room. It's me and the old test laptop, the mic's on the laptop.
+[00:42] Ines: Hello, QA room. Right. Scope. Quinn, you have the list.
+[00:47] Quinn: I have the list. So against the milestone we said, the three islands are in, the lighthouse hub is in, the ferry works, weather works. Not working or half working: the fishing, the second boss, controller rebinding, and the journal, which works but looks like a tax form.
+[01:07] Amara: It does look like a tax form.
+[01:10] Quinn: And my honest read is we have about eleven weeks of work and seven weeks of calendar.
+[01:18] Ines: Eleven and seven.
+[01:20] Bartek: I'd say twelve.
+[01:22] Quinn: Twelve and seven, then. That's worse.
+[01:25] Ines: So something goes. What's the most expensive thing that the fewest people will miss?
+[01:31] Quinn: Fishing.
+[01:33] Amara: No.
+[01:33] Quinn: I know.
+[01:35] Amara: I drew nineteen fish.
+[01:37] Quinn: You drew nineteen beautiful fish.
+[01:39] Amara: There's a fish with little whiskers that I'm very proud of.
+[01:45] Bartek: The fishing has its own physics. The line physics is the thing that crashes. It's also the thing that makes the ferry jitter, because I, unfortunately, reused it for the mooring rope.
+[01:59] Ines: You reused the fishing line as a mooring rope.
+[02:03] Bartek: It's a rope. It was a rope I had.
+[02:07] Speaker 6: The ferry jitters on about one in four dockings. We logged it as ticket two eighty one, and then three eighty, and then four oh two, because people keep finding it and thinking it's new.
+[02:22] You: From a marketing point of view, nobody's asked about fishing. I've had zero comments. The trailer comments are all about the lighthouse and the heron.
+[02:33] Amara: Because you didn't put a fish in the trailer.
+[02:37] You: I didn't have a working fish.
+[02:40] Ines: How long is the fishing if we keep it?
+[02:45] Bartek: Three weeks to make it not crash. Another week to make it fun, which is Quinn.
+[02:52] Quinn: A week is optimistic for fun.
+[02:55] Ines: So four weeks out of the seven, roughly.
+[02:58] Bartek: Roughly.
+[02:59] Ines: Okay, I'm calling it. Fishing is cut from the one point oh release. Amara, I'm sorry, the fish go in a drawer and they can come out in an update if the game does well. But it's not in one point oh.
+[03:17] Amara: Can the whisker fish be in the aquarium in the hub? Just sitting there.
+[03:23] Bartek: A fish sitting there has no physics. That's fine.
+[03:27] Ines: A decorative fish is fine. Fishing the mechanic is out.
+[03:32] Quinn: Good. That takes us to eight and seven, roughly.
+[03:37] Bartek: And I'll rip the fishing line out of the mooring and write a proper rope for the ferry. A dumb one. No physics, just an animation.
+[03:48] Ines: When?
+[03:49] Bartek: This week. It's maybe a day.
+[03:52] Speaker 6: If you do it by Wednesday I can retest dockings on Thursday.
+[03:57] Bartek: Wednesday's fine.
+[03:59] Speaker 6: Can I say one thing about the ferry before we leave it, because it isn't all the rope.
+[04:07] Ines: Is it short?
+[04:09] Speaker 6: Medium. When you dock at the chapel island at high tide, the gangplank comes down through the dock. It doesn't hurt anyone. It just goes through it.
+[04:20] Bartek: That's the tide height. The dock was placed at low tide.
+[04:25] Quinn: I placed it. I didn't know the tide moved yet.
+[04:30] Bartek: The tide moved in November.
+[04:33] Quinn: Nobody told the dock.
+[04:35] Speaker 6: There's also a version where you stand on the gangplank while it does that and you end up under the dock, in a sort of little room.
+[04:46] Amara: Is it nice in there?
+[04:49] Speaker 6: It's quite peaceful. You can see the underside of everything. There's a crate with no bottom.
+[04:56] Bartek: Please stop going in the room.
+[04:58] Speaker 6: I have to go in the room, it's my job to go in the room.
+[05:05] Quinn: It's harmless, it only looks daft.
+[05:08] Ines: Harmless, leave it. Anything else about the ferry?
+[05:12] Speaker 6: The captain's hat floats. Separately from the captain.
+[05:16] Amara: That one is on purpose.
+[05:19] Speaker 6: Is it?
+[05:21] Amara: It is now.
+[05:22] Bartek: It's a bone that isn't parented. It's not on purpose.
+[05:27] Amara: Leave it for a week so I can enjoy it.
+[05:31] Ines: Next on scope, controller rebinding. Do we need it for launch?
+[05:37] Quinn: I've been going back and forth.
+[05:40] Speaker 6: From testing, the two left handed testers couldn't finish the ferry section at all. They couldn't reach the brace button and steer. And the store platforms ask about it on the accessibility form.
+[05:54] Bartek: It's a week. It's not hard, it's fiddly. Every prompt on screen has to change when you rebind.
+[06:02] Ines: Is it a week we have?
+[06:05] Quinn: Now that fishing's gone, yes, I'd put it in.
+[06:09] You: I'd put it in too. Accessibility is the first thing someone writes about if it's missing.
+[06:16] Ines: Then rebinding is in for launch. Not after. Bartek, that's yours by default.
+[06:22] Bartek: Yes, rebinding is mine. I'll have a first version in the build by the end of next week, without the fancy prompt icons.
+[06:33] Ines: Good. Second boss.
+[06:34] Amara: The heron.
+[06:36] Ines: The heron. Where are we.
+[06:39] Amara: The heron has his idle, his walk, and one of three attacks. The other two attacks are sketched. The death animation does not exist. Right now when he dies he just stops being visible.
+[06:53] Speaker 6: Which is very unsettling, for the record.
+[06:57] Ines: How long?
+[06:58] Amara: Three weeks if I'm not pulled onto anything else. And I want to say that clearly, because last month I was pulled onto the journal, the loading screen, and a mug design.
+[07:12] Ines: The mug was important.
+[07:14] Amara: The mug was a mug.
+[07:17] Ines: Three weeks, and you're protected. When does that land?
+[07:22] Amara: If I start Monday, the twenty first of February.
+[07:25] Ines: So the twenty first for the heron animations. Quinn, do you need him before that for tuning?
+[07:33] Quinn: I can tune with the sketched attacks and grey boxes. Ugly is fine.
+[07:39] Ines: Okay. Journal. Who makes the journal not a tax form?
+[07:44] Quinn: It's a layout problem more than an art problem. There are too many boxes. I can take a pass at it.
+[07:53] Ines: Is that you saying you'll do it?
+[07:57] Quinn: It's me saying I'll do it after the tutorial.
+[08:01] Ines: The tutorial. Which brings me to the tutorial.
+[08:05] Speaker 6: Six out of nine new testers didn't find the lantern. They walked into the sea in the dark.
+[08:13] You: That's kind of funny in a clip.
+[08:17] Speaker 6: It's funny once. One of them did it four times.
+[08:21] Ines: Quinn, can you rewrite the tutorial so people pick up the lantern before they can leave the dock?
+[08:29] Quinn: Yeah, fine, I can. I want to do it without a text box if I can, gate it with the door.
+[08:38] Ines: Text box or door, I don't care, they need to be holding a lantern.
+[08:44] Quinn: A locked door until you've got it. I'll have it playable for next Friday's build.
+[08:51] Ines: Lovely. Okay, next. Accessibility review. The platform holder sends this form and someone has to sit with the game and go through it, subtitles, contrast, flashing lights, all that. Bartek, you know the settings, can you do the review?
+[09:07] Bartek: No.
+[09:08] Ines: No?
+[09:09] Bartek: No. I've just taken the rope and the rebinding and there's the save system, which we haven't got to yet. If I do the form I'll do it badly at one in the morning and tick yes on things that are no. I'm not doing it.
+[09:28] Ines: That's a clear answer.
+[09:30] Quinn: I'll take it. I'll do the accessibility review. It's better if it's someone who doesn't know where everything is in the menus anyway.
+[09:41] Ines: You've got the tutorial and the journal.
+[09:44] Quinn: The journal slides. The form's due before the store page goes live, the journal isn't.
+[09:51] Ines: Fair. Accessibility review is Quinn's. Journal goes to the back of Quinn's queue.
+[09:57] Speaker 6: I can sit with you for the flashing lights part. The storm sequence worries me.
+[10:04] Quinn: Yes please.
+[10:06] Ines: The storm does a lot of white flashes.
+[10:09] Bartek: There's a toggle.
+[10:11] Speaker 6: There's a toggle that doesn't do anything yet.
+[10:16] Bartek: There's a toggle.
+[10:17] Ines: Make it do something.
+[10:20] Bartek: It's on my list. It's on the list under the other list.
+[10:25] Quinn: While we're on settings, do we have a text size option?
+[10:31] Bartek: We have a text size option that changes the menu and nothing else.
+[10:37] Speaker 6: Subtitles stay tiny. On a television across the room you can't read them at all.
+[10:43] You: Who's playing on a television?
+[10:46] Speaker 6: Anyone with a long cable and ambition.
+[10:49] Quinn: That'll come up on the form. I'll write it on the form as it is, a no, and then we see which noes we can turn into yeses.
+[11:01] Bartek: Subtitle size is easy. Menu contrast is not easy, because Amara likes the pale blue.
+[11:08] Amara: The pale blue is the identity of the game.
+[11:12] Quinn: The pale blue on white is unreadable.
+[11:16] Amara: The identity of the game is a bit hard to read.
+[11:22] Ines: That's going on the box.
+[11:25] Speaker 6: I did a screenshot in greyscale and the health lantern just disappears into the sky.
+[11:31] Amara: Okay. That one's fair. I didn't think about the lantern in greyscale.
+[11:36] Quinn: We can talk after, not here. It might just be an outline.
+[11:41] Amara: An outline. A tasteful outline.
+[11:44] Ines: Right, saves. Say the thing about saves.
+[11:48] Bartek: The save format we've been using in the playtests can't survive the island rework. Anyone with a playtest save will load into the sea. We have about six hundred people in the playtest.
+[12:02] You: And they will be loud.
+[12:05] Bartek: Either we wipe them, or I write a converter.
+[12:09] Speaker 6: Some of them are forty hours in.
+[12:12] Amara: Forty? There's not forty hours of game.
+[12:16] Speaker 6: There's one man who has been arranging the crates.
+[12:20] Bartek: I'd rather write the converter. I'll write the save migration so playtest saves carry over. It's three or four days.
+[12:28] Ines: Is that in the seven weeks?
+[12:32] Bartek: It is now.
+[12:33] Ines: Fine. Do it. Now. The date. We told people the third of March.
+[12:39] Quinn: We told people the third of March.
+[12:43] Ines: Early access, third of March. It's on the trailer, it's on the page. With everything we just said, can we hit it?
+[12:53] Bartek: If nothing goes wrong.
+[12:55] Ines: When has nothing gone wrong?
+[12:58] Bartek: There was a week in September.
+[13:01] Speaker 6: I need a week of full passes on a frozen build. At the moment the freeze would be the twenty fourth of February and the heron lands the twenty first. That's three days of the heron being tested.
+[13:17] Amara: He'd ship with problems.
+[13:20] Quinn: He'd ship still invisible when he dies.
+[13:23] You: There's also the storefront sale. The big spring sale starts the thirteenth of March. If we launch on the third we're ten days old and not in it. If we launch during it we get buried.
+[13:39] Ines: So if we slip, it has to be past the sale.
+[13:43] You: The sale ends on the twentieth. So the week after.
+[13:48] Bartek: The twenty fourth is a Monday.
+[13:51] You: Monday the twenty fourth of March is a decent day. Nothing big is announced that week that I know of.
+[13:59] Ines: What does three extra weeks cost? Money.
+[14:03] You: We've got a paid creator slot booked around the third, I can ask them to move. They usually can.
+[14:11] Ines: And payroll is fine, we budgeted to the end of April anyway. Okay. I hate it. But yes. Early access moves from the third of March to the twenty fourth of March.
+[14:25] Amara: Thank you.
+[14:26] Quinn: Thank God.
+[14:27] Ines: Nobody celebrate, it's not three extra weeks of new things. It's three weeks of the same things, done. The heron date doesn't move.
+[14:37] Amara: I wasn't going to ask.
+[14:40] Ines: You were.
+[14:41] Amara: I was forming the question.
+[14:44] Ines: Actually, before we move on, how are people? Three extra weeks is good news and it's also three more weeks. Is anyone already cooked?
+[14:54] Bartek: I'm a bit cooked.
+[14:56] Ines: From one to toast.
+[14:59] Bartek: Medium brown.
+[15:01] Quinn: I'm okay. I was less okay an hour ago.
+[15:05] Speaker 6: I'd like not to do what we did before the autumn demo, which was me on a video call at midnight saying can you reproduce it.
+[15:16] Ines: That's not happening again. If something needs midnight, it needs a conversation with me first.
+[15:23] Bartek: Who do I talk to at midnight?
+[15:27] Ines: Me, the next morning.
+[15:30] Amara: Can we have the Friday afternoons back for a bit? The no meetings thing.
+[15:36] Ines: We never lost the no meetings thing.
+[15:39] Amara: This meeting was moved to a Friday twice.
+[15:44] Ines: And moved back. Fine, I'm protective of the Fridays. Noted.
+[15:48] You: I'm fine. I'm mostly worried about the comments.
+[15:52] Ines: You can stop reading comments at six.
+[15:56] You: I cannot.
+[15:57] Ines: You can try.
+[15:59] Ines: Creator slot. You said you can ask them to move.
+[16:04] You: Yeah, I'll email the creator, it's Pell Morrow, and move the sponsored video to the week of the twenty fourth.
+[16:13] Ines: Today, please, before they sell the week.
+[16:16] You: Today.
+[16:18] Ines: And an announcement to the playtest people and on the page. I don't want them finding out from the date quietly changing.
+[16:27] Quinn: A little video of you apologising.
+[16:30] Ines: No.
+[16:31] You: I'll write a short post. Honest, short, with a picture of the heron.
+[16:37] Amara: A finished picture.
+[16:39] You: A finished picture of the heron, which you will give me.
+[16:44] Amara: There's the portrait, that one's done, it's in the shared folder.
+[16:49] You: Great, I'll have the delay post up on Friday.
+[16:54] Ines: Okay. Store page. The page itself. What's wrong with it.
+[16:59] You: Three things. The capsule art is the old one with the boat that isn't in the game anymore. The description says "cozy", which the testers who drowned would dispute. And we have five screenshots and two of them are the same beach.
+[17:17] Ines: Capsule art.
+[17:19] You: I need new capsule art, four sizes.
+[17:22] Ines: Amara.
+[17:23] Amara: Absolutely not. You just protected me. Three weeks, clearly, I said it clearly.
+[17:29] Ines: I know. I'm testing you.
+[17:32] Amara: I'm not doing the capsule.
+[17:35] Ines: Okay, then who?
+[17:36] You: We could pay someone. There's the illustrator who did the soundtrack cover, Oskar Lind.
+[17:42] Ines: Is he available?
+[17:44] You: I don't know. I'll find out. I'll message Oskar about the capsule art and get a price.
+[17:51] Ines: If it's under fifteen hundred, just say yes. If it's over, come to me.
+[17:57] You: Under fifteen hundred, got it.
+[18:00] Amara: Give him the colour script. If he makes the lighthouse red I'll cry.
+[18:06] You: Send me the colour script then.
+[18:09] Amara: I'll send it over after this.
+[18:12] Ines: Description, screenshots. That's you as well.
+[18:15] You: It's me. I'll redo the screenshots once the islands are stable, I'm not doing it twice.
+[18:22] Ines: Fine, no date on that, it waits for the islands. Right. Price.
+[18:28] Quinn: Oh, good, we haven't argued in an hour.
+[18:32] Ines: We've been going thirty minutes.
+[18:35] Quinn: It's an argument per half hour minimum.
+[18:38] Ines: We had nineteen ninety nine in the plan from last year.
+[18:44] You: I want to argue for twenty four ninety nine. The comparable games, the ones with a ship and weather and a building bit, are twenty to thirty. We've got eight to ten hours. Nineteen ninety nine reads as small.
+[19:01] Bartek: Early access games at twenty five get reviewed like finished games.
+[19:06] You: They get reviewed like twenty five dollar games, yes.
+[19:10] Quinn: With fishing gone I feel worse about asking more.
+[19:14] You: Nobody knows there was fishing. Well. They know a little.
+[19:19] Amara: They know.
+[19:21] Ines: What's the revenue difference, roughly.
+[19:23] You: If we sell the same number, twenty five percent more. We won't sell the same number. My guess is we lose ten percent of buyers, maybe fifteen.
+[19:34] Ines: So still ahead.
+[19:36] You: Still ahead on my guess. It's a guess.
+[19:40] Speaker 6: Testers were asked and the middle answer was about twenty two.
+[19:45] You: Testers got it free.
+[19:48] Ines: I'm going to go with twenty four ninety nine. We can discount from it, we can't go up.
+[19:56] Bartek: Noted that I disagree.
+[19:58] Ines: Noted. Twenty four ninety nine is the price.
+[20:02] You: The page can't show a number until the capsule's in anyway.
+[20:07] Ines: Fine. The demo. Is there a demo?
+[20:11] Quinn: There's a slice. The first island, the first night, ends when you light the lighthouse. About twenty five minutes.
+[20:19] Speaker 6: Thirty five if you walk into the sea.
+[20:23] Quinn: Which they won't, because of the door.
+[20:26] You: There's the Tidewater Showcase in June. Online festival, demos featured. Submissions close the twentieth of April.
+[20:34] Ines: We'd be three months out of early access by then. Is a demo still worth it?
+[20:40] You: That's when we'd want the second wave. The launch spike is over by then. A demo in a festival is the cheapest second spike there is.
+[20:52] Bartek: What does it cost me?
+[20:55] Quinn: A separate build that stops at the lighthouse, and the save shouldn't carry anything weird.
+[21:01] Bartek: A few days, after launch. Not before.
+[21:04] Ines: After launch is fine. It's April.
+[21:08] Quinn: And the slice is the part of the game that's had the most polish, by accident.
+[21:14] Ines: Is anyone against?
+[21:16] Amara: Not against. As long as it isn't more art.
+[21:21] Quinn: No new art.
+[21:23] Ines: Then we're putting a demo into the Tidewater Showcase in June. You do the submission?
+[21:29] You: I'll do the submission. It's due the twentieth of April, I'll aim for the week before.
+[21:36] Ines: Good. Now. The console thing. You've all seen the email from Halyard.
+[21:41] Bartek: I saw the subject line.
+[21:44] Ines: Halyard Publishing wrote to say they would like to publish a console version. Both living room consoles and the handheld. They pay for the port, a porting house does it, they take, their opening number is forty percent after they recoup.
+[22:01] Quinn: Recoup what?
+[22:03] Ines: The porting cost. They quoted eighty thousand. So they get the first eighty thousand of console revenue back and then it's sixty forty our way.
+[22:14] Bartek: Eighty is high for this.
+[22:18] Amara: Is it?
+[22:19] Bartek: For a game this size I'd guess forty to sixty. But I haven't ported this game, and the rope, the water shader, the weather, those are the things that hurt on the handheld.
+[22:34] You: A console announcement is a big deal for us. It makes the game look real to press.
+[22:42] Quinn: It also means a certification process, which is its own job.
+[22:47] Speaker 6: Three sets of platform requirements. I can tell you now I can't test three consoles and patch the computer version with one of me.
+[22:57] Ines: They'd have their own testers for the port.
+[23:01] Speaker 6: They'd find bugs and send them to us, though. Where do those go?
+[23:07] Bartek: To me.
+[23:08] Quinn: And during early access, when we're changing things every two weeks, is the port chasing a moving target?
+[23:16] Ines: Halyard says they'd port after one point oh. So next year.
+[23:21] Bartek: Then why are we talking about it now?
+[23:26] Ines: Because they want to announce at the Tidewater Showcase.
+[23:30] You: Oh. That changes what I'd say. If it's announced in June and ships a year and a half later, people forget, or they wait for console and don't buy now.
+[23:42] Quinn: Does that happen?
+[23:44] You: Sometimes. I don't have a number.
+[23:47] Amara: I'd like the game on the handheld. I'd like to play it in bed.
+[23:54] Bartek: You can play it on a laptop in bed.
+[23:58] Amara: It's not the same.
+[24:00] Ines: What would we need to know to say yes?
+[24:04] Bartek: Whether eighty is real. Whether we keep the source. Who fixes bugs. What happens if the porting house vanishes.
+[24:13] Quinn: And whether there's another offer. We've had one publisher email, not a market.
+[24:18] You: And whether the announcement has to be June.
+[24:22] Ines: Right. I don't think we're anywhere near deciding. I'm not saying yes and I'm not saying no to Halyard.
+[24:31] Bartek: Good.
+[24:31] Ines: It's an open question. I'll write back to Halyard today and say we're interested in talking, not agreeing to anything, and send them that list of questions.
+[24:43] Bartek: Can you say the eighty sounds high?
+[24:47] Ines: I can ask how they got it. I'm not opening with an insult.
+[24:52] Bartek: It's not an insult, it's a number.
+[24:56] Ines: I'll ask how they got it.
+[24:59] Amara: Also don't promise June.
+[25:01] Ines: I won't promise June. Nobody say console on the internet, please.
+[25:07] You: I wasn't going to.
+[25:09] Ines: Nobody say handheld in a hinting way with a little eyes emoji.
+[25:15] You: That was one time.
+[25:18] Ines: Break? No, we're doing well, push through. Other things on fire. Bartek's warm machine.
+[25:24] Bartek: The build machine. It's the old tower in the corner. It takes fifty minutes for a full build and twice this week it shut itself off.
+[25:35] Speaker 6: Once during my only free afternoon.
+[25:38] Ines: What's a new one cost?
+[25:40] Bartek: A decent one, two thousand. Or we rent a build service, which is maybe a hundred and fifty a month.
+[25:49] Ines: Which do you want?
+[25:51] Bartek: I want the box. I don't want to debug someone else's cloud at launch.
+[25:58] Ines: Then buy the box. Two thousand, approved. Order it.
+[26:02] Bartek: I'll order it this afternoon.
+[26:05] Quinn: Get one that doesn't smell.
+[26:08] Bartek: All computers smell a bit.
+[26:11] Ines: Next. Crash reports. When the game crashes at home, do we know?
+[26:16] Bartek: We know if they tell us.
+[26:19] Speaker 6: They tell us with a photo of their monitor.
+[26:24] Ines: That's not good enough for launch. What do we need?
+[26:28] Bartek: A crash reporter. There's an off the shelf one. It's a day to wire up, but then someone has to read them and group them.
+[26:38] Speaker 6: I can set up the crash reporting and do the reading. If Bartek gives me an hour to show me where it hooks in.
+[26:49] Bartek: You can have the hour Thursday.
+[26:52] Speaker 6: Then I'll have crash reporting in the playtest build by the twenty eighth of February.
+[26:58] Ines: That's before freeze?
+[27:00] Speaker 6: The freeze moves with the date. So yes, well before.
+[27:04] Ines: Let's say the freeze date out loud. Launch is the twenty fourth of March. A week of passes. Freeze on the fourteenth?
+[27:14] Speaker 6: Ten days if I can have it. Freeze on the fourteenth of March.
+[27:20] Bartek: Code freeze the fourteenth.
+[27:23] Ines: Code freeze, fourteenth of March. After that only crash fixes. I mean it, Quinn.
+[27:29] Quinn: Why me?
+[27:31] Ines: You tuned the jump height the night before the last demo.
+[27:36] Quinn: It needed it.
+[27:38] Speaker 6: It meant you couldn't get onto the dock.
+[27:42] Quinn: It needed a little less than I gave it.
+[27:46] Ines: While I'm at it, are we all using the same branch? Because last month Amara's lighthouse vanished.
+[27:54] Bartek: It didn't vanish. It was on a branch.
+[27:57] Amara: A branch nobody told me I was on.
+[28:01] Bartek: You made the branch.
+[28:03] Amara: By accident.
+[28:05] Bartek: It's one branch now for everyone but me. I've locked the others. If you find yourself on a branch with your name in it, shout.
+[28:16] Speaker 6: And the build number. Can it show in the corner during the playtest? People send me bugs and I don't know which week they're from.
+[28:27] Bartek: It's already in the corner.
+[28:29] Speaker 6: It says one point zero. It's said one point zero since August.
+[28:35] Bartek: Ah. That's a lie then.
+[28:37] Speaker 6: It's a lie I've been quoting to people.
+[28:41] Quinn: You want so little and you get so little.
+[28:46] Ines: Music. Is the music done?
+[28:49] You: I talked to Rhea on Monday. Three tracks left, the night theme, the storm, and the credits. She says end of February.
+[28:59] Ines: Is that fine?
+[29:01] Quinn: Storm I need earlier, the whole sequence is timed to it.
+[29:06] You: I'll ask her if the storm can come first.
+[29:10] Ines: Good. Localisation.
+[29:11] Quinn: Ah.
+[29:13] Ines: Ah?
+[29:13] Quinn: We have eleven thousand words. We planned four languages. German, French, Japanese, simplified Chinese.
+[29:20] Ines: And the problem.
+[29:22] Quinn: The text isn't locked. The tutorial changes this week, the journal changes later. If we send it now we pay twice.
+[29:31] You: Early access launches in English all the time.
+[29:35] Ines: Does it hurt sales?
+[29:37] You: In two of those markets, probably a fair amount. I can't say how much.
+[29:44] Speaker 6: And the Japanese text doesn't fit the journal boxes. I tried a fake string. It goes out the side.
+[29:52] Quinn: Which is another reason to fix the boxes first.
+[29:56] Ines: So, launch in English, localise for one point oh?
+[30:01] Quinn: Or German and French at launch, they're cheaper and they mostly fit.
+[30:06] You: Simplified Chinese is the bigger market than either.
+[30:10] Quinn: And it fits, weirdly.
+[30:12] Bartek: The font doesn't. We don't have the characters.
+[30:16] Ines: How long for the font?
+[30:18] Bartek: A day to add one. More to make it look nice.
+[30:24] Ines: I don't have enough to call this. Can someone get quotes?
+[30:29] You: I can get quotes from two agencies, per word, so we know what we're arguing about.
+[30:36] Ines: Yes. No decision on languages until the quotes are in.
+[30:41] You: I'll have quotes by next review.
+[30:44] Ines: Good. Amara, the press kit needs the logo in a version that works on dark backgrounds.
+[30:51] Amara: It exists. It's been in the folder since October.
+[30:56] You: Which folder?
+[30:58] Amara: The folder.
+[31:00] You: There are four folders called final.
+[31:03] Amara: It's in final two.
+[31:05] You: Final two, or final open bracket two close bracket?
+[31:09] Amara: Yes.
+[31:10] Ines: Sort the folders another day.
+[31:13] Amara: I like them.
+[31:15] Ines: Of course you do. Okay, hiring. Short. We said we'd maybe get a contract tester for the launch month.
+[31:24] Speaker 6: Please.
+[31:25] Ines: What's it cost.
+[31:27] Speaker 6: The agency we used before was about eighteen pounds an hour.
+[31:33] Ines: Four weeks at full time, so under three thousand.
+[31:37] Speaker 6: About that.
+[31:38] Ines: Yes. One contract tester for March. Can you contact the agency?
+[31:44] Speaker 6: I'll contact the agency this week.
+[31:47] Ines: And the contractor, what do they need from us? Because last time we hired someone and it took four days to give them a login.
+[31:59] Speaker 6: A login, a copy of the build, the bug tracker, and the map of where everything is.
+[32:06] Bartek: There is no map of where everything is.
+[32:10] Speaker 6: There's the one I drew.
+[32:13] Bartek: The one with the sea monster on it?
+[32:17] Speaker 6: The sea monster marks the part of the code nobody goes into.
+[32:23] Quinn: That's the weather.
+[32:25] Bartek: That's the weather, yes.
+[32:27] Ines: Is the sea monster going to be a problem at launch?
+[32:32] Bartek: The weather works. I just don't want to be asked why.
+[32:37] Speaker 6: I'd also like them to have a chair. The last one worked from a stool.
+[32:44] Ines: There are chairs.
+[32:46] Speaker 6: There is one spare chair and it only goes down.
+[32:51] Amara: It goes down slowly. It's quite relaxing.
+[32:54] You: I had a whole phone call on it and ended up with my chin on the desk.
+[33:01] Ines: I'm not solving the chair today.
+[33:04] Ines: Great. Server costs, anything?
+[33:06] Bartek: There are no servers. It's a single player game.
+[33:11] Ines: The leaderboard.
+[33:12] Bartek: The leaderboard is the platform's.
+[33:15] Ines: Then nothing. Good. Favourite kind of item. Community. You, anything?
+[33:20] You: The playtest channel is mostly happy. There's a long thread asking for a cat.
+[33:26] Amara: There should be a cat.
+[33:29] Ines: There will not be a cat.
+[33:31] Amara: A cat that sits by the whisker fish.
+[33:35] Ines: Amara.
+[33:36] Amara: Not in one point oh. I know.
+[33:40] You: There's also a thread about photo mode, which is people taking screenshots of the lighthouse with the debug text on. So they'd like a way to hide it.
+[33:52] Bartek: Hiding the debug text is a line of code. Photo mode is a month.
+[33:58] Quinn: Hide the text.
+[34:01] Ines: Hide the text, no photo mode, obviously. Bartek, just do it while you're in there.
+[34:08] Bartek: Sure.
+[34:09] Speaker 6: Can I raise the pause menu? It doesn't pause. The tide keeps going behind it.
+[34:16] Quinn: That's deliberate, the sea doesn't stop.
+[34:19] Speaker 6: A man went to answer his door and came back drowned.
+[34:24] Quinn: Alright, it's less deliberate than I made it sound.
+[34:29] Bartek: It's a flag. The pause stops the player and not the world clock.
+[34:34] Ines: So it's a bug.
+[34:37] Bartek: It's a bug with a philosophy.
+[34:39] Quinn: It's a bug.
+[34:42] Bartek: It's not a launch thing. It goes in the normal pile.
+[34:47] Speaker 6: It's filed. It's ticket four eleven. It's been filed since the autumn.
+[34:52] Ines: Then it's in the pile. The pile is where things live.
+[34:58] Ines: One more. Back to price for a second, because Bartek's face has been doing something for twenty minutes.
+[35:06] Bartek: My face is fine.
+[35:08] Ines: Say it.
+[35:10] Bartek: I went and looked at our wishlist, the number. Forty one thousand. Most of those came from the trailer that didn't have a price. Eight percent of them are from regions where twenty five is a lot. And we just cut a feature and slipped three weeks. If there's one time people are going to feel we're taking the mick, it's this.
+[35:35] You: I did say I'd lose ten to fifteen percent of buyers.
+[35:40] Bartek: You said you guess.
+[35:42] You: I guess, yes.
+[35:44] Quinn: There's also regional pricing, but that doesn't fix the English speaking ones.
+[35:49] Speaker 6: The testers who said twenty two said it before fishing went.
+[35:54] Amara: I'd pay twenty for it. I'd hesitate at twenty five, and I drew it.
+[36:01] Ines: You'd get it free.
+[36:03] Amara: Hypothetical Amara.
+[36:05] You: Look, if the delay post goes out Friday and the price lands a fortnight after, at twenty five, I'm the one answering the comments. I can defend twenty without thinking. I can defend twenty five on a good day.
+[36:20] Ines: You argued for twenty five.
+[36:23] You: I did. I'm less sure after the whole, the everything.
+[36:28] Ines: Okay. I'm reversing that. The price is nineteen ninety nine, not twenty four ninety nine. We go out at nineteen ninety nine and we say the price goes up at one point oh.
+[36:41] Bartek: Thank you.
+[36:43] You: That works. That's a story I can tell. Cheaper early, goes up later.
+[36:48] Ines: Nineteen ninety nine. Final. I'm not doing it a third time.
+[36:54] Quinn: Do we say what it goes up to?
+[36:58] Ines: No. Just that it goes up.
+[37:01] Quinn: I want to say something nice, since we've been cutting things for an hour.
+[37:07] Ines: Is this allowed?
+[37:09] Quinn: I played from the start last night with the sound up, and when the lighthouse comes on for the first time I forgot I knew how it was done. I sat there.
+[37:23] Amara: Oh.
+[37:24] Quinn: The beam goes over the water and the gulls go up. It's good. I just wanted that said in a meeting where we also said twelve weeks into seven.
+[37:36] Bartek: The beam is a cone with a texture on it.
+[37:41] Quinn: Don't.
+[37:42] Bartek: It's a very good cone.
+[37:44] You: Can I put that in the delay post? The bit about sitting there.
+[37:50] Quinn: Without my name.
+[37:52] You: A member of the team.
+[37:55] Quinn: There are five of us, they'll work it out.
+[37:59] Ines: It's nice. Keep it. Now we go back to being horrible.
+[38:05] Speaker 6: Can I bring up one thing that isn't on fire but is warm.
+[38:11] Ines: Go.
+[38:12] Speaker 6: Minimum spec. The page says it runs on a five year old laptop. I don't think it's ever been run on one.
+[38:21] Bartek: It runs on mine.
+[38:24] Speaker 6: Yours is two years old and has a fan you could dry your hair with.
+[38:31] Ines: Can we check?
+[38:32] Speaker 6: We've got the two old laptops in the cupboard. I'll test the build on both and tell you the frame rate, before anyone promises anything more.
+[38:44] Ines: When?
+[38:45] Speaker 6: After the rope fix, so next week.
+[38:49] Ines: Good. And if it's bad?
+[38:51] Bartek: Then the water gets uglier.
+[38:54] Amara: The water is the best thing I've got.
+[38:59] Bartek: Then the water gets uglier on old laptops.
+[39:02] Amara: With a setting. So my water is still my water.
+[39:07] Bartek: With a setting.
+[39:09] Quinn: Related, the ferry at night, with rain, is where it chugs. So test that specifically.
+[39:16] Speaker 6: Night ferry, rain, on the old ones. Yes.
+[39:20] Ines: Okay. Quinn, the second island. You said it felt empty.
+[39:25] Quinn: It's not empty, it's quiet. There's a stretch between the chapel and the cliffs where nothing happens for about four minutes.
+[39:34] You: People liked the quiet in the playtest comments.
+[39:38] Quinn: Some of them. Some of them alt tabbed.
+[39:42] Speaker 6: I watched one eat a whole sandwich.
+[39:45] Ines: Is it a change you want to make before freeze?
+[39:50] Quinn: I'd like to put the bell puzzle there, the one we cut in the autumn.
+[39:57] Bartek: Does the bell puzzle work?
+[40:00] Quinn: It worked in the autumn.
+[40:03] Bartek: Everything worked in the autumn, it was a different codebase.
+[40:08] Ines: How long?
+[40:09] Quinn: A week. Maybe.
+[40:11] Ines: No. Not with the accessibility review, the tutorial and whatever the journal becomes. Put some gulls in it.
+[40:19] Quinn: Gulls.
+[40:19] Ines: Gulls, a letter on the ground, something. An hour of gulls.
+[40:25] Amara: I have gulls. They're rigged.
+[40:28] Quinn: Fine. Gulls.
+[40:30] You: Can I ask about the gulls while we're on gulls. Do they do anything? Because if they steal something, that's a clip.
+[40:39] Quinn: They don't steal anything.
+[40:41] You: Could they steal the captain's hat?
+[40:45] Amara: The hat that floats.
+[40:47] Bartek: No. You are inventing a gull system on a Friday.
+[40:52] You: It's Wednesday.
+[40:53] Bartek: It feels like a Friday. No gull system.
+[40:57] Quinn: They'll sit on posts and leave when you get close. That's the whole gull.
+[41:03] You: That's still a clip if they leave nicely.
+[41:08] Amara: They leave beautifully. I spent a day on the take off.
+[41:13] Ines: Then film the take off. Moving on.
+[41:17] Ines: Legal stuff, very short. The font licence, the sound library, the middleware, all paid? Bartek?
+[41:24] Bartek: All paid. The middleware renews in May.
+[41:28] Ines: Put it in the calendar.
+[41:30] Bartek: It's in.
+[41:31] Ines: Trademark?
+[41:32] You: Filed in November, nothing back yet. The solicitor said six months is normal.
+[41:38] Ines: So nothing to do.
+[41:40] You: Nothing to do but wait.
+[41:42] Ines: My favourite. Anything else. Around the room. Amara.
+[41:47] Amara: The dying heron. I want him to fold into the water rather than fall over. It's about two extra days.
+[41:55] Ines: Inside your three weeks or outside?
+[41:58] Amara: Inside, if I do the third attack simpler.
+[42:03] Quinn: Simpler is fine. Two good attacks and a simple one is better than three medium ones.
+[42:09] Ines: Then fold into the water. Same date, twenty first of February.
+[42:15] Amara: Same date.
+[42:16] Ines: Bartek.
+[42:18] Bartek: Only that rebinding and the save converter are both touching the settings file, so if something odd happens with settings next week, it's me, tell me.
+[42:29] Speaker 6: I always tell you.
+[42:31] Bartek: Tell me quietly.
+[42:33] Ines: Quinn.
+[42:34] Quinn: Playtest round after the tutorial. I want new people, not the six hundred. People who have never seen it.
+[42:43] You: I can get friends of friends.
+[42:46] Quinn: Five would do. I'll run it myself, I just need bodies.
+[42:51] You: I'll find you five new testers for the week after next.
+[42:56] Quinn: Lovely.
+[42:58] Ines: You.
+[42:59] You: Just, can someone other than me read the delay post before it goes.
+[43:05] Ines: I'll read it. Send it to me Thursday.
+[43:09] You: I'll send you the draft Thursday.
+[43:12] Ines: QA room.
+[43:14] Speaker 6: The old laptop is at nine percent, so that's my update.
+[43:19] Ines: Plug it in.
+[43:21] Speaker 6: The plug is by the build machine.
+[43:24] Bartek: Don't touch the build machine.
+[43:27] You: Oh, is anyone going to the games evening at the library on the sixth? They asked if we'd bring a laptop.
+[43:36] Quinn: I might. Is there food?
+[43:39] You: There's crisps.
+[43:40] Amara: I'll come if I can leave early.
+[43:44] Bartek: I'm not demoing a build with a gangplank that goes through a dock to children.
+[43:51] Speaker 6: Children will find the room in under a minute.
+[43:55] You: It's not a commitment, I'm just saying they asked.
+[43:59] Ines: Go if you like. It's not work unless you make it work.
+[44:05] Ines: Right. I think that's it. Let me just say the big ones back so nobody claims otherwise. Fishing is out of one point oh. Rebinding is in. Early access is the twenty fourth of March, not the third. Code freeze the fourteenth. Demo into the Tidewater Showcase. Price nineteen ninety nine. Console, open. Languages, open.
+[44:28] Bartek: And I'm buying a computer.
+[44:30] Ines: And Bartek is buying a computer.
+[44:34] Amara: And there's no cat.
+[44:36] Ines: There is no cat.
+[44:38] Amara: Recorded without consent from the cat.
+[44:41] Ines: Stop the recording.

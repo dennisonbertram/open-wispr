@@ -1,0 +1,716 @@
+{
+ "decisions": [
+  {
+   "text": "The Gathering is at the Millbank Pavilion, after first choosing the Corn Exchange and dropping it because its lift failed.",
+   "must": [
+    [
+     "millbank"
+    ]
+   ]
+  },
+  {
+   "text": "The dates move from 9-10 October to 10-11 October.",
+   "must": [
+    [
+     "10",
+     "tenth"
+    ],
+    [
+     "11",
+     "eleventh"
+    ]
+   ]
+  },
+  {
+   "text": "Tickets cost 180 pounds standard and 90 concession.",
+   "must": [
+    [
+     "180",
+     "one hundred and eighty",
+     "one eighty"
+    ],
+    [
+     "90",
+     "ninety",
+     "concession"
+    ]
+   ]
+  },
+  {
+   "text": "There is no early bird price.",
+   "must": [
+    [
+     "early"
+    ],
+    [
+     "bird"
+    ]
+   ]
+  },
+  {
+   "text": "The open slots are member led, pitched on the Friday morning on a board.",
+   "must": [
+    [
+     "open",
+     "member"
+    ],
+    [
+     "session",
+     "slot",
+     "board",
+     "pitch"
+    ]
+   ]
+  },
+  {
+   "text": "The members' vote goes on Saturday from two to half past three.",
+   "must": [
+    [
+     "vot",
+     "assembly"
+    ],
+    [
+     "2",
+     "two",
+     "14:00"
+    ]
+   ]
+  },
+  {
+   "text": "Keynotes and the assembly are recorded, not breakouts, and published free 30 days after the event.",
+   "must": [
+    [
+     "record"
+    ],
+    [
+     "30",
+     "thirty",
+     "month",
+     "keynote"
+    ]
+   ]
+  },
+  {
+   "text": "The youth network designs at least one session.",
+   "must": [
+    [
+     "youth",
+     "under thirt",
+     "under 30"
+    ],
+    [
+     "session"
+    ]
+   ]
+  },
+  {
+   "text": "The AV technician stays on both days.",
+   "must": [
+    [
+     "technician"
+    ]
+   ]
+  },
+  {
+   "text": "No coach; a minibus for people who need it.",
+   "must": [
+    [
+     "minibus",
+     "mini bus"
+    ]
+   ]
+  },
+  {
+   "text": "Friday lunch is meat free and Saturday has a meat option.",
+   "must": [
+    [
+     "friday"
+    ],
+    [
+     "meat",
+     "vegetarian"
+    ]
+   ]
+  },
+  {
+   "text": "Registration closes on 26 September.",
+   "must": [
+    [
+     "26",
+     "twenty sixth",
+     "twenty-sixth"
+    ],
+    [
+     "regist",
+     "booking",
+     "clos"
+    ]
+   ]
+  },
+  {
+   "text": "No printed programme booklet; a one sheet timetable, large print on request and foyer boards.",
+   "must": [
+    [
+     "programme",
+     "program",
+     "booklet",
+     "timetable"
+    ],
+    [
+     "sheet",
+     "no ",
+     "online",
+     "board"
+    ]
+   ]
+  },
+  {
+   "text": "No creche; a 500 pound childcare bursary.",
+   "must": [
+    [
+     "childcare",
+     "bursary",
+     "creche",
+     "crèche"
+    ],
+    [
+     "500",
+     "five hundred",
+     "bursary"
+    ]
+   ]
+  },
+  {
+   "text": "An optional Friday dinner costs 40 pounds.",
+   "must": [
+    [
+     "dinner"
+    ],
+    [
+     "40",
+     "forty"
+    ]
+   ]
+  },
+  {
+   "text": "Hire portable hearing loops for all four breakout rooms.",
+   "must": [
+    [
+     "loop"
+    ]
+   ]
+  },
+  {
+   "text": "Orange lanyards mean no photos.",
+   "must": [
+    [
+     "orange"
+    ],
+    [
+     "lanyard",
+     "photo"
+    ]
+   ]
+  },
+  {
+   "text": "A holding page goes up on 28 April and booking opens on 1 May.",
+   "must": [
+    [
+     "holding",
+     "booking"
+    ],
+    [
+     "28",
+     "twenty eighth",
+     "april",
+     "may"
+    ]
+   ]
+  },
+  {
+   "text": "Sponsor tiers are 5000 main, 2500 supporting and 750 stands.",
+   "must": [
+    [
+     "sponsor"
+    ],
+    [
+     "5000",
+     "5,000",
+     "five thousand",
+     "tier",
+     "750"
+    ]
+   ]
+  },
+  {
+   "text": "There is no sponsored keynote.",
+   "must": [
+    [
+     "sponsor"
+    ],
+    [
+     "keynote"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Kwame",
+   "text": "Put a provisional hold on the Corn Exchange and ask the Saturday rate.",
+   "time": "04:41",
+   "must": [
+    [
+     "hold",
+     "saturday"
+    ],
+    [
+     "corn"
+    ]
+   ]
+  },
+  {
+   "owner": "Yuki",
+   "text": "Write to Lindqvist and Abara to check the new dates and get recording consent.",
+   "time": "05:43",
+   "must": [
+    [
+     "lindqvist",
+     "abara",
+     "speaker"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Have the booking page live by 1 May.",
+   "time": "10:41",
+   "must": [
+    [
+     "booking"
+    ],
+    [
+     "page"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Ask the caterer about two weeks' notice.",
+   "time": "11:29",
+   "must": [
+    [
+     "cater"
+    ],
+    [
+     "notice",
+     "week",
+     "number"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Run the open sessions board.",
+   "time": "13:10",
+   "must": [
+    [
+     "board",
+     "open session"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Approach Meera Pillai to chair the finance panel.",
+   "time": "14:14",
+   "must": [
+    [
+     "pillai"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Ask Danilo whether he will hold the youth thread.",
+   "time": "16:51",
+   "must": [
+    [
+     "danilo"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Ask Tern Audio for a better price with the technician included and a hybrid streaming quote.",
+   "time": "19:23",
+   "must": [
+    [
+     "tern"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Send the new logo pack by Friday.",
+   "time": "20:39",
+   "must": [
+    [
+     "logo"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Order three new banners once the logo arrives.",
+   "time": "20:43",
+   "must": [
+    [
+     "banner"
+    ]
+   ]
+  },
+  {
+   "owner": "Fenn",
+   "text": "Send Speaker 2 a one page venue cost summary by this Friday.",
+   "time": "1:05:57",
+   "must": [
+    [
+     "page"
+    ],
+    [
+     "friday"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Get the chair to sign off the extra venue cost.",
+   "time": "48:26",
+   "must": [
+    [
+     "sign",
+     "approv"
+    ],
+    [
+     "chair",
+     "venue",
+     "millbank"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Hold the Millbank Pavilion today.",
+   "time": "48:45",
+   "must": [
+    [
+     "millbank"
+    ],
+    [
+     "hold"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Tell the Corn Exchange they are not booking.",
+   "time": "49:00",
+   "must": [
+    [
+     "corn"
+    ],
+    [
+     "tell",
+     "inform",
+     "cancel",
+     "notify",
+     "release"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Send You the bus times and station directions.",
+   "time": "49:23",
+   "must": [
+    [
+     "bus",
+     "direction",
+     "travel"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Send the caterer numbers and the meat free Friday requirement.",
+   "time": "51:12",
+   "must": [
+    [
+     "fennel",
+     "cater"
+    ],
+    [
+     "number",
+     "meat"
+    ]
+   ]
+  },
+  {
+   "owner": "Rosalind",
+   "text": "Ring Fieldstone and Tillerworks about sponsorship.",
+   "time": "53:54",
+   "must": [
+    [
+     "fieldstone",
+     "tillerworks"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Approach the credit union about sponsorship.",
+   "time": "54:00",
+   "must": [
+    [
+     "credit union"
+    ]
+   ]
+  },
+  {
+   "owner": "Fenn",
+   "text": "Send Ashby Rowe the sponsor pack.",
+   "time": "54:07",
+   "must": [
+    [
+     "ashby"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Put the sponsor pack together by the end of next week.",
+   "time": "54:15",
+   "must": [
+    [
+     "sponsor"
+    ],
+    [
+     "pack"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Check the rules on keeping a vote open remotely.",
+   "time": "58:38",
+   "must": [
+    [
+     "rule"
+    ],
+    [
+     "vot"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Put a call for volunteers in the members' newsletter next month.",
+   "time": "1:00:14",
+   "must": [
+    [
+     "volunteer"
+    ],
+    [
+     "newsletter",
+     "call"
+    ]
+   ]
+  },
+  {
+   "owner": "Yuki",
+   "text": "Draw up the volunteer rota in September.",
+   "time": "1:00:19",
+   "must": [
+    [
+     "rota"
+    ]
+   ]
+  },
+  {
+   "owner": "Speaker 2",
+   "text": "Run the childcare bursary applications.",
+   "time": "1:01:04",
+   "must": [
+    [
+     "bursary",
+     "childcare"
+    ],
+    [
+     "appli"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Book the river room for dinner.",
+   "time": "1:01:47",
+   "must": [
+    [
+     "river room",
+     "dinner"
+    ],
+    [
+     "book"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Add the hearing loops to the Tern hire list.",
+   "time": "1:02:28",
+   "must": [
+    [
+     "loop"
+    ],
+    [
+     "tern",
+     "hire",
+     "list",
+     "add",
+     "order"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Set up the quiet room in the office by the entrance.",
+   "time": "1:02:37",
+   "must": [
+    [
+     "quiet room"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Ask Priti her rate and whether she can photograph the event for 600.",
+   "time": "1:03:18",
+   "must": [
+    [
+     "priti",
+     "photograph"
+    ]
+   ]
+  },
+  {
+   "owner": "Yuki",
+   "text": "Send speaker briefings in the first week of September.",
+   "time": "1:04:00",
+   "must": [
+    [
+     "brief"
+    ]
+   ]
+  },
+  {
+   "owner": "You",
+   "text": "Put up a holding page with a sign up on 28 April.",
+   "time": "1:04:54",
+   "must": [
+    [
+     "holding"
+    ],
+    [
+     "page"
+    ]
+   ]
+  },
+  {
+   "owner": "Fenn",
+   "text": "Pay the Millbank deposit once Brightfold signs off.",
+   "time": "1:05:28",
+   "must": [
+    [
+     "deposit"
+    ]
+   ]
+  },
+  {
+   "owner": "Kwame",
+   "text": "Book the minibus.",
+   "time": "1:08:22",
+   "must": [
+    [
+     "minibus",
+     "mini bus"
+    ],
+    [
+     "book"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "reversed decision",
+   "all": [
+    "held at",
+    "corn exchange"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "takes place",
+    "corn exchange"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "will stream",
+    "assembly"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "no streaming"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "kwame will",
+    "pillai"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "kwame:",
+    "pillai"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "closes on 19"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "9 and 10 october"
+   ]
+  },
+  {
+   "why": "reversed decision",
+   "all": [
+    "one pager",
+    "by monday"
+   ]
+  }
+ ]
+}
