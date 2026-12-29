@@ -95,7 +95,8 @@ struct Predictor: Sendable {
             if namesOnly && !isName || isName && !own && slips > 1 { continue } // Never one name for another.
             var score = slips * 3.2 + log(Float(own ? 1500 : index) + 30) * 0.55
             if fitting.contains(name.lowercased()) { score -= 1.6 }
-            if score < best?.score ?? .infinity { best = (name, score) }
+            // A far or rare word is only a guess. What was typed may be a name.
+            if score < 9.2, score < best?.score ?? .infinity { best = (name, score) }
         }
         // A missing space, only between two words that belong together.
         if !namesOnly, typed.count > 3 || word.lowercased() == "alot" {
