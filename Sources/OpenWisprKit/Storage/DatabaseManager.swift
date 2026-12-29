@@ -76,6 +76,23 @@ public final class DatabaseManager: Sendable {
         PrivacyLogger(category: .storage).log(.databaseOpened, detail: "schema v\(appliedSchemaVersion)")
     }
 
+    /// Opens an existing database for reading only: never creates, migrates, backs up or writes it.
+    /// Safe while the app is writing. Check `appliedSchemaVersion` before reading anything.
+    public init(readOnly url: URL) throws {
+        var configuration = Configuration()
+        configuration.readonly = true
+        configuration.maximumReaderCount = 1
+        configuration.busyMode = .timeout(5)
+        self.databaseURL = url
+        // Without a `-wal` file, as after a restore, SQLite cannot open a WAL database for reading.
+        // An empty one is enough, and an existing one is never touched.
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? Data().write(to: URL(fileURLWithPath: url.path + "-wal"), options: .withoutOverwriting)
+        }
+        self.dbPool = try DatabasePool(path: url.path, configuration: configuration)
+        self.appliedSchemaVersion = try Self.currentUserVersion(dbPool)
+    }
+
     /// Closes all SQLite connections (used by tests and clean uninstall).
     public func close() throws {
         try dbPool.close()
