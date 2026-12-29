@@ -128,6 +128,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         configureDictationPipeline(database: openedDatabase)
         configureMeetingCapture(database: openedDatabase)
         resumePendingMeetingFinalizations()
+        observePendant()
         hotkeyCoordinator = HotkeyCoordinator(model: model, configuration: currentHotkeyConfiguration())
         wireDictation()
         prepareDictationModels()
@@ -215,7 +216,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         hotkeyStatusTimer?.invalidate()
         hotkeyStatusTimer = nil
         meetingDetector?.stopMonitoring()
-        dualEngine?.stop()
+        stopCapture()
         hotkeyCoordinator?.stop()
         menuBar?.invalidate()
         for observer in workspaceObservers {
@@ -408,6 +409,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         var actions = AppActions()
         actions.startRecording = { [weak self] in
             self?.startManualMeeting()
+        }
+        actions.startOmiRecording = { [weak self] in
+            self?.startManualMeeting(platform: .omi)
         }
         actions.stopRecording = { [weak self] in
             self?.stopActiveMeeting(reason: .userStopped, toast: nil)
@@ -874,11 +878,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil
         if let controller = meetingCapture, controller.isRecording {
-            dualEngine?.stop()
+            stopCapture()
             _ = controller.stopMeeting(reason: .userStopped)
         }
         dictationAudioCapture?.cancel()
-        dualEngine?.stop()
+        stopCapture()
         hotkeyCoordinator?.stop()
         meetingDetector?.stopMonitoring()
     }
@@ -1014,14 +1018,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
     }
 
-    private func startManualMeeting() {
+    private func startManualMeeting(platform: MeetingPlatform = .manual) {
         guard let controller = meetingCapture, !controller.isRecording else { return }
         meetingDetector?.notifyManualRecordingStarted()
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, h:mm a"
-        let title = "Manual Recording — \(formatter.string(from: Date()))"
+        let kind = platform == .omi ? "Omi Recording" : "Manual Recording"
+        let title = "\(kind) — \(formatter.string(from: Date()))"
         beginRecording(
-            platform: .manual,
+            platform: platform,
             title: title,
             calendarEventID: nil,
             attendeesJSON: nil,
@@ -1062,10 +1067,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 calendarEventID: calendarEventID,
                 attendeesJSON: attendeesJSON
             )
+            if controller.isRecording {
+                startCapture(for: meeting, into: controller)
+            }
             model.reloadMeetings()
             model.selectedMeetingID = meeting.id
             if controller.isRecording {
-                dualEngine.start()
                 if targetProcessRunningOutput {
                     controller.setTargetProcessRunningOutput(true)
                 }
@@ -1088,9 +1095,42 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
     }
 
+    /// A pendant meeting records the pendant only: not this Mac's microphone, not its audio.
+    private func startCapture(for meeting: Meeting, into controller: MeetingCaptureController, startMs: Int64? = nil) {
+        if meeting.platformValue == .omi {
+            model.pendant.record(meeting, into: controller, startMs: startMs)
+        } else {
+            dualEngine.start()
+        }
+    }
+
+    private func stopCapture() {
+        dualEngine?.stop()
+        model?.pendant.stopAudio()
+    }
+
+    private func observePendant() {
+        model.pendant.reconnectRemembered()
+        Publishers.CombineLatest(model.pendant.$state, model.pendant.$audioSilent)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] state, silent in
+                guard let self else { return }
+                let warning: String? = !self.model.pendant.isRecording ? nil
+                    : state != .connected ? "Your Omi pendant is disconnected. The recording continues and picks it up when it returns."
+                    : silent ? "No audio from your Omi pendant for 10 seconds. The recording continues."
+                    : nil
+                if let warning {
+                    self.model.meetingAlert = warning
+                } else if self.model.meetingAlert?.contains("Omi pendant") == true {
+                    self.model.meetingAlert = nil
+                }
+            }
+            .store(in: &cancellables)
+    }
+
     private func stopActiveMeeting(reason: MeetingCaptureStopReason, toast: String?) {
         guard let controller = meetingCapture else { return }
-        dualEngine?.stop()
+        stopCapture()
         let meeting = (controller.isRecording || model.isRecordingMeeting)
             ? controller.stopMeeting(reason: reason)
             : nil
@@ -1114,7 +1154,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.meetingAlert = meetingCapture?.diskWarning ?? "Low disk space"
             showFlowBarToast("Low disk space — recording stops below 100 MB")
         case .stoppedLowDisk:
-            dualEngine?.stop()
+            stopCapture()
             model.isRecordingMeeting = false
             model.recordingStartedAt = nil
             model.meetingAlert = meetingCapture?.diskWarning
@@ -1146,7 +1186,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     private func handleWillSleep() {
         guard let controller = meetingCapture, controller.isRecording else { return }
-        dualEngine?.stop()
+        stopCapture()
         _ = controller.handleWillSleep()
         meetingDetector?.notifyRecordingStopped()
         model.isRecordingMeeting = false
@@ -1188,7 +1228,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
                 model.reloadMeetings()
                 model.selectedMeetingID = meeting.id
-                dualEngine?.start()
+                startCapture(for: meeting, into: controller, startMs: EpochClock.nowMs())
                 model.isRecordingMeeting = true
                 model.recordingStartedAt = Date()
                 model.meetingAlert = nil

@@ -72,10 +72,15 @@ public final class AppModel: ObservableObject {
 
     // Connection
     public let database: DatabaseManager?
+    public let pendant: OmiPendant
+    private var pendantChanges: AnyCancellable?
     private let logger = PrivacyLogger(category: .app)
 
-    public init(database: DatabaseManager?) {
+    public init(database: DatabaseManager?, pendant: OmiPendant? = nil) {
         self.database = database
+        self.pendant = pendant ?? OmiPendant()
+        // Views that observe the model also follow the pendant.
+        pendantChanges = self.pendant.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         reloadAll()
     }
 
@@ -258,6 +263,7 @@ public final class AppModel: ObservableObject {
 public struct AppActions {
     public var startRecording: () -> Void = {}
     public var stopRecording: () -> Void = {}
+    public var startOmiRecording: () -> Void = {}
     public var copyLastDictation: () -> Void = {}
     public var openMainWindow: (AppModel.SidebarSection?) -> Void = { _ in }
     public var closePopover: () -> Void = {}

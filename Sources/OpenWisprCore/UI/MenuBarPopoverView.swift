@@ -64,6 +64,11 @@ public struct MenuBarPopoverView: View {
                 actions.startRecording()
             }
             .accessibilityLabel("Start recording a meeting")
+            if model.pendant.state == .connected {
+                PaperButton("Record with Omi", systemImage: "dot.radiowaves.left.and.right", expands: true) {
+                    actions.startOmiRecording()
+                }
+            }
         }
     }
 

@@ -107,7 +107,7 @@ public struct MeetingsWorkspaceView: View {
             .help("Filter by meeting app")
             .accessibilityValue(model.platformFilter?.rawValue ?? "All Meetings")
         }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
             if model.isRecordingMeeting {
                 Button("Stop Recording", systemImage: "stop.fill") { actions.stopRecording() }
                     .labelStyle(.titleAndIcon)
@@ -115,6 +115,11 @@ public struct MeetingsWorkspaceView: View {
                     .modifier(ProminentToolbarButton())
                     .accessibilityLabel("Stop recording meeting")
             } else {
+                if model.pendant.state == .connected {
+                    Button("Record with Omi", systemImage: "dot.radiowaves.left.and.right") { actions.startOmiRecording() }
+                        .labelStyle(.titleAndIcon)
+                        .help("Record a meeting with your Omi pendant as the microphone")
+                }
                 Button("Record", systemImage: "record.circle") { actions.startRecording() }
                     .labelStyle(.titleAndIcon)
                     .tint(EditorialPaper.brandFill)
