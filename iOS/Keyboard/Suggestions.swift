@@ -62,8 +62,8 @@ final class Suggestions {
     /// Never changes a word that is spelled correctly in one of the person's languages, or that is their own.
     private func correction(_ typed: String, _ context: [String]) -> String? {
         let word = typed.lowercased().replacingOccurrences(of: "’", with: "'")
-        // Three unknown words in a row are probably another language.
-        guard let predictor, !kept.contains(word), context.isEmpty || context.suffix(3).contains(where: predictor.knows) else { return nil }
+        // Only unknown words before it are probably another language.
+        guard let predictor, !kept.contains(word), context.count < 2 || context.suffix(3).contains(where: predictor.knows) else { return nil }
         if let short = replacements[word] ?? Self.short[word], typed != short { return short }
         guard word.count > 1, typed.dropFirst().allSatisfy({ !$0.isUppercase }), !predictor.isOwn(word), !Self.casual.contains(word) else { return nil }
         let range = NSRange(location: 0, length: (word as NSString).length)
