@@ -518,6 +518,7 @@ public extension DatabaseManager {
     /// Removes every row from user-content tables (used by Uninstall / Wipe All Data).
     func wipeAllContent() throws {
         try dbPool.write { db in
+            try db.execute(sql: "DELETE FROM chat_messages")
             try db.execute(sql: "DELETE FROM meeting_levels")
             try db.execute(sql: "DELETE FROM meetings")
             try db.execute(sql: "DELETE FROM turns")
