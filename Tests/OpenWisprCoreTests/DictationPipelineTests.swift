@@ -500,19 +500,27 @@ final class DictationPipelineTests: XCTestCase {
     }
 
     func testWaveAdaptsToTheRoomAndTheSpeaker() {
-        // Decibels: a quiet voice in a quiet room, an ordinary one, and a voice in a noisy room.
-        for (room, voice) in [(Float(-76), Float(-52)), (-60, -28), (-38, -20)] {
+        // Decibels: a quiet voice in a quiet room, with digital silence between words, an ordinary one, a noisy room.
+        for (room, voice) in [(Float(-76), Float(-52)), (-200, -52), (-60, -28), (-38, -20)] {
             var meter = VoiceMeter()
-            var speech = [Float](), pauses = [Float]()
             for step in 0..<100 {
-                let speaks = step % 10 < 7
+                let speaks = step % 10 > 2
                 let power = pow(10, (speaks ? voice : room) / 10)
                 meter.hear(meanSquare: power)
-                if step > 50 { speaks ? speech.append(meter.height(meanSquare: power)) : pauses.append(meter.height(meanSquare: power)) }
+                let height = meter.height(meanSquare: power)
+                if speaks { XCTAssertGreaterThan(height, 0.3, "A voice at \(voice) dB must move the wave from the first word") }
+                else { XCTAssertLessThan(height, 0.1, "A room at \(room) dB must stay flat") }
             }
-            XCTAssertGreaterThan(speech.min()!, 0.6, "A voice at \(voice) dB must move the wave")
-            XCTAssertLessThan(pauses.max()!, 0.1, "A room at \(room) dB must stay flat")
+            XCTAssertGreaterThan(meter.height(meanSquare: pow(10, voice / 10)), 0.6, "It has learned a voice at \(voice) dB")
         }
+    }
+
+    func testWaveRecoversFromBrokenSound() {
+        var meter = VoiceMeter()
+        for power in [Float.infinity, .nan, 0, 1e30] { meter.hear(meanSquare: power) }
+        for step in 0..<100 { meter.hear(meanSquare: step % 10 > 2 ? 0.01 : 1e-6) }
+        XCTAssertGreaterThan(meter.height(meanSquare: 0.01), 0.7)
+        XCTAssertLessThan(meter.height(meanSquare: 1e-6), 0.1)
     }
 
     func testLatestReturnsTheNewestSamplesAcrossTheWrap() {
