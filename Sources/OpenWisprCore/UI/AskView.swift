@@ -20,11 +20,14 @@ public struct AskView: View {
         content
             .navigationTitle("Ask")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
-                        .help("Delete conversation")
-                        .accessibilityLabel("Delete conversation")
-                        .disabled(messages.isEmpty)
+                WindowTools {
+                    ToolGroup {
+                        Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+                            .help("Delete conversation")
+                            .accessibilityLabel("Delete conversation")
+                            .disabled(messages.isEmpty)
+                    }
+                    .buttonStyle(ToolIconStyle())
                 }
             }
             .confirmationDialog("Delete this conversation?", isPresented: $isConfirmingDelete) {

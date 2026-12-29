@@ -59,9 +59,9 @@ public struct SettingsView: View {
         .hairlineForm()
         .navigationTitle("Settings")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            WindowTools {
                 Button("Setup & Permissions", systemImage: "checklist") { actions.openOnboarding() }
-                    .labelStyle(.titleAndIcon)
+                    .buttonStyle(ToolButtonStyle())
                     .accessibilityLabel("Open setup and permissions")
             }
         }

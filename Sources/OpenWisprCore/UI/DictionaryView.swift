@@ -18,12 +18,15 @@ public struct DictionaryView: View {
         content
             .navigationTitle("Dictionary")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Add Term", systemImage: "plus") { isAdding = true }
-                        .help("Add a term")
-                        .accessibilityLabel("Add dictionary term")
+                WindowTools {
+                    ToolGroup {
+                        Button("Add Term", systemImage: "plus") { isAdding = true }
+                            .help("Add a term")
+                            .accessibilityLabel("Add dictionary term")
+                    }
+                    .buttonStyle(ToolIconStyle())
+                    SearchField(text: $filterText, prompt: "Search terms")
                 }
-                ToolbarSearch(text: $filterText, prompt: "Search terms")
             }
             .sheet(isPresented: $isAdding) { AddTermSheet(model: model) }
             .onAppear {

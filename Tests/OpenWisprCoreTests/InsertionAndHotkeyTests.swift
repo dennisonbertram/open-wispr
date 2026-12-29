@@ -730,7 +730,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(secureEvent.actions, [.cancelDictation(reason: .secureInput)])
         XCTAssertFalse(processor.isCapturing)
 
-        // While secure input is active, a fresh fn press is ignored entirely.
+        // While secure input is active, a fresh fn press starts nothing and says why.
         let blocked = processor.process(
             type: .flagsChanged,
             flags: .maskSecondaryFn,
@@ -739,7 +739,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
             atMs: 300,
             secureInputEnabled: true
         )
-        XCTAssertTrue(blocked.actions.isEmpty)
+        XCTAssertEqual(blocked.actions, [.blockedBySecureInput])
         XCTAssertFalse(processor.isCapturing)
 
         // Copy shortcut is also blocked under secure input.

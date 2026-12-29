@@ -228,6 +228,11 @@ public final class HotkeyCoordinator {
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
             model.flowBarState = .toast("Hold the key to speak, or tap it twice")
 
+        case .blockedBySecureInput:
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            let name = (session?["kCGSSessionSecureInputPID"] as? pid_t).flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
+            model.flowBarState = .toast("\(name ?? "An app") has a password field open, which blocks dictation. Click outside it.")
+
         case let .cancelDictation(reason):
             isDictating = false
             limit?.cancel()

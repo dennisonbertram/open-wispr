@@ -15,12 +15,15 @@ struct HistoryView: View {
             .onChange(of: model.dictations, initial: true) { _, dictations in landscape.show(VoiceMap(dictations: dictations)) }
             .navigationTitle("History")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Clear History", systemImage: "trash") { isConfirmingClear = true }
-                        .help("Clear history")
-                        .disabled(model.dictations.isEmpty)
+                WindowTools {
+                    ToolGroup {
+                        Button("Clear History", systemImage: "trash") { isConfirmingClear = true }
+                            .help("Clear history")
+                            .disabled(model.dictations.isEmpty)
+                    }
+                    .buttonStyle(ToolIconStyle())
+                    SearchField(text: $filterText, prompt: "Search dictations")
                 }
-                ToolbarSearch(text: $filterText, prompt: "Search dictations")
             }
             .confirmationDialog("Delete all dictations?", isPresented: $isConfirmingClear) {
                 Button("Delete All", role: .destructive) { model.clearDictations() }
