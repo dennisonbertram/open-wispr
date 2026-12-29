@@ -455,6 +455,95 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertFalse(machine.isCapturing)
     }
 
+    func testTwoTapsListenUntilTheNextPressAndThreeDelete() {
+        var machine = HotkeyStateMachine()
+        func tap(_ at: Int64) -> [HotkeyAction] { machine.handleKeyDown(.fn, atMs: at) + machine.handleKeyUp(.fn, atMs: at + 80) }
+        XCTAssertEqual(tap(1000), [.startDictation(trigger: .fn), .shortTapIgnored(heldMs: 80)])
+        XCTAssertEqual(tap(1200), [.startDictation(trigger: .fn)])
+        XCTAssertTrue(machine.isCapturing, "Listening without the key")
+        XCTAssertEqual(tap(9200), [.stopDictation(heldMs: 8000)])
+        XCTAssertFalse(machine.isCapturing)
+
+        machine.handleOtherKey(atMs: 15_000)
+        _ = tap(20_000); _ = tap(20_200)
+        XCTAssertEqual(tap(20_400), [.deleteLastDictation(lastTypedMs: 15_000)])
+        XCTAssertFalse(machine.isCapturing)
+        XCTAssertEqual(tap(20_600), [.startDictation(trigger: .fn), .shortTapIgnored(heldMs: 80)], "A fourth tap starts over")
+
+        // A tap, then a normal hold.
+        _ = tap(30_000)
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 30_200), [.startDictation(trigger: .fn)])
+        XCTAssertEqual(machine.handleKeyUp(.fn, atMs: 31_200), [.stopDictation(heldMs: 1000)])
+
+        // Slow taps stay single taps, and so does the key used with another key (fn+Delete).
+        _ = tap(40_000)
+        XCTAssertEqual(tap(40_600), [.startDictation(trigger: .fn), .shortTapIgnored(heldMs: 80)])
+        _ = machine.handleKeyDown(.fn, atMs: 40_800)
+        machine.handleOtherKey(atMs: 40_820)
+        XCTAssertEqual(machine.handleKeyUp(.fn, atMs: 40_880), [.shortTapIgnored(heldMs: 80)])
+    }
+
+    func testThreeTapsDeleteInToggleMode() {
+        var machine = HotkeyStateMachine(configuration: HotkeyConfiguration(activationMode: .toggle))
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 1000), [.startDictation(trigger: .fn)])
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 1200), [.cancelDictation(reason: .userCancel)])
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 1400), [.deleteLastDictation(lastTypedMs: 0)])
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 1600), [.startDictation(trigger: .fn)])
+    }
+
+    @MainActor
+    func testDeletingUsesUndoOrBackspaces() async {
+        for (app, secure, text, expected) in [
+            ("com.tinyspeck.slackmacgap", false, "Hi", ["wait", "undo"]), ("com.apple.Terminal", false, "Hi", ["wait", "back", "back"]),
+            ("com.apple.Terminal", false, "a\nb", ["wait"]), ("com.tinyspeck.slackmacgap", true, "Hi", ["wait"])
+        ] {
+            let log = EventLog()
+            let service = CursorInsertionService(
+                pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
+                bundleIDProvider: { app }, isSecureInputEnabled: { secure }, waitForModifierRelease: { log.append("wait") },
+                postUndoKeystroke: { log.append("undo"); return true }, postBackspace: { log.append("back"); return true }
+            )
+            let deleted = await service.deleteInserted(text)
+            XCTAssertEqual(log.events, expected, app)
+            XCTAssertEqual(deleted, expected.count > 1)
+        }
+    }
+
+    /// Undo must never take back something the user did after the dictation.
+    @MainActor
+    func testThreeTapsDeleteOnlyWhatWasJustDictated() async throws {
+        let model = AppModel(database: nil)
+        let log = EventLog()
+        let service = CursorInsertionService(
+            pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, waitForModifierRelease: {},
+            postPasteKeystroke: { true }, postUndoKeystroke: { log.append("undo"); return true }, sleep: { _ in }
+        )
+        let coordinator = HotkeyCoordinator(model: model, insertionService: service)
+        coordinator.hasClicked = { _ in false }
+        func send(_ action: HotkeyAction) async {
+            coordinator.watchdog.onAction?(action)
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        await send(.stopDictation(heldMs: 500))
+        await send(.stopDictation(heldMs: 500))
+        await send(.deleteLastDictation(lastTypedMs: 0))
+        await send(.deleteLastDictation(lastTypedMs: 0))
+        XCTAssertEqual(log.events, ["undo", "undo"], "One for each dictation")
+        await send(.deleteLastDictation(lastTypedMs: 0))
+        XCTAssertEqual(log.events.count, 2, "Nothing is left to delete")
+        await send(.stopDictation(heldMs: 500))
+        let typed = EpochClock.nowMs()
+        await send(.stopDictation(heldMs: 500))
+        await send(.deleteLastDictation(lastTypedMs: typed))
+        await send(.deleteLastDictation(lastTypedMs: typed))
+        XCTAssertEqual(log.events.count, 3, "Typing between two dictations protects the first")
+        await send(.stopDictation(heldMs: 500))
+        coordinator.hasClicked = { _ in true }
+        await send(.deleteLastDictation(lastTypedMs: 0))
+        XCTAssertEqual(log.events.count, 3, "Clicked since")
+    }
+
     func testToggleModeTogglesOnKeyDownAndIgnoresKeyUp() {
         var machine = HotkeyStateMachine(configuration: HotkeyConfiguration(activationMode: .toggle, primaryKey: .fn))
         XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 1000), [.startDictation(trigger: .fn)])

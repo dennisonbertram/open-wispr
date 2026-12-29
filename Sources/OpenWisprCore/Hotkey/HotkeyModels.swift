@@ -88,6 +88,8 @@ public struct HotkeyConfiguration: Equatable, Sendable {
     public static let maxRestoreDelayMs = 800
     public static let defaultRestoreDelayMs = 400
     public static let defaultShortTapThresholdMs: Int64 = 400
+    /// The longest pause between two taps that belong together.
+    public static let tapGapMs: Int64 = 350
 
     public var activationMode: ActivationMode
     public var primaryKey: PTTKey
@@ -143,6 +145,8 @@ public enum HotkeyAction: Equatable, Sendable {
     case cancelDictation(reason: HotkeyCancelReason)
     case shortTapIgnored(heldMs: Int64)
     case copyLastDictation
+    /// Three quick taps. `lastTypedMs` is when the user last pressed any other key.
+    case deleteLastDictation(lastTypedMs: Int64)
 }
 
 /// Decoded tap events (pure, testable).
