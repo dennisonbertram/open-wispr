@@ -47,6 +47,7 @@ public struct SettingsView: View {
             if !needsPermissionHelp { permissionsSection }
             audioSection
             meetSection
+            OmiSettingsSection(pendant: model.pendant)
             aiSection
             storageSection
             uninstallSection
@@ -538,5 +539,53 @@ private struct MenuPicker<Value: Hashable, Options: View>: View {
             Text(title)
             if let detail { Text(detail) }
         }
+    }
+}
+
+/// The pendant in Settings, under Accessories.
+struct OmiSettingsSection: View {
+    @ObservedObject var pendant: OmiPendant
+
+    var body: some View {
+        Section("Accessories") {
+            LabeledContent {
+                if pendant.state == .off || pendant.state == .noAnswer {
+                    Button("Connect Omi") { pendant.connect() }
+                } else {
+                    HStack(spacing: 8) {
+                        if pendant.state == .notAllowed {
+                            Button("Open Settings") {
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+                            }
+                        }
+                        Button(pendant.isRemembered ? "Forget" : "Cancel") { pendant.forget() }
+                            .disabled(pendant.isRecording)
+                    }
+                }
+            } label: {
+                Text(pendant.name ?? "Omi pendant")
+                Text(status)
+            }
+        }
+    }
+
+    private var status: String {
+        switch pendant.state {
+        case .off: "Record meetings with the pendant as the microphone."
+        case .bluetoothOff: "Bluetooth is off."
+        case .notAllowed: "OpenWispr is not allowed to use Bluetooth."
+        case .searching: "Searching. Switch the pendant on and keep it close."
+        case .connecting: "Connecting."
+        case .lost: "Disconnected. It reconnects when the pendant is back in range."
+        case .unknownFormat: "This pendant sends audio in a format OpenWispr cannot read."
+        case .noAnswer: "Your Omi pendant did not answer. Switch it off and on, then try again."
+        case .connected: details("Recording")
+        case .idle: details(pendant.nearby ? "Nearby" : "Not nearby")
+        }
+    }
+
+    private func details(_ first: String) -> String {
+        [first, pendant.battery.map { "battery \($0)%" }, pendant.firmware.map { "firmware \($0)" }]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }

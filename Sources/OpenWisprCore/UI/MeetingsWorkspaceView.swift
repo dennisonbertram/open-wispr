@@ -35,9 +35,10 @@ public struct MeetingsWorkspaceView: View {
                     RecoveryBannersView(banners: model.recoveryBanners) { action in
                         actions.handleRecoveryAction(action)
                     }
+                    if model.pendant.isStarting { OmiConnectingStrip(cancel: actions.stopRecording) }
                     meetingAlertStrip
                 }
-                .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil ? 0 : 8)
+                .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil && !model.pendant.isStarting ? 0 : 8)
             }
             .navigationTitle("Meetings")
             .overlay(alignment: .topLeading) {
@@ -107,14 +108,19 @@ public struct MeetingsWorkspaceView: View {
             .help("Filter by meeting app")
             .accessibilityValue(model.platformFilter?.rawValue ?? "All Meetings")
         }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
             if model.isRecordingMeeting {
                 Button("Stop Recording", systemImage: "stop.fill") { actions.stopRecording() }
                     .labelStyle(.titleAndIcon)
                     .tint(EditorialPaper.recordingFill)
                     .modifier(ProminentToolbarButton())
                     .accessibilityLabel("Stop recording meeting")
-            } else {
+            } else if !model.pendant.isStarting {
+                if model.pendant.nearby {
+                    Button("Record with Omi", systemImage: "dot.radiowaves.left.and.right") { actions.startOmiRecording() }
+                        .labelStyle(.titleAndIcon)
+                        .help("Record a meeting with your Omi pendant as the microphone")
+                }
                 Button("Record", systemImage: "record.circle") { actions.startRecording() }
                     .labelStyle(.titleAndIcon)
                     .tint(EditorialPaper.brandFill)
@@ -387,5 +393,27 @@ private struct ProminentToolbarButton: ViewModifier {
         } else {
             content.buttonStyle(.borderedProminent)
         }
+    }
+}
+
+/// Shown from Record with Omi until the pendant's first audio.
+struct OmiConnectingStrip: View {
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Connecting to Omi")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textPrimary)
+            Spacer(minLength: 0)
+            Button("Cancel", action: cancel).controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
+        .background(EditorialPaper.ground.opacity(0.88), in: .rect(cornerRadius: GlassDesign.calloutRadius))
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
     }
 }

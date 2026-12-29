@@ -291,6 +291,7 @@ public struct PlatformBadge: View {
         case .googleMeet: return "video.circle.fill"
         case .slackHuddle: return "bubble.left.and.bubble.right.fill"
         case .manual: return "mic.fill"
+        case .omi: return "dot.radiowaves.left.and.right"
         }
     }
 }

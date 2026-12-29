@@ -384,7 +384,7 @@ struct MeetingDetailPane: View {
     @ViewBuilder
     private var transcriptTab: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !isLiveRecording { diarizeToggle }
+            if !isLiveRecording, displayedMeeting.platformValue != .omi { diarizeToggle }
             if turns.isEmpty {
                 Text(isLiveRecording
                     ? "Listening"
