@@ -61,11 +61,11 @@ We explored three directions in [mockups/directions.html](mockups/directions.htm
 1. **Flow Bar (Floating Dictation Pill — `VIEW-02`):**
    - Non-activating `NSPanel` (`.nonactivatingPanel`, `.canJoinAllSpaces`, `.fullScreenAuxiliary`), anchored bottom-center (`24px` above dock/bottom edge) on the focused display.
    - **Idle:** `56px × 8px` quiet dark capsule (optionally hidden in Settings).
-   - **Listening:** Expands smoothly (`160px × 36px`) with 9 live audio-reactive vertical bars + keycap hint (`fn`).
+   - **Listening:** Expands smoothly (`196px × 48px`) with live audio-reactive vertical bars from one end to the other.
    - **Warming:** Shows subtle pulse + `"Getting ready"`, while audio capture runs immediately in parallel.
    - **Processing:** 3 animated dots + `"Tidying up"`. Buttons, menus and status text never end in "…".
    - **Mid-Meeting Pause:** Shows `fn` waveform + tiny `"Meeting mic paused"` tag.
-   - **Toast / Error:** Expands to fit concise 1-line message (`"Hold the key while you speak"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.
+   - **Toast / Error:** Expands to fit concise 1-line message (`"Hold the key to speak, or tap it twice"` or `"No text field — ⌃⌘C to copy"`), auto-dismisses after 3.5s.
 2. **Meeting Detection Banner (`VIEW-02`):**
    - Floating warm-surface card (`340px` wide) at top-right: platform icon (Zoom / Meet / Slack Huddle), detected or Calendar title, 10-second radial/linear countdown bar, primary **Start Transcribing** button, secondary **Copy Notice** (1-click consent text), and **Dismiss** (`✕`).
 3. **Speaker Pill (`VIEW-04`):**

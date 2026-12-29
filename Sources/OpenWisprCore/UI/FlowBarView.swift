@@ -27,7 +27,8 @@ public struct FlowBarView: View {
                     .contentShape(Rectangle())
                     .help("Paste a recent dictation")
             case .listening:
-                WaveformBars(levels: levels, barCount: 17, height: 30)
+                // As many bars as the pill is wide, up to its round ends.
+                WaveformBars(levels: levels, barCount: 29, height: 30)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
             case .warming:
