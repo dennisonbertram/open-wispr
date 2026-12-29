@@ -126,6 +126,7 @@ public struct SettingsView: View {
                         Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
                             .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
                         Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
+                            .fixedSize()
                             .accessibilityLabel("Restart OpenWispr to apply permissions")
                     }
                 }

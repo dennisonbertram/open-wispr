@@ -177,8 +177,9 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
             enableSetNeedsDisplay = !runs
             lastFrame = now
         }
-        // While paused, or between slow frames, scrolling still has to stay attached to the content.
-        if visible { runs ? draw() : (needsDisplay = true) }
+        // While paused, or between slow frames, scrolling still has to stay attached to the content. Also when the
+        // window counts as covered: that can be late, and would leave the picture of the page before.
+        runs ? draw() : (needsDisplay = true)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}

@@ -204,10 +204,7 @@ public struct MeetingsWorkspaceView: View {
                 list.frame(width: 282)
                 detailPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { start in
-                        // Still called while another screen takes over.
-                        if model.selectedSection == .meetings { landscape.start = start }
-                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { landscape.start = $0 }
             }
         }
     }
