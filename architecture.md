@@ -41,6 +41,11 @@ flowchart TB
 2. On user Start (or 10s countdown), `DualChannelAudioEngine` opens Mic (`You`) + `AudioHardwareCreateProcessTap` (`Remote`) synced via `mach_absolute_time`, streaming 16 kHz mono CAF chunks to disk and committing live draft turns to SQLite WAL every `5s`.
 3. On Stop (or `15s` post-call silence), `ANEInferenceEngine` runs post-meeting `PyAnnote` + `WeSpeaker` diarization on `Remote` audio, matches speaker embeddings against `voiceprints` (`cosine ≥ 0.72`), and `MetalLLMEngine` (or opt-in `OptionalBYOClient`) generates a summary inside `<untrusted_transcript>` XML tags.
 
+### Flow 3: Ask (questions about meetings)
+1. `NotesAnswerer` picks sources: a short meeting whole; otherwise the best passages with their neighbours (`searchPassages`, `passages(around:)`), or meeting summaries for questions about days and overviews. Sources are numbered inside an escaped `<untrusted_sources>` block, within about 3,000 estimated tokens.
+2. The reply must cite sources as `[1]`. Citations that point nowhere are removed, and a reply without a valid one is shown as "I found nothing about that in your meetings."
+3. `ChatController` answers one question at a time and keeps each conversation in `chat_messages`. The local model is used through `generateInSteps`, which releases it after every short step so dictation cleanup goes first. The user's own provider is used only when it already writes summaries.
+
 ---
 
 ## 2. Technology Stack (with Alternatives & Rationale)
@@ -68,6 +73,8 @@ Database path: `~/Library/Application Support/OpenWispr/openwispr.sqlite` (never
 - **`dictionary_entries`**: `id TEXT PK`, `misspelling TEXT NOT NULL DEFAULT '' CHECK(length(misspelling) <= 60)`, `replacement TEXT NOT NULL CHECK(length(replacement) BETWEEN 1 AND 60)`, `updated_at INTEGER NOT NULL`. Unique index on `(lower(misspelling), lower(replacement))`; active inference query uses `ORDER BY updated_at DESC LIMIT 200`.
 - **`ignored_apps`**: `bundle_id TEXT PK`, `created_at INTEGER NOT NULL` (persists `"Ignore App"` dismissals from `VIEW-02`).
 - **`meetings_fts` (`VIRTUAL TABLE USING fts5`, `tokenize = 'unicode61'`)**: Indexes `meeting_id UNINDEXED`, `title`, `summary_text`, `speaker_names`, `transcript_text`, synchronized via `AFTER INSERT/UPDATE/DELETE` triggers on `meetings` and `turns` (rebuilding the meeting's FTS row from `meetings` + aggregated `turns`). Search queries escape user tokens in double quotes to prevent FTS5 syntax errors on `C++`/`OR`/`-`.
+- **`turns_fts` (FTS5 over `turns`, `porter unicode61`)**: one entry for each spoken passage, kept current by triggers.
+- **`chat_messages`**: `id`, `meeting_id` (NULL on the Ask page, deleted with its meeting), `role` (`question`|`answer`), `text`, `sources_json`, `created_at`. Kept until the user deletes it. Deleting a meeting also removes the Ask answers that cite it.
 
 ### Retention & Deletion
 - Raw meeting audio (`~/Library/Application Support/OpenWispr/audio/<meeting_id>/`) auto-purges after `14 days` by default (configurable to `immediate` or `forever`) via a launch/daily local cleanup task; `audio_deleted_at` is stamped while SQLite transcripts remain intact.
