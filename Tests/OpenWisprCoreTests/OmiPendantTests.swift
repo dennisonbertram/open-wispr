@@ -361,6 +361,7 @@ final class OmiPendantTests: XCTestCase {
         for step in 0..<3 {
             let pendant = makePendant()
             pendant.connect()
+            transport.onEvent?(.bluetoothOn)
             if step > 0 { transport.advertise() }
             pass(3, pendant)
             if step == 2 {
@@ -375,6 +376,22 @@ final class OmiPendantTests: XCTestCase {
             XCTAssertFalse(transport.scanning)
             XCTAssertFalse(pendant.isRemembered)
         }
+    }
+
+    func testPairingWaitsForBluetooth() {
+        let pendant = makePendant()
+        pendant.connect()
+        // macOS is asking the user for permission.
+        pass(60, pendant)
+        XCTAssertEqual(pendant.state, .searching)
+        transport.onEvent?(.bluetoothOff)
+        pass(60, pendant)
+        XCTAssertEqual(pendant.state, .bluetoothOff)
+        transport.onEvent?(.bluetoothOn)
+        pass(14, pendant)
+        XCTAssertEqual(pendant.state, .searching)
+        pass(1, pendant)
+        XCTAssertEqual(pendant.state, .noAnswer)
     }
 
     func testScansFiveSecondsInThirty() {

@@ -91,6 +91,8 @@ public final class OmiPendant: ObservableObject {
     private var mode = Mode.idle
     private var timer: Timer?
     private var scanning = false
+    /// False while Bluetooth is off, or while macOS still asks the user whether it may be used.
+    private var bluetoothReady = false
     private var connection = 0
     /// The private dictation that is being kept out of the recording: when it was pressed and
     /// released, and how much pendant audio has arrived since the press.
@@ -283,6 +285,7 @@ public final class OmiPendant: ObservableObject {
     private func handle(_ event: OmiTransportEvent) {
         switch event {
         case .bluetoothOn:
+            bluetoothReady = true
             // The search starts now: macOS may have been asking the user for permission.
             if mode == .setup, chosen == nil { (sinceMs, heard) = (clock(), [:]) }
             if mode == .idle { sinceMs = clock() }
@@ -294,13 +297,14 @@ public final class OmiPendant: ObservableObject {
             }
             pursue()
         case .bluetoothOff:
-            (state, nearby) = (.bluetoothOff, false)
+            (state, nearby, bluetoothReady) = (.bluetoothOff, false, false)
             guard mode == .recording else { return }
             if sink == nil { fail(.bluetoothOff) } else { dropped() }
         case .notAllowed:
-            (state, nearby) = (.notAllowed, false)
+            (state, nearby, bluetoothReady) = (.notAllowed, false, false)
             if mode == .recording { fail(.notAllowed) }
         case let .found(id, name, signal):
+            bluetoothReady = true
             if mode == .setup, chosen == nil {
                 heard[id] = (name, max(signal, heard[id]?.signal ?? signal))
             } else if mode == .idle, id == rememberedID {
@@ -461,6 +465,7 @@ public final class OmiPendant: ObservableObject {
         let now = clock()
         switch mode {
         case .setup:
+            guard bluetoothReady else { sinceMs = now; return }
             guard now - sinceMs < Self.noAudioAfterMs else { return giveUpPairing() }
             guard chosen == nil, now - sinceMs >= Self.searchMs,
                   let best = heard.max(by: { $0.value.signal < $1.value.signal }) else { return }
