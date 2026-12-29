@@ -38,6 +38,8 @@
     <string>OpenWispr — free, open-source, local-first voice dictation and meeting notes.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>OpenWispr records your microphone only while you hold the push-to-talk key or record a meeting. Audio stays on this Mac.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>OpenWispr uses Bluetooth to record meetings from your Omi pendant once you connect it in Settings. Audio stays on this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>OpenWispr captures meeting audio from Zoom, Google Meet, and Slack Huddles using a CoreAudio process tap. Audio stays on this Mac and no Screen Recording permission is requested.</string>
     <key>NSCalendarsUsageDescription</key>

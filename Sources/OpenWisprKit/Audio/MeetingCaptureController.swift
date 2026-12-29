@@ -466,7 +466,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
             let turn = Turn(
                 meetingID: meeting.id,
                 channel: .you,
-                speakerName: "You",
+                // The pendant hears the whole room, so nobody is "You" yet.
+                speakerName: meeting.platformValue == .omi ? "Speaker" : "You",
                 startMs: relativeStart,
                 endMs: relativeEnd,
                 text: ""
