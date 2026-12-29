@@ -4,26 +4,37 @@ import Foundation
 /// Only the drawing adapts. The recognizers gained nothing from sound that was made louder (measured with
 /// `Scripts/bench.sh`, down to 0.3% of full loudness), so the recording stays as it is.
 public struct VoiceMeter: Sendable {
-    /// In decibels. They carry over to the next dictation, because the room and the person usually stay the same.
-    private var room: Float = -55
-    private var voice: Float = -25
+    /// In decibels, and nil until the first sound. They carry over to the next dictation, because the room and the
+    /// person usually stay the same.
+    private var room: Float?
+    private var voice: Float = 0
 
     public init() {}
 
     /// Learns from the newest sound. Call it 10 to 30 times a second.
     public mutating func hear(meanSquare: Float) {
-        guard meanSquare > 0 else { return } // The microphone is still starting.
-        let level = 10 * log10(meanSquare)
+        guard meanSquare > 0 || room != nil else { return } // The microphone is still starting.
+        let level = Self.decibels(meanSquare)
+        guard let before = room else {
+            room = min(level, -45) // The first sound may be a word already.
+            voice = min(level, -45) + 25
+            return
+        }
         // The room is what remains between words: down quickly, up slowly.
-        room = min(-30, max(-66, level < room ? room + (level - room) * 0.3 : min(level, room + 0.1)))
+        let room = min(-20, level < before ? before + (level - before) * 0.3 : min(level, before + 0.1))
+        self.room = room
         guard level > room + 8 else { return }
         voice += (level - voice) * (level > voice ? 0.5 : 0.06)
     }
 
+    private static func decibels(_ meanSquare: Float) -> Float {
+        meanSquare > 0 ? min(0, max(-66, 10 * log10(meanSquare))) : -66 // Quieter than any room.
+    }
+
     /// 0 (only the room) to 1 (this person's loud moments).
     public func height(meanSquare: Float) -> Float {
-        guard meanSquare > 0 else { return 0 }
+        guard let room else { return 0 }
         let low = room + 6, high = max(voice, room + 16)
-        return min(1, max(0, (10 * log10(meanSquare) - low) / (high - low)))
+        return min(1, max(0, (Self.decibels(meanSquare) - low) / (high - low)))
     }
 }
