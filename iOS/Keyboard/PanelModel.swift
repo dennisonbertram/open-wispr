@@ -55,6 +55,7 @@ final class PanelModel {
         refresh()
         if hasAccess, let here, let view = controller?.view {
             here.heard = { [weak self] in self?.show($0) }
+            here.replaced = { [weak self] in self?.close() }
             here.done = { [weak self] in self?.finished($0, $1) }
             Task { await here.prepare(in: view) }
         }
@@ -62,19 +63,27 @@ final class PanelModel {
             Task { @MainActor in self?.engine.learn(lexicon.entries.map { ($0.userInput, $0.documentText) }) }
         }
         // Reading small files ten times a second also covers a stopped app, which can send no signal.
+        timer?.invalidate()
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
     }
 
-    func disappear() {
+    /// Stops everything that belongs to this keyboard. True if it was dictating.
+    @discardableResult
+    private func close() -> Bool {
         timer?.invalidate()
         timer = nil
-        if here?.isBusy == true {
-            if !live.isEmpty { proxy?.unmarkText() }
-            return here?.remove() ?? ()
-        }
+        returns = false
+        let wasBusy = here?.isBusy == true
+        if wasBusy, !live.isEmpty { proxy?.unmarkText() }
+        if wasBusy { here?.remove() }
         here?.rest()
+        return wasBusy
+    }
+
+    func disappear() {
+        guard timer != nil, !close() else { return } // Without a timer another keyboard is in use by now.
         // Opening the app hides the keyboard as well. That dictation has only just begun.
         let isOpening = shared?.command.map { $0.action == .open && Date().timeIntervalSince($0.issuedAt) < 5 } ?? false
         if info.state == .listening, !isOpening { cancel() }
@@ -95,7 +104,7 @@ final class PanelModel {
     }
 
     private func show(_ words: String) {
-        guard timer != nil, !hasMoved, !words.isEmpty, let proxy else { return }
+        guard timer != nil, !hasMoved, !wasSent, !words.isEmpty, let proxy else { return }
         if isElsewhere {
             hasMoved = true // iOS left the words where they were.
             live = ""
@@ -116,15 +125,18 @@ final class PanelModel {
 
     private func finished(_ text: String?, _ message: String?) {
         note = message
+        if wasSent { return } // The words went with the message, and all of them are in History.
         guard let text else {
+            returns = false
             // After a failure the words that were heard are better than none.
             if !live.isEmpty { proxy?.unmarkText(); live = "" }
             return
         }
-        guard !text.isEmpty else { return hideLive() }
-        if timer != nil, !hasMoved, !isElsewhere { insert(text) }
+        guard !text.isEmpty else { hideLive(); return finishReturn() }
+        if timer != nil, !hasMoved, !isElsewhere { insert(text); finishReturn() }
         else if timer != nil || live.isEmpty { waiting = text } // After closing the keyboard the words are in the text already.
         live = ""
+        returns = false
     }
 
     func refresh() {
@@ -145,11 +157,15 @@ final class PanelModel {
             self.request = nil
             if proxy?.documentIdentifier == request.document {
                 insert(result.text)
+                finishReturn()
                 shared.clearResult()
             } else {
                 waiting = result.text
             }
+            returns = false
         }
+        noticeSending()
+        if returns, state != .listening, state != .working { returns = false } // Nothing came of that dictation.
         stateChanged(state == .listening ? .on : state == .working || state == .meeting ? .busy : .off)
         if suggestions.isEmpty { suggest() } // The word table loads just after the keyboard appears.
         canUndo = inserted.map { proxy?.documentContextBeforeInput?.hasSuffix($0) ?? false } ?? false
@@ -169,6 +185,12 @@ final class PanelModel {
     }
 
     func type(_ text: String) {
+        if text == "\n" {
+            if isStarting { cancel() }
+            // Return ends the dictation. Its words must be in place before a message is sent.
+            else if state == .listening { returns = true; return talk() }
+            else if state == .working { returns = true; return }
+        }
         note = nil
         hideLive()
         let ends = text == " " || text == "\n" || text == ". " || (text.count == 1 && ".,?!;:".contains(text))
@@ -237,6 +259,8 @@ final class PanelModel {
         if here?.stage == .ready, info.state != .listening {
             document = proxy.documentIdentifier
             hasMoved = false
+            wasSent = false
+            showsLive = false
             here?.start()
         } else if here?.isBusy == true {
             here?.finish()
@@ -278,6 +302,40 @@ final class PanelModel {
         suggest()
         typed()
     }
+
+    /// Return was pressed while the person was dictating.
+    @ObservationIgnored private var returns = false
+
+    private func finishReturn() {
+        guard returns else { return }
+        returns = false
+        let document = proxy?.documentIdentifier
+        Task { // Some apps need a moment to take in the words.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard timer != nil, proxy?.documentIdentifier == document else { return }
+            proxy?.insertText("\n")
+            suggest()
+            typed()
+        }
+    }
+
+    /// An app's own Send button empties the field while the person is dictating. That ends the dictation too.
+    /// Fields that never show their text to a keyboard look empty all the time and are left alone.
+    private func noticeSending() {
+        guard here?.stage == .listening, !live.isEmpty, let proxy else { return emptyChecks = 0 }
+        let before = proxy.documentContextBeforeInput ?? ""
+        if before.hasSuffix(live) { showsLive = true }
+        let isEmpty = before.isEmpty && (proxy.documentContextAfterInput ?? "").isEmpty
+        emptyChecks = isEmpty && (showsLive || !origin.isEmpty) ? emptyChecks + 1 : 0
+        guard emptyChecks >= 3 else { return }
+        emptyChecks = 0
+        wasSent = true
+        live = ""
+        here?.finish()
+    }
+    @ObservationIgnored private var emptyChecks = 0
+    @ObservationIgnored private var showsLive = false
+    @ObservationIgnored private var wasSent = false
 
     private func insert(_ text: String) {
         let full = spaced(text)

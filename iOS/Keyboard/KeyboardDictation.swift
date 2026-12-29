@@ -18,6 +18,9 @@ final class KeyboardDictation {
     /// The text, which is empty if no words were heard and nil after a failure, and what to tell the person.
     @ObservationIgnored var done: (String?, String?) -> Void = { _, _ in }
 
+    /// Another keyboard has taken this one's place.
+    @ObservationIgnored var replaced: () -> Void = {}
+
     /// The words so far, while the person speaks.
     @ObservationIgnored var heard: (String) -> Void = { _ in }
 
@@ -31,15 +34,30 @@ final class KeyboardDictation {
     @ObservationIgnored private var meter = VoiceMeter()
     @ObservationIgnored private var limit: Task<Void, Never>?
 
+    /// iOS often puts a new keyboard in place of an old one that is never told it has closed.
+    /// The old one must let go of its recognizer: iOS runs only a few, and then refuses every dictation.
+    private static weak var inUse: KeyboardDictation?
+    private var isInUse: Bool { Self.inUse === self }
+    /// Dictations in a row that the recognizer failed.
+    @ObservationIgnored private var failures = 0
+
     init(shared: SharedSession) { self.shared = shared }
+
+    /// The keyboard is hidden, so nothing waits for the next dictation.
+    @ObservationIgnored private var isResting = false
 
     var isBusy: Bool { [.starting, .listening, .writing].contains(stage) }
 
     /// Loads everything when the keyboard appears, so that the first tap is quick too.
     func prepare(in view: UIView) async {
+        if !isInUse {
+            Self.inUse?.replaced()
+            Self.inUse = self
+        }
+        isResting = false
         if stage == .ready, next == nil, let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
         guard stage == .unavailable, microphone == nil, AVAudioApplication.shared.recordPermission == .granted,
-              let language = await LiveTranscript.language(), microphone == nil else { return }
+              let language = await LiveTranscript.language(), microphone == nil, isInUse else { return }
         self.language = language
         let microphone = WebMicrophone(in: view)
         microphone.receive = { [weak self] in self?.receive($0) }
@@ -89,11 +107,13 @@ final class KeyboardDictation {
 
     /// Lets go of the recognizer that waits for the next dictation. iOS runs only a few.
     func rest() {
+        isResting = true
         next?.cancel()
         next = nil
     }
 
     func remove() {
+        isResting = true
         if stage == .listening { finish() } else { cancel() }
     }
 
@@ -144,12 +164,19 @@ final class KeyboardDictation {
                 let text = PersonalDictionaryEngine.apply(to: DictationTidier.tidy(heard, dictionary: terms).text, entries: terms)
                 if !text.isEmpty { try? shared.write(SessionResult(commandID: id, text: text), for: id) }
                 discard()
+                failures = 0
                 done(text, text.isEmpty ? "No words were heard." : nil)
             } catch {
+                failures += 1
                 done(nil, "This could not be turned into text. It is saved in History.") // The app finds the audio.
             }
+            if failures > 1 { // The app has a recognizer of its own.
+                microphone?.remove()
+                stage = .unavailable
+                return
+            }
             stage = .ready
-            if let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
+            if isInUse, !isResting, let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
         }
     }
 }
