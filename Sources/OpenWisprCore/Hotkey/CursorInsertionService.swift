@@ -237,17 +237,18 @@ public final class CursorInsertionService {
 
     public var frontmostBundleID: String? { bundleIDProvider() }
 
-    /// Removes text that was just inserted into the app in front. The caller makes sure that
-    /// nothing was typed or clicked since. Returns false if the text is still there.
-    public func deleteInserted(_ text: String) async -> Bool {
-        let app = bundleIDProvider()
+    /// Removes text that was just inserted into the app in front. `isUntouched` says whether the user
+    /// did anything since; it is asked again before each change. Returns false if the text is still there.
+    public func deleteInserted(_ text: String, isUntouched: @MainActor () -> Bool) async -> Bool {
         await waitForModifierRelease()
-        guard !isSecureInputEnabled(), bundleIDProvider() == app else { return false }
-        if AXDirectInserter.isAllowlisted(bundleID: app), axInserter.tryDelete(text: text) { return true }
+        let app = bundleIDProvider()
+        guard !isSecureInputEnabled(), isUntouched() else { return false }
+        // Here the text before the cursor can be compared, so nothing is undone blindly.
+        if AXDirectInserter.isAllowlisted(bundleID: app) { return axInserter.tryDelete(text: text) }
         guard focusedFieldProbe.hasEditableFocusedElement() else { return false }
         guard let app, Self.terminals.contains(app) else { return postUndoKeystroke() }
         guard text.count <= Self.terminalDeleteLimit, !text.contains(where: \.isNewline) else { return false }
-        for _ in text { guard postBackspace() else { return false } }
+        for _ in text { guard isUntouched(), postBackspace() else { return false } }
         return true
     }
 

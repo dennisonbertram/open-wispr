@@ -16,7 +16,12 @@ public struct HotkeyStateMachine: Sendable {
     private var isSecondTap = false
     /// Listening without the key held.
     private var isLocked = false
-    private var lastTypedMs: Int64 = 0
+    /// The key went down for the third time. Only letting go quickly makes it a tap.
+    private var thirdTapAtMs: Int64?
+    /// Another key was pressed while the key was down, so it was used as a modifier.
+    private var isSpoiled = false
+    /// When the user last pressed any other key.
+    public private(set) var lastTypedMs: Int64 = 0
 
     public init(configuration: HotkeyConfiguration = HotkeyConfiguration()) {
         self.configuration = configuration
@@ -26,11 +31,12 @@ public struct HotkeyStateMachine: Sendable {
         configuration.configuredKeys.contains(key)
     }
 
-    public mutating func updateConfiguration(_ configuration: HotkeyConfiguration) {
+    public mutating func updateConfiguration(_ configuration: HotkeyConfiguration) -> [HotkeyAction] {
+        let keyIsGone = activeKey.map { !configuration.configuredKeys.contains($0) } ?? false
+        let actions = keyIsGone || configuration.activationMode != self.configuration.activationMode
+            ? cancel(reason: .userCancel, atMs: 0) : []
         self.configuration = configuration
-        if isCapturing, let activeKey, !configuration.configuredKeys.contains(activeKey) {
-            finish()
-        }
+        return actions
     }
 
     private mutating func finish() {
@@ -39,6 +45,7 @@ public struct HotkeyStateMachine: Sendable {
         isLocked = false
         isSecondTap = false
         tappedAtMs = nil
+        thirdTapAtMs = nil
     }
 
     private func followsTap(_ atMs: Int64) -> Bool {
@@ -50,6 +57,7 @@ public struct HotkeyStateMachine: Sendable {
         lastTypedMs = atMs
         tappedAtMs = nil
         isSecondTap = false
+        isSpoiled = true
     }
 
     /// Ends the recording as if the key had been released.
@@ -62,12 +70,15 @@ public struct HotkeyStateMachine: Sendable {
 
     public mutating func handleKeyDown(_ key: PTTKey, atMs: Int64) -> [HotkeyAction] {
         guard isConfigured(key) else { return [] }
+        isSpoiled = false
         switch configuration.activationMode {
         case .hold:
             if isLocked {
+                guard thirdTapAtMs == nil else { return [] }
                 guard followsTap(atMs) else { return stop(atMs: atMs) }
-                finish()
-                return [.deleteLastDictation(lastTypedMs: lastTypedMs)]
+                thirdTapAtMs = atMs
+                activeKey = key
+                return []
             }
             // Ignore key repeats and the secondary key while already capturing.
             guard !isCapturing else { return [] }
@@ -86,7 +97,8 @@ public struct HotkeyStateMachine: Sendable {
             }
             if followsTap(atMs) {
                 tappedAtMs = nil
-                return [.deleteLastDictation(lastTypedMs: lastTypedMs)]
+                thirdTapAtMs = atMs
+                return []
             }
             isCapturing = true
             activeKey = key
@@ -97,6 +109,14 @@ public struct HotkeyStateMachine: Sendable {
 
     public mutating func handleKeyUp(_ key: PTTKey, atMs: Int64) -> [HotkeyAction] {
         guard isConfigured(key) else { return [] }
+        if let pressedAtMs = thirdTapAtMs, activeKey == nil || activeKey == key {
+            guard !isSpoiled, atMs - pressedAtMs < configuration.shortTapThresholdMs else {
+                thirdTapAtMs = nil
+                return stop(atMs: atMs)
+            }
+            finish()
+            return [.deleteLastDictation]
+        }
         guard configuration.activationMode == .hold else { return [] }
         guard isCapturing, !isLocked, activeKey == key else { return [] }
         let held = max(0, atMs - startedAtMs)
@@ -107,7 +127,7 @@ public struct HotkeyStateMachine: Sendable {
             return []
         }
         finish()
-        tappedAtMs = atMs
+        if !isSpoiled { tappedAtMs = atMs }
         return [.shortTapIgnored(heldMs: held)]
     }
 
@@ -219,7 +239,7 @@ public struct HotkeyEventProcessor: Sendable {
 
     public var isCapturing: Bool { stateMachine.isCapturing }
 
-    public mutating func updateConfiguration(_ configuration: HotkeyConfiguration) {
+    public mutating func updateConfiguration(_ configuration: HotkeyConfiguration) -> [HotkeyAction] {
         stateMachine.updateConfiguration(configuration)
     }
 
@@ -234,7 +254,8 @@ public struct HotkeyEventProcessor: Sendable {
         secureInputEnabled: Bool = false
     ) -> HotkeyDispatch {
         guard let input = tracker.decode(type: type, flags: flags, keyCode: keyCode, isRepeat: isRepeat) else {
-            if type == .keyDown { stateMachine.handleOtherKey(atMs: atMs) }
+            let isHeldFunctionKey = isRepeat && PTTKey.functionKey(forKeyCode: keyCode) != nil
+            if type == .keyDown, !isHeldFunctionKey { stateMachine.handleOtherKey(atMs: atMs) }
             return HotkeyDispatch()
         }
 

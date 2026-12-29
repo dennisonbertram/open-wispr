@@ -27,10 +27,9 @@ public final class HotkeyCoordinator {
     public private(set) var isDictating = false
     /// Dictations in the text field that three taps can still delete, newest last.
     private var deletable: [(text: String, app: String?, atMs: Int64)] = []
-    /// Whether the dictation in progress reached the text field.
-    private var landed = true
-    /// When a key press cut off a dictation that had not reached the text field.
-    private var interruptedAtMs: Int64?
+    /// Whether the newest dictation reached a text field.
+    private var landed = false
+    var lastTypedMs: () -> Int64 = { 0 }
     var hasClicked: (_ sinceMs: Int64) -> Bool = { since in
         let seconds = Double(EpochClock.nowMs() - since) / 1000
         return [CGEventType.leftMouseDown, .rightMouseDown].contains {
@@ -55,10 +54,10 @@ public final class HotkeyCoordinator {
         self.watchdog = CGEventTapWatchdog(configuration: configuration)
         self.dictationProvider = dictationProvider ?? { _ in ("Test insertion", "Test insertion") }
         self.watchdog.onAction = { [weak self] action in
-            Task { @MainActor [weak self] in
-                self?.handle(action)
-            }
+            // The main queue keeps the order; separate tasks do not promise it.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(action) } }
         }
+        lastTypedMs = { [watchdog] in watchdog.lastTypedMs }
     }
 
     @discardableResult
@@ -145,24 +144,24 @@ public final class HotkeyCoordinator {
     }
 
     /// Three quick taps: takes the last dictation out of the text field. It stays in the history.
-    private func deleteLast(lastTypedMs: Int64) async {
-        let interrupted = interruptedAtMs.map { EpochClock.nowMs() - $0 < 2000 } ?? false
-        interruptedAtMs = nil
+    private func deleteLast() async {
         await inserting?.value // The clipboard must be back first.
         guard !Task.isCancelled, let model else { return }
-        if interrupted, !landed {
-            landed = true
-            model.flowBarState = .toast("Deleted. It is still in History.")
+        // The one before it is not what the user means.
+        guard landed || deletable.isEmpty else {
+            model.flowBarState = .toast("The last dictation was not inserted")
             return
         }
         // Undo would take back whatever the user did since.
-        guard let last = deletable.popLast(), lastTypedMs <= last.atMs, !hasClicked(last.atMs),
-              insertionService.frontmostBundleID == last.app else {
+        func isUntouched(_ last: (text: String, app: String?, atMs: Int64)) -> Bool {
+            lastTypedMs() <= last.atMs && !hasClicked(last.atMs) && insertionService.frontmostBundleID == last.app
+        }
+        guard let last = deletable.popLast(), isUntouched(last) else {
             deletable = []
             model.flowBarState = .toast("Tap three times right after dictating to delete it")
             return
         }
-        let deleted = await insertionService.deleteInserted(last.text)
+        let deleted = await insertionService.deleteInserted(last.text) { isUntouched(last) }
         if !deleted { deletable = [] }
         guard !Task.isCancelled else { return }
         model.flowBarState = .toast(deleted ? "Deleted. It is still in History." : "Couldn’t delete it here")
@@ -174,12 +173,11 @@ public final class HotkeyCoordinator {
         guard let model else { return }
         switch action {
         case let .startDictation(trigger):
-            if isDictating, !landed { interruptedAtMs = EpochClock.nowMs() }
             isDictating = true
             processingTask?.cancel()
             limit?.cancel()
             limit = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(DictationAudioCapture.bufferCapacitySeconds - 5))
+                try? await Task.sleep(for: .seconds(DictationAudioCapture.bufferCapacitySeconds - 10))
                 if !Task.isCancelled { self?.watchdog.finishDictation() }
             }
             logger.log(.hotkeyState, detail: "start \(trigger.rawValue)")
@@ -191,7 +189,6 @@ public final class HotkeyCoordinator {
         case let .stopDictation(heldMs):
             limit?.cancel()
             landed = false
-            interruptedAtMs = nil
             // Before the task below: a quick second press must find the microphone free.
             endAudioCapture()
             endMeetingPrivateDictation()
@@ -243,7 +240,7 @@ public final class HotkeyCoordinator {
         case .copyLastDictation:
             copyLastDictation()
 
-        case let .deleteLastDictation(lastTypedMs):
+        case .deleteLastDictation:
             isDictating = false
             limit?.cancel()
             cancelAudioCapture()
@@ -251,7 +248,7 @@ public final class HotkeyCoordinator {
             logger.log(.hotkeyState, detail: "delete last")
             model.flowBarState = .idle
             processingTask?.cancel()
-            processingTask = Task { await deleteLast(lastTypedMs: lastTypedMs) }
+            processingTask = Task { await deleteLast() }
         }
     }
 }
