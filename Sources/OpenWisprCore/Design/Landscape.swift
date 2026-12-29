@@ -177,8 +177,9 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
             enableSetNeedsDisplay = !runs
             lastFrame = now
         }
-        // While paused, or between slow frames, scrolling still has to stay attached to the content.
-        if visible { runs ? draw() : (needsDisplay = true) }
+        // While paused, or between slow frames, scrolling still has to stay attached to the content. Also when the
+        // window counts as covered: that can be late, and would leave the picture of the page before.
+        runs ? draw() : (needsDisplay = true)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -258,7 +259,10 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         // Under the sidebar the art is out of focus and richer, as if seen through thick glass.
         // Doing it here keeps the colour that the system's glass greys out.
         bool blurred = u.sidebar > .5 && p.x > \(Int(SidebarView.inset)) && p.x < \(Int(SidebarView.contentStart)) && p.y > \(Int(SidebarView.inset));
-        float soft = blurred ? 34 : 0;
+        // Also behind the list, and paler there, so the hills start where the meeting does.
+        float list = u.sidebar > .5 && p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start ? smoothstep(0.0, 38.0, p.x - \(Int(SidebarView.contentStart))) : 0;
+        bool behindList = u.sidebar > .5 && p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start;
+        float soft = blurred || behindList ? 34 : 0;
         if (v <= .13) return float4(ground + (grain(position.xy) - .5) / 160, 1);
 
         float width = max(1.0, u.size.x / u.scale - u.start);
@@ -273,7 +277,7 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         for (int j = 0; j < 9; j++) {
             float f = j / 8.0;
             int who = j % int(u.people);
-            float spread = .006 + f * .030 + (blurred ? .03 : 0), centre = x + sin(f * 19) * .014;
+            float spread = .006 + f * .030 + (blurred || behindList ? .03 : 0), centre = x + sin(f * 19) * .014;
             float loud = 0; // near ridges are broad, far ones carry the detail
             for (int q = -2; q <= 2; q++)
                 loud += voicesAt(voices, centre + q * spread)[who] * (q == 0 ? .36 : abs(q) == 1 ? .22 : .10);
@@ -287,12 +291,13 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
             float fall = exp(-max(d, 0.0) * mix(2.4, 4.4, f));
             float3 body = day ? mix(ground, voice, fall * .62 * lit) : mix(ground, voice * mix(.80, 1.0, f), fall * .86 * lit);
             c = mix(c, body, inside * mix(.55, .84, f));
-            float rim = blurred ? 0 : inside * exp(-max(d, 0.0) * hero * .30);
+            float rim = blurred || behindList ? 0 : inside * exp(-max(d, 0.0) * hero * .30);
             c = day ? mix(c, float3(1), rim * .75) : c + mix(voice, float3(1), .45) * rim * .62 * lit;
             if (!day) c += .045 * voice * inside * fall * sin(d * 42 + x * 8 + f * 7);
         }
         c = mix(ground, c, smoothstep(.13, .44, v)); // clear ground for the title
         if (blurred) c = clamp(mix(float3(dot(c, float3(.213, .715, .072))), c, 1 + .6 * smoothstep(.13, .44, v)), 0.0, 1.0);
+        c = mix(c, ground, list * .72);
         return float4(c + (grain(position.xy) - .5) / 160, 1);
     }
     """

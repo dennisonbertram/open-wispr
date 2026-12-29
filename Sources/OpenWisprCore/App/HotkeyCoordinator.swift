@@ -169,6 +169,8 @@ public final class HotkeyCoordinator {
 
     // MARK: - Action handling
 
+    private var toldBlockedAt = Date.distantPast
+
     private func handle(_ action: HotkeyAction) {
         guard let model else { return }
         switch action {
@@ -227,6 +229,14 @@ public final class HotkeyCoordinator {
             cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
             model.flowBarState = .toast("Hold the key to speak, or tap it twice")
+
+        case .blockedBySecureInput:
+            // Not over a dictation that is still being written, and not at every press while a password is typed.
+            guard !isDictating, Date().timeIntervalSince(toldBlockedAt) > 20 else { return }
+            toldBlockedAt = Date()
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            let name = (session?["kCGSSessionSecureInputPID"] as? pid_t).flatMap { NSRunningApplication(processIdentifier: $0)?.localizedName }
+            model.flowBarState = .toast("\(name ?? "Another app") is blocking the dictation key, as password fields do. Click another field.")
 
         case let .cancelDictation(reason):
             isDictating = false

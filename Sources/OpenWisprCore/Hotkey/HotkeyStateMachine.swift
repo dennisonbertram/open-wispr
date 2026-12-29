@@ -279,7 +279,7 @@ public struct HotkeyEventProcessor: Sendable {
                 return HotkeyDispatch()
             }
             if secureInputEnabled {
-                let actions = stateMachine.cancel(reason: .secureInput, atMs: atMs)
+                let actions = stateMachine.cancel(reason: .secureInput, atMs: atMs) + [.blockedBySecureInput]
                 return HotkeyDispatch(actions: actions, shouldReenableTap: false, consumeEvent: false)
             }
             let actions = stateMachine.handleKeyDown(key, atMs: atMs)

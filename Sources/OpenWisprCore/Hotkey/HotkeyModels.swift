@@ -145,6 +145,8 @@ public enum HotkeyAction: Equatable, Sendable {
     case cancelDictation(reason: HotkeyCancelReason)
     case shortTapIgnored(heldMs: Int64)
     case copyLastDictation
+    /// The key was pressed while an app has a password field open, which hides the keyboard from other apps.
+    case blockedBySecureInput
     /// Three quick taps.
     case deleteLastDictation
 }

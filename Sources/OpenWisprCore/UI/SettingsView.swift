@@ -59,9 +59,9 @@ public struct SettingsView: View {
         .hairlineForm()
         .navigationTitle("Settings")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            WindowTools {
                 Button("Setup & Permissions", systemImage: "checklist") { actions.openOnboarding() }
-                    .labelStyle(.titleAndIcon)
+                    .buttonStyle(ToolButtonStyle())
                     .accessibilityLabel("Open setup and permissions")
             }
         }
@@ -126,6 +126,7 @@ public struct SettingsView: View {
                         Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
                             .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
                         Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
+                            .fixedSize()
                             .accessibilityLabel("Restart OpenWispr to apply permissions")
                     }
                 }
