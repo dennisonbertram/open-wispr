@@ -189,7 +189,7 @@ public enum SchemaV1 {
 
 public enum SchemaMigrations {
     /// Latest schema version shipped by this build.
-    public static let currentVersion = 4
+    public static let currentVersion = 5
 
     public static let all: [SchemaMigration] = [
         SchemaMigration(version: SchemaV1.version, name: "v1_initial") { db in
@@ -217,6 +217,39 @@ public enum SchemaMigrations {
                 you BLOB NOT NULL,
                 remote BLOB NOT NULL
             )
+            """)
+        },
+        SchemaMigration(version: 5, name: "v5_passages_and_chat") { db in
+            // One entry for each spoken passage. The text itself stays in `turns`.
+            // After a VACUUM, which can renumber `turns`, this index needs a 'rebuild'.
+            try db.execute(sql: """
+            CREATE VIRTUAL TABLE turns_fts USING fts5(
+                speaker_name, text, content = 'turns', content_rowid = 'rowid', tokenize = 'porter unicode61'
+            );
+            CREATE TRIGGER turns_fts_ai AFTER INSERT ON turns BEGIN
+                INSERT INTO turns_fts(rowid, speaker_name, text) VALUES (NEW.rowid, NEW.speaker_name, NEW.text);
+            END;
+            CREATE TRIGGER turns_fts_ad AFTER DELETE ON turns BEGIN
+                INSERT INTO turns_fts(turns_fts, rowid, speaker_name, text) VALUES ('delete', OLD.rowid, OLD.speaker_name, OLD.text);
+            END;
+            CREATE TRIGGER turns_fts_au AFTER UPDATE ON turns BEGIN
+                INSERT INTO turns_fts(turns_fts, rowid, speaker_name, text) VALUES ('delete', OLD.rowid, OLD.speaker_name, OLD.text);
+                INSERT INTO turns_fts(rowid, speaker_name, text) VALUES (NEW.rowid, NEW.speaker_name, NEW.text);
+            END;
+            INSERT INTO turns_fts(turns_fts) VALUES ('rebuild');
+            """)
+            // Questions and answers. Without a meeting they belong to the Ask page.
+            try db.execute(sql: """
+            CREATE TABLE chat_messages (
+                id TEXT PRIMARY KEY NOT NULL,
+                meeting_id TEXT REFERENCES meetings(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK(role IN ('question', 'answer')),
+                text TEXT NOT NULL,
+                sources_json TEXT,
+                meeting_ids TEXT,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX idx_chat_messages ON chat_messages(meeting_id, created_at);
             """)
         }
     ]

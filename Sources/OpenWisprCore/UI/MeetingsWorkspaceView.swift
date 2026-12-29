@@ -3,6 +3,7 @@ import SwiftUI
 public enum MeetingDetailTab: String, Sendable {
     case summary
     case transcript
+    case ask
 }
 
 /// `VIEW-04` — Meetings Workspace: recovery banners, `⌘K` FTS5 toolbar search and
@@ -69,7 +70,9 @@ public struct MeetingsWorkspaceView: View {
                 performSearch()
                 if model.selectedMeetingID == nil { model.selectMeeting(results.hits.first?.meeting.id) }
                 hasLoaded = true
+                showRequestedPassage()
             }
+            .onChange(of: model.requestedPassage) { _, _ in showRequestedPassage() }
             .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection(); showMatchInOpenMeeting() }
             .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
@@ -278,6 +281,20 @@ public struct MeetingsWorkspaceView: View {
         return MeetingSearchResultSet(hits: filtered, query: model.searchQuery, platform: model.platformFilter)
     }
 
+    /// A source clicked under an answer on the Ask page.
+    private func showRequestedPassage() {
+        guard let passage = model.requestedPassage else { return }
+        model.requestedPassage = nil
+        // A search or filter could be hiding the meeting.
+        model.searchQuery = ""
+        model.platformFilter = nil
+        performSearch()
+        model.selectMeeting(passage.meetingID)
+        detailTab = passage.isSummary ? .summary : .transcript
+        let turns = (try? model.database?.turns(meetingID: passage.meetingID)) ?? []
+        highlightedTurnID = passage.isSummary ? nil : passage.row(in: turns)
+    }
+
     private func validateSelection() {
         if let selected = model.selectedMeetingID, !results.meetingIDs.contains(selected) {
             model.selectMeeting(nil)
@@ -288,6 +305,8 @@ public struct MeetingsWorkspaceView: View {
     /// A meeting that is already open gets no selection change when it matches a
     /// search, so jump to its match here.
     private func showMatchInOpenMeeting() {
+        // Without a search there is no match, and clearing one must not undo a jump to an answer's source.
+        guard !model.searchQuery.isEmpty else { return }
         let turnID = results.hits.first { $0.meeting.id == model.selectedMeetingID }?.matchedTurnID
         highlightedTurnID = turnID
         if turnID != nil { detailTab = .transcript }
