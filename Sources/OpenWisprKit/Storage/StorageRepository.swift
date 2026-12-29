@@ -128,15 +128,16 @@ public extension DatabaseManager {
     func deleteMeeting(id: String, audioRootDirectory: URL? = nil) throws {
         let meeting = try meeting(id: id)
         try dbPool.write { db in
-            // Answers on the Ask page quote what was said, so those that cite this meeting go with it, with their questions.
-            let cites = "\"meetingID\":\"\(id)\""
+            // An answer can repeat anything the model was given, so it goes with each of those meetings,
+            // and its question with it.
+            let used = "EXISTS (SELECT 1 FROM json_each(a.meeting_ids) WHERE value = ?)"
             try db.execute(sql: """
             DELETE FROM chat_messages WHERE rowid IN (
-                SELECT (SELECT MAX(q.rowid) FROM chat_messages q WHERE q.meeting_id IS NULL AND q.role = 'question' AND q.rowid < a.rowid)
-                FROM chat_messages a WHERE a.meeting_id IS NULL AND instr(a.sources_json, ?) > 0
+                SELECT (SELECT MAX(q.rowid) FROM chat_messages q WHERE q.meeting_id IS a.meeting_id AND q.role = 'question' AND q.rowid < a.rowid)
+                FROM chat_messages a WHERE \(used)
             )
-            """, arguments: [cites])
-            try db.execute(sql: "DELETE FROM chat_messages WHERE meeting_id IS NULL AND instr(sources_json, ?) > 0", arguments: [cites])
+            """, arguments: [id])
+            try db.execute(sql: "DELETE FROM chat_messages AS a WHERE \(used)", arguments: [id])
             try db.execute(sql: "DELETE FROM meetings WHERE id = ?", arguments: [id])
         }
         if let meeting, let audioDir = meeting.audioDir, !audioDir.isEmpty {

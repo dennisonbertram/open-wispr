@@ -464,8 +464,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
         actions.waitForModelLoading = { [weak self] in
             self?.hotkeyCoordinator?.stop() // No new dictation can start another load.
-            self?.model?.chat.stop()
+            // No new question either. Nothing may still be reading the model files when they are removed.
+            self?.model?.chat.modelAccess = { nil }
+            await self?.model?.chat.stopAndWait()
             await self?.modelPreparation?.value
+            await self?.qwenCleaner?.waitForLoad()
         }
         actions.prepareForWipe = { [weak self] in
             self?.prepareForWipe()

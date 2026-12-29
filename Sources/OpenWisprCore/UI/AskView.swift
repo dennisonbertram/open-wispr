@@ -117,7 +117,7 @@ struct ChatThread: View {
         .onChange(of: model.onboardingPresented) { _, _ in hasModel = chat.modelAccess() != nil }
         .onChange(of: messages.last?.id) { old, _ in
             // Never speaks while the microphone is open.
-            guard old != nil, let last = messages.last, last.role == .answer, model.flowBarState == .idle else { return }
+            guard old != nil, let last = messages.last, last.role == .answer, !model.isMicrophoneInUse else { return }
             AccessibilityAnnouncer.post(last.text)
         }
     }
@@ -224,12 +224,20 @@ struct ChatThread: View {
 
     @ViewBuilder
     private var status: some View {
+        if let problem = chat.problem(meetingID: meetingID) {
+            Text(problem)
+                .font(EditorialPaper.body)
+                .foregroundStyle(EditorialPaper.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         switch chat.phase(meetingID: meetingID) {
         case .loadingModel: progress("Loading the model")
         case .answering: progress("Answering")
         case .stopped: retry("Stopped")
         case let .failed(reason): retry("Couldn’t answer: \(reason)")
-        case .needsModel: setupNotice
+        case .needsModel:
+            // The download may have finished since the question was asked.
+            if hasModel { retry("The model is ready") } else { setupNotice }
         case nil: EmptyView()
         }
     }
@@ -280,6 +288,9 @@ struct ChatField: View {
                 .readablePrompt(prompt, isVisible: draft.isEmpty, font: .system(size: 15))
                 .focused($isFocused)
                 .onSubmit(send)
+                .onChange(of: draft) { _, text in
+                    if text.count > NotesAnswerer.maxQuestionLength { draft = String(text.prefix(NotesAnswerer.maxQuestionLength)) }
+                }
                 .onExitCommand { if isAnswering { chat.stop() } }
                 .accessibilityLabel(prompt)
             Group {
@@ -307,8 +318,7 @@ struct ChatField: View {
     }
 
     private func send() {
-        guard canSend else { return }
-        chat.ask(draft, meetingID: meetingID)
+        guard canSend, chat.ask(draft, meetingID: meetingID) else { return }
         draft = ""
     }
 }

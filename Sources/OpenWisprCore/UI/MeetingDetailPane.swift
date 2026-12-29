@@ -315,8 +315,8 @@ struct MeetingDetailPane: View {
             ) { source in
                 guard !source.isSummary else { return tab = .summary }
                 tab = .transcript
-                // The row does not exist until the transcript is showing. A rebuilt transcript has new rows.
-                let id = turns.contains { $0.id == source.turnID } ? source.turnID : turns.last { $0.startMs <= source.startMs }?.id
+                // The row does not exist until the transcript is showing.
+                let id = source.row(in: turns)
                 DispatchQueue.main.async {
                     activeHighlightID = id
                     withAnimation { proxy.scrollTo(id, anchor: .center) }

@@ -246,6 +246,7 @@ public enum SchemaMigrations {
                 role TEXT NOT NULL CHECK(role IN ('question', 'answer')),
                 text TEXT NOT NULL,
                 sources_json TEXT,
+                meeting_ids TEXT,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX idx_chat_messages ON chat_messages(meeting_id, created_at);

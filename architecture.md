@@ -74,7 +74,7 @@ Database path: `~/Library/Application Support/OpenWispr/openwispr.sqlite` (never
 - **`ignored_apps`**: `bundle_id TEXT PK`, `created_at INTEGER NOT NULL` (persists `"Ignore App"` dismissals from `VIEW-02`).
 - **`meetings_fts` (`VIRTUAL TABLE USING fts5`, `tokenize = 'unicode61'`)**: Indexes `meeting_id UNINDEXED`, `title`, `summary_text`, `speaker_names`, `transcript_text`, synchronized via `AFTER INSERT/UPDATE/DELETE` triggers on `meetings` and `turns` (rebuilding the meeting's FTS row from `meetings` + aggregated `turns`). Search queries escape user tokens in double quotes to prevent FTS5 syntax errors on `C++`/`OR`/`-`.
 - **`turns_fts` (FTS5 over `turns`, `porter unicode61`)**: one entry for each spoken passage, kept current by triggers.
-- **`chat_messages`**: `id`, `meeting_id` (NULL on the Ask page, deleted with its meeting), `role` (`question`|`answer`), `text`, `sources_json`, `created_at`. Kept until the user deletes it. Deleting a meeting also removes the Ask answers that cite it.
+- **`chat_messages`**: `id`, `meeting_id` (NULL on the Ask page, deleted with its meeting), `role` (`question`|`answer`), `text`, `sources_json`, `meeting_ids`, `created_at`. Kept until the user deletes it. Deleting a meeting also removes every answer whose prompt held its words, cited or not, with its question.
 
 ### Retention & Deletion
 - Raw meeting audio (`~/Library/Application Support/OpenWispr/audio/<meeting_id>/`) auto-purges after `14 days` by default (configurable to `immediate` or `forever`) via a launch/daily local cleanup task; `audio_deleted_at` is stamped while SQLite transcripts remain intact.

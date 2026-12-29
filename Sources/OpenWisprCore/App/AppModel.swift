@@ -54,6 +54,8 @@ public final class AppModel: ObservableObject {
     @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
+    /// A dictation or a meeting recording has the microphone, so nothing should be spoken aloud.
+    public var isMicrophoneInUse: Bool { flowBarState != .idle || isRecordingMeeting }
     /// Loudness of the meeting being recorded.
     public var liveLevels: () -> VoiceLevels = { VoiceLevels() }
     public var lastDictation: String? { dictations.first?.text }

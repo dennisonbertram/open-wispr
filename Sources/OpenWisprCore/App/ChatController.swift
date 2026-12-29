@@ -38,6 +38,8 @@ public final class ChatController: ObservableObject {
     }
 
     @Published public private(set) var state: State?
+    /// A save or a deletion that did not work, and the conversation it happened in.
+    @Published private var problem: (meetingID: String?, text: String)?
     /// Goes up whenever a conversation changes on disk.
     @Published public private(set) var revision = 0
 
@@ -56,21 +58,29 @@ public final class ChatController: ObservableObject {
         state.flatMap { $0.meetingID == meetingID ? $0.phase : nil }
     }
 
+    public func problem(meetingID: String?) -> String? {
+        problem.flatMap { $0.meetingID == meetingID ? $0.text : nil }
+    }
+
     public func messages(meetingID: String?) -> [ChatMessage] {
         (try? database?.chatMessages(meetingID: meetingID)) ?? []
     }
 
-    public func ask(_ question: String, meetingID: String?) {
-        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, !isBusy, let database else { return }
+    /// False when the question was not saved, so the field keeps it.
+    @discardableResult
+    public func ask(_ question: String, meetingID: String?) -> Bool {
+        let question = String(question.trimmingCharacters(in: .whitespacesAndNewlines).prefix(NotesAnswerer.maxQuestionLength))
+        guard !question.isEmpty, !isBusy, let database else { return false }
         do {
             try database.appendChatMessage(ChatMessage(meetingID: meetingID, role: .question, text: question))
         } catch {
-            state = State(meetingID: meetingID, phase: .failed("Couldn’t save your question."))
-            return
+            problem = (meetingID, "Couldn’t save your question")
+            return false
         }
+        problem = nil
         revision += 1
         answerLast(meetingID: meetingID)
+        return true
     }
 
     /// Answers the newest question of a conversation. Also what Try Again does.
@@ -86,12 +96,14 @@ public final class ChatController: ObservableObject {
         // The exchange before this question, for follow-ups.
         var previous: (question: String, answer: NotesAnswer)?
         if last >= 2, history[last - 1].role == .answer, history[last - 2].role == .question {
-            previous = (history[last - 2].text, NotesAnswer(text: history[last - 1].text, sources: history[last - 1].sources))
+            previous = (history[last - 2].text, NotesAnswer(text: history[last - 1].text, sources: history[last - 1].sources,
+                                                               meetingIDs: history[last - 1].meetingIDs))
         }
         state = State(meetingID: meetingID, phase: .answering)
         task = Task { [weak self, previous] in
             do {
                 if await access.needsLoading() {
+                    try Task.checkCancellation()
                     self?.set(.loadingModel, meetingID: meetingID)
                     try await access.load()
                 }
@@ -100,7 +112,8 @@ public final class ChatController: ObservableObject {
                 let answer = try await NotesAnswerer(database: database, generator: access.generator)
                     .answer(question, meetingID: meetingID, previous: previous)
                 try Task.checkCancellation()
-                try database.appendChatMessage(ChatMessage(meetingID: meetingID, role: .answer, text: answer.text, sources: answer.sources))
+                try database.appendChatMessage(ChatMessage(meetingID: meetingID, role: .answer, text: answer.text, sources: answer.sources,
+                                                           meetingIDs: answer.meetingIDs))
                 self?.state = nil
                 self?.revision += 1
             } catch {
@@ -122,12 +135,25 @@ public final class ChatController: ObservableObject {
         state = State(meetingID: meetingID, phase: .stopped)
     }
 
+    /// Stops and returns once nothing is left running, including a model load that had started.
+    public func stopAndWait() async {
+        stop()
+        await task?.value
+    }
+
     public func delete(meetingID: String?) {
+        do {
+            try database?.deleteConversation(meetingID: meetingID)
+        } catch {
+            problem = (meetingID, "Couldn’t delete the conversation")
+            return
+        }
+        // The answer is saved on this actor, so it cannot slip in between the deletion and here.
         if state?.meetingID == meetingID {
             task?.cancel()
             state = nil
         }
-        try? database?.deleteConversation(meetingID: meetingID)
+        problem = nil
         revision += 1
     }
 

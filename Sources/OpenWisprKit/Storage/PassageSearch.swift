@@ -14,6 +14,12 @@ public struct Passage: Codable, Equatable, Sendable, Identifiable {
     public var text: String
 
     public var id: String { turnID }
+
+    /// The row of a transcript that holds this passage. A transcript that was rebuilt has new rows,
+    /// so it falls back to the one being spoken at that time.
+    public func row(in turns: [Turn]) -> String? {
+        turns.contains { $0.id == turnID } ? turnID : (turns.last { $0.startMs <= startMs } ?? turns.first)?.id
+    }
 }
 
 public extension DatabaseManager {

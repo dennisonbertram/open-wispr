@@ -285,7 +285,8 @@ public struct MeetingsWorkspaceView: View {
         performSearch()
         model.selectMeeting(passage.meetingID)
         detailTab = passage.isSummary ? .summary : .transcript
-        highlightedTurnID = passage.isSummary ? nil : passage.turnID
+        let turns = (try? model.database?.turns(meetingID: passage.meetingID)) ?? []
+        highlightedTurnID = passage.isSummary ? nil : passage.row(in: turns)
     }
 
     private func validateSelection() {
