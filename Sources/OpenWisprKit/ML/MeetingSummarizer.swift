@@ -300,17 +300,19 @@ struct MeetingNote: Equatable {
 
     /// Lines without a time are left out: they were not taken from the transcript.
     static func parse(_ raw: String) -> [MeetingNote] {
-        raw.split(whereSeparator: \.isNewline).compactMap { line in
-            guard let (_, kind, minutes, seconds, rest) = line.wholeMatch(
-                of: /[\s\-*•`]*(TASK|DECISION)\s*\|\s*\[?((?:\d{1,2}:)?\d{1,3}):([0-5]\d)\]?\s*\|(.+)/
-            )?.output else { return nil }
-            let startMs = (minutes.split(separator: ":").reduce(0) { $0 * 60 + (Int64($1) ?? 0) } * 60 + (Int64(seconds) ?? 0)) * 1000
-            let isTask = kind == "TASK"
-            let fields = rest.split(separator: "|", maxSplits: isTask ? 1 : 0, omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-            guard fields.count == (isTask ? 2 : 1), !fields.contains("") else { return nil }
-            return MeetingNote(isTask: isTask, startMs: startMs, owner: isTask ? fields[0] : nil, text: fields[fields.count - 1])
-        }
+        raw.split(whereSeparator: \.isNewline).compactMap { parse(line: String($0)) }
+    }
+
+    private static func parse(line: String) -> MeetingNote? {
+        let pattern = /[\s\-*•`]*(TASK|DECISION)\s*\|\s*\[?((?:\d{1,2}:)?\d{1,3}:[0-5]\d)\]?\s*\|(.+)/
+        guard let match = line.wholeMatch(of: pattern) else { return nil }
+        let isTask: Bool = match.1 == "TASK"
+        var seconds: Int64 = 0
+        for part in match.2.split(separator: ":") { seconds = seconds * 60 + (Int64(part) ?? 0) }
+        let parts = match.3.split(separator: "|", maxSplits: isTask ? 1 : 0, omittingEmptySubsequences: false)
+        let fields: [String] = parts.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.count == (isTask ? 2 : 1), !fields.contains(""), let text = fields.last else { return nil }
+        return MeetingNote(isTask: isTask, startMs: seconds * 1000, owner: isTask ? fields[0] : nil, text: text)
     }
 
     /// Shares a longer word or a number with the lines around its time. The model sometimes copies the example.
