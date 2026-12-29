@@ -49,7 +49,7 @@ struct MeetingEndedView: View {
                 .accessibilityElement(children: .combine)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 14) {
                     if let summary, !summary.isEmpty {
                         section("Key Topics", summary.topics)
                         section("Decisions", summary.decisions)
