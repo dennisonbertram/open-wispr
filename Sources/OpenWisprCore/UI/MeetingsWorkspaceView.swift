@@ -101,10 +101,11 @@ public struct MeetingsWorkspaceView: View {
                     .accessibilityLabel("Stop recording meeting")
             } else if !model.pendant.isStarting {
                 if model.pendant.nearby {
-                    Button("Omi", systemImage: "dot.radiowaves.left.and.right") { actions.startOmiRecording() }
-                        .buttonStyle(ToolButtonStyle())
-                        .help("Record a meeting with your Omi pendant as the microphone")
-                        .accessibilityLabel("Record with Omi")
+                    ToolGroup {
+                        Button("Record with Omi", systemImage: "dot.radiowaves.left.and.right") { actions.startOmiRecording() }
+                            .help("Record a meeting with your Omi pendant as the microphone")
+                    }
+                    .buttonStyle(ToolIconStyle())
                 }
                 Button("Record", systemImage: "record.circle") { actions.startRecording() }
                     .buttonStyle(ToolButtonStyle(fill: EditorialPaper.brandFill))

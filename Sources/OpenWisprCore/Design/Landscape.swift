@@ -261,7 +261,7 @@ private final class LandscapeMetalView: MTKView, MTKViewDelegate {
         bool blurred = u.sidebar > .5 && p.x > \(Int(SidebarView.inset)) && p.x < \(Int(SidebarView.contentStart)) && p.y > \(Int(SidebarView.inset));
         // Also behind the list, and paler there, so the hills start where the meeting does.
         float list = u.sidebar > .5 && p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start ? smoothstep(0.0, 38.0, p.x - \(Int(SidebarView.contentStart))) : 0;
-        bool behindList = u.sidebar > .5 && p.x < u.start && !blurred;
+        bool behindList = u.sidebar > .5 && p.x >= \(Int(SidebarView.contentStart)) && p.x < u.start;
         float soft = blurred || behindList ? 34 : 0;
         if (v <= .13) return float4(ground + (grain(position.xy) - .5) / 160, 1);
 
