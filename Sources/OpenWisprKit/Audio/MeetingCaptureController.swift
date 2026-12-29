@@ -35,8 +35,8 @@ public enum MeetingCaptureEvent: Equatable, Sendable {
     case draftTurnsTranscribed(meetingID: String, count: Int)
     case lowDiskWarning(availableBytes: Int64)
     case stoppedLowDisk(availableBytes: Int64)
-    case silentZeroDetected
-    case silentZeroCleared
+    case microphoneSilent
+    case microphoneHeard
     case privateDictationBegan(atMs: Int64)
     case privateDictationEnded(pauseMs: Int64, markerInserted: Bool)
     case interruptedForSleep
@@ -58,7 +58,7 @@ public enum MeetingCaptureError: Error, Equatable, LocalizedError, Sendable {
 
 /// Core meeting-capture coordinator (`REQ-008`–`REQ-010`):
 /// incremental 16 kHz CAF chunking, 5-second SQLite WAL draft-turn flushes,
-/// 30-second disk-space polling (`ENOSPC` protection), bit-exact silent-zero TCC
+/// 30-second disk-space polling (`ENOSPC` protection), silent-microphone
 /// detection, sleep/wake interruption, SIGKILL recovery, and mid-meeting private
 /// `fn` dictation that mutes the `You` channel and logs `[Dictation pause — Xs]`.
 public final class MeetingCaptureController: @unchecked Sendable {
@@ -66,7 +66,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     public static let diskCheckIntervalMs: Int64 = 30_000
     public static let lowDiskWarnBytes: Int64 = 300_000_000
     public static let lowDiskStopBytes: Int64 = 100_000_000
-    public static let silentZeroThresholdMs: Int64 = 10_000
+    public static let microphoneSilentAfterMs: Int64 = 10_000
     public static let privateMarkerThresholdMs: Int64 = 400
     public static let cafChunkRotationMs: Int64 = 5000
 
@@ -83,9 +83,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
         var remoteWindowSamples: [Float] = []
         var micMuted = false
         var privateDictationStartMs: Int64?
-        var silentZeroStartMs: Int64?
-        var silentZeroWarning = false
-        var targetRunningOutput = false
+        var microphoneSilentSinceMs: Int64?
+        var microphoneIsSilent = false
         var diskWarning: String?
         var eventHandler: (@Sendable (MeetingCaptureEvent) -> Void)?
         var events: [MeetingCaptureEvent] = []
@@ -189,7 +188,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
     public var isRecording: Bool { stateLock.withLock { $0.state.isRecording } }
     public var activeMeetingID: String? { stateLock.withLock { $0.meeting?.id } }
     public var isMicMutedForPrivateDictation: Bool { stateLock.withLock { $0.micMuted } }
-    public var silentZeroWarning: Bool { stateLock.withLock { $0.silentZeroWarning } }
+    public var microphoneIsSilent: Bool { stateLock.withLock { $0.microphoneIsSilent } }
     public var diskWarning: String? { stateLock.withLock { $0.diskWarning } }
     public var activeAudioDirectory: URL? {
         stateLock.withLock { $0.meeting?.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) } }
@@ -247,9 +246,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
             liveLevels.withLock { $0 = VoiceLevels() }
             state.micMuted = false
             state.privateDictationStartMs = nil
-            state.silentZeroStartMs = nil
-            state.silentZeroWarning = false
-            state.targetRunningOutput = false
+            state.microphoneSilentSinceMs = nil
+            state.microphoneIsSilent = false
             state.diskWarning = nil
             state.events.append(.started(meetingID: id))
             return created
@@ -283,8 +281,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.store = nil
             state.micMuted = false
             state.privateDictationStartMs = nil
-            state.silentZeroStartMs = nil
-            state.silentZeroWarning = false
+            state.microphoneSilentSinceMs = nil
+            state.microphoneIsSilent = false
             state.lastDraftTurnAtMs = now
             state.youFramesSinceFlush = 0
             state.remoteFramesSinceFlush = 0
@@ -335,8 +333,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
 
     // MARK: - Audio ingestion
 
-    /// Appends `You` channel samples. While private dictation is active the meeting
-    /// `You` channel is muted and these frames are dropped (D-06).
+    /// Appends `You` channel samples and watches for exact zeros: a working microphone always hears some noise.
+    /// While private dictation is active the meeting `You` channel is muted and these frames are dropped (D-06).
     public func appendYou(_ samples: [Float], atMs: Int64? = nil) {
         guard !samples.isEmpty else { return }
         let now = atMs ?? clock()
@@ -354,14 +352,34 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 state.youFramesSinceFlush += Int64(samples.count)
                 state.youWindowSamples.append(contentsOf: samples)
                 liveLevels.withLock { $0.append(samples, channel: .you) }
+                // A pendant that is out of reach is filled up with silence, and has its own warning.
+                let bitExactZero = state.meeting?.platformValue != .omi && samples.allSatisfy { $0 == 0 }
+                if bitExactZero {
+                    if state.microphoneSilentSinceMs == nil {
+                        state.microphoneSilentSinceMs = now
+                    }
+                    if !state.microphoneIsSilent,
+                       let start = state.microphoneSilentSinceMs,
+                       now - start >= Self.microphoneSilentAfterMs {
+                        state.microphoneIsSilent = true
+                        state.events.append(.microphoneSilent)
+                        logger.log(.meeting, detail: "microphone silent")
+                    }
+                } else if state.microphoneIsSilent || state.microphoneSilentSinceMs != nil {
+                    let hadWarning = state.microphoneIsSilent
+                    state.microphoneSilentSinceMs = nil
+                    state.microphoneIsSilent = false
+                    if hadWarning {
+                        state.events.append(.microphoneHeard)
+                    }
+                }
             }
             tickLocked(state: &state, atMs: now)
         }
         flushEvents()
     }
 
-    /// Appends `Remote` Process Tap samples and watches for bit-exact `0.0` buffers
-    /// while the target process is still playing output (silent TCC denial, REQ-008).
+    /// Appends `Remote` Process Tap samples. They are exact zeros whenever nobody else speaks, so silence here says nothing.
     public func appendRemote(_ samples: [Float], atMs: Int64? = nil) {
         guard !samples.isEmpty else { return }
         let now = atMs ?? clock()
@@ -372,40 +390,9 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.remoteWindowSamples.append(contentsOf: samples)
             liveLevels.withLock { $0.append(samples, channel: .remote) }
 
-            let bitExactZero = samples.allSatisfy { $0 == 0 }
-            if state.targetRunningOutput && bitExactZero {
-                if state.silentZeroStartMs == nil {
-                    state.silentZeroStartMs = now
-                }
-                if !state.silentZeroWarning,
-                   let start = state.silentZeroStartMs,
-                   now - start >= Self.silentZeroThresholdMs {
-                    state.silentZeroWarning = true
-                    state.events.append(.silentZeroDetected)
-                    logger.log(.meeting, detail: "silent zero detected")
-                }
-            } else if state.silentZeroWarning || state.silentZeroStartMs != nil {
-                let hadWarning = state.silentZeroWarning
-                state.silentZeroStartMs = nil
-                state.silentZeroWarning = false
-                if hadWarning {
-                    state.events.append(.silentZeroCleared)
-                }
-            }
             tickLocked(state: &state, atMs: now)
         }
         flushEvents()
-    }
-
-    /// Reflects `kAudioProcessPropertyIsRunningOutput` for the detected call process.
-    public func setTargetProcessRunningOutput(_ running: Bool) {
-        stateLock.withLock { state in
-            state.targetRunningOutput = running
-            if !running {
-                state.silentZeroStartMs = nil
-                state.silentZeroWarning = false
-            }
-        }
     }
 
     private func tickLocked(state: inout State, atMs now: Int64) {
@@ -545,6 +532,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             guard case .recording = state.state, !state.micMuted else { return }
             flushDraftTurnsLocked(state: &state, atMs: now, force: true)
             state.micMuted = true
+            if !state.microphoneIsSilent { state.microphoneSilentSinceMs = nil }
             state.privateDictationStartMs = now
             state.events.append(.privateDictationBegan(atMs: now))
             logger.log(.meeting, detail: "private dictation began")
@@ -641,8 +629,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
             liveLevels.withLock { $0 = VoiceLevels() }
             state.micMuted = false
             state.privateDictationStartMs = nil
-            state.silentZeroStartMs = nil
-            state.silentZeroWarning = false
+            state.microphoneSilentSinceMs = nil
+            state.microphoneIsSilent = false
             state.events.append(.started(meetingID: meetingID))
             logger.log(.meeting, detail: "resumed interrupted meeting")
             return result

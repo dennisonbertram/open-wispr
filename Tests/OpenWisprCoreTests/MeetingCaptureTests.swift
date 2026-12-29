@@ -284,47 +284,68 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(lowController.diskWarning?.contains("transcript is intact") == true)
     }
 
-    // MARK: - Silent-zero TCC detection (REQ-008)
+    // MARK: - Silent microphone
 
-    func testSilentZeroTCCDetectionPreservesYouChannelAndClearsOnAudio() throws {
+    func testSilentMicrophoneIsReportedButSilentCallIsNot() throws {
         let root = try makeTempDirectory()
         let db = try makeDatabase(in: root)
         let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
         let recorder = EventRecorder()
         controller.setEventHandler(recorder.handler)
+        _ = try controller.startMeeting(platform: .googleMeet, title: "Call", atMs: 0)
 
-        let meeting = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0)
-        controller.setTargetProcessRunningOutput(true)
+        for second in 0...30 {
+            controller.appendRemote([0, 0], atMs: Int64(second) * 1000)
+            controller.appendYou([0.001], atMs: Int64(second) * 1000)
+        }
+        XCTAssertFalse(controller.microphoneIsSilent, "Nobody else speaking is normal")
 
-        controller.appendRemote([0, 0, 0], atMs: 0)
-        XCTAssertFalse(controller.silentZeroWarning)
-        controller.appendRemote([0, 0], atMs: 9000)
-        XCTAssertFalse(controller.silentZeroWarning, "Under 10 s of bit-exact zeros must not raise the warning")
-        controller.appendYou([0.5], atMs: 9500)
-        controller.appendRemote([0, 0], atMs: 10_000)
-        XCTAssertTrue(controller.silentZeroWarning)
-        XCTAssertTrue(recorder.contains(.silentZeroDetected))
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 1, "You capture must be preserved")
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 7)
+        controller.appendYou([0, 0], atMs: 31_000)
+        controller.appendYou([0, 0], atMs: 40_999)
+        XCTAssertFalse(controller.microphoneIsSilent)
+        controller.appendYou([0, 0], atMs: 41_000)
+        XCTAssertTrue(controller.microphoneIsSilent)
+        XCTAssertTrue(recorder.contains(.microphoneSilent))
+        controller.appendYou([0.1], atMs: 42_000)
+        XCTAssertFalse(controller.microphoneIsSilent)
+        XCTAssertTrue(recorder.contains(.microphoneHeard))
 
-        // Non-zero remote audio clears the warning and resets the timer.
-        controller.appendRemote([0.1], atMs: 11_000)
-        XCTAssertFalse(controller.silentZeroWarning)
-        XCTAssertTrue(recorder.contains(.silentZeroCleared))
-        controller.appendRemote([0], atMs: 12_000)
-        controller.appendRemote([0], atMs: 21_999)
-        XCTAssertFalse(controller.silentZeroWarning)
-        controller.appendRemote([0], atMs: 22_000)
-        XCTAssertTrue(controller.silentZeroWarning)
+        // Private dictation takes the microphone away for a while.
+        controller.appendYou([0, 0], atMs: 43_000)
+        controller.beginPrivateDictation(atMs: 43_100)
+        controller.endPrivateDictation(atMs: 60_000)
+        controller.appendYou([0, 0], atMs: 60_100)
+        XCTAssertFalse(controller.microphoneIsSilent)
+    }
 
-        // Without RunningOutput == 1, zeros never trigger the silent-zero warning.
-        let root2 = try makeTempDirectory()
-        let db2 = try makeDatabase(in: root2)
-        let controller2 = makeController(database: db2, root: root2, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
-        _ = try controller2.startMeeting(platform: .zoom, title: "Output off", atMs: 0)
-        controller2.appendRemote([0], atMs: 0)
-        controller2.appendRemote([0], atMs: 20_000)
-        XCTAssertFalse(controller2.silentZeroWarning)
+    func testMicrophoneWithManyChannelsIsNotSilent() throws {
+        let mono = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false))
+        for channels in [1, 2, 3, 9] as [AVAudioChannelCount] {
+            let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels))
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, interleaved: false, channelLayout: layout)
+            let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+            input.frameLength = 4800
+            // Only on the last channel, like a microphone in the last socket of an audio interface.
+            for channel in 0..<Int(channels) {
+                for frame in 0..<4800 { input.floatChannelData![channel][frame] = channel == Int(channels) - 1 ? sin(Float(frame) / 20) * 0.5 : 0 }
+            }
+            let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 4800))
+            let converter = try XCTUnwrap(AVAudioConverter(from: format.oneChannel, to: mono))
+            nonisolated(unsafe) var next: AVAudioPCMBuffer? = input.oneChannel(voiceProcessed: false)
+            converter.convert(to: output, error: nil) { _, status in
+                defer { next = nil }
+                status.pointee = next == nil ? .noDataNow : .haveData
+                return next
+            }
+            let peak = (0..<Int(output.frameLength)).map { abs(output.floatChannelData![0][$0]) }.max() ?? 0
+            XCTAssertGreaterThan(peak, 0.4 / Float(channels), "\(channels) channels")
+            if channels > 1 {
+                let first = input.oneChannel(voiceProcessed: true)
+                withExtendedLifetime(first) {
+                    XCTAssertEqual(first.floatChannelData![0][100], 0, "Voice processing: only the first")
+                }
+            }
+        }
     }
 
     // MARK: - Mid-meeting private fn dictation (REQ-010 / D-06)
@@ -569,10 +590,26 @@ final class MeetingCaptureTests: XCTestCase {
 
         // Still in call: no auto-stop.
         XCTAssertTrue(autoEngine.ingest(processes: zoomInput, atMs: 30_000, instantAutoStart: true).isEmpty)
-        // Call process releases mic input: auto-stop only after 15 s.
+        // Muted, but the call still plays: 15 s. Neither: the call is over after 5 s.
+        let zoomOutput = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        var mutedEngine = autoEngine
+        XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 54_999, instantAutoStart: true).isEmpty)
+        XCTAssertEqual(mutedEngine.ingest(processes: zoomOutput, atMs: 55_000, instantAutoStart: true), [.autoStop])
+        // Muted for a while, then a moment without sound, as when the headset is switched: the call goes on.
+        var switchingEngine = autoEngine
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: [], atMs: 48_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 48_500, instantAutoStart: true).isEmpty)
+        // A helper that is only known through its parent still holds the microphone.
+        let helper = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us"),
+                      AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "", name: "capture", isRunningInput: true, parentPID: 300)]
+        var helperEngine = autoEngine
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 60_000, instantAutoStart: true).isEmpty)
         XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 40_000, instantAutoStart: true).isEmpty)
-        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 54_999, instantAutoStart: true).isEmpty)
-        XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 55_000, instantAutoStart: true), [.autoStop])
+        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 44_999, instantAutoStart: true).isEmpty)
+        XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 45_000, instantAutoStart: true), [.autoStop])
         XCTAssertNil(autoEngine.autoStartedCandidate)
 
         // Manual recording start clears auto-stop tracking permanently.

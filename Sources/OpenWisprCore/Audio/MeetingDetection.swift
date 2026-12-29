@@ -343,6 +343,8 @@ public struct MeetingDetectionEngine: Sendable {
     public var autoStopDelayMs: Int64
     private var debouncer: MeetingDebouncer
     private var autoStopTracker: MeetingAutoStopTracker
+    /// Neither listening nor playing: the app has left the call. One that still plays may only be muted.
+    private var silentStopTracker = MeetingAutoStopTracker(stopDelayMs: 5000)
     public private(set) var bannerCandidate: MeetingCandidate?
     public private(set) var autoStartedCandidate: MeetingCandidate?
 
@@ -381,6 +383,7 @@ public struct MeetingDetectionEngine: Sendable {
             if instantAutoStart {
                 autoStartedCandidate = candidate
                 autoStopTracker.reset(inputActive: true)
+                silentStopTracker.reset(inputActive: true)
                 decisions.append(.autoStart(candidate))
             } else {
                 bannerCandidate = candidate
@@ -397,9 +400,10 @@ public struct MeetingDetectionEngine: Sendable {
             let safariIsRunning = processes.contains {
                 $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
             }
-            let stillActive = processes.contains { process in
-                guard process.isRunningInput else { return false }
+            let ofCall = processes.filter { process in
+                guard process.isRunningInput || process.isRunningOutput else { return false }
                 if process.bundleID == active.bundleID { return true }
+                if MeetingCandidateResolver.rootBundleID(for: process, allByPID: byPID) == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
                 if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
                 if active.platform == .slackHuddle, let name = process.name?.lowercased(), name.contains("slack") { return true }
@@ -410,7 +414,9 @@ public struct MeetingDetectionEngine: Sendable {
                 if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
                 return false
             }
-            if autoStopTracker.update(inputActive: stillActive, atMs: atMs) {
+            let released = autoStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
+            let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
+            if released || silent {
                 autoStartedCandidate = nil
                 decisions.append(.autoStop)
             }
@@ -428,6 +434,7 @@ public struct MeetingDetectionEngine: Sendable {
         if autoDetected {
             autoStartedCandidate = candidate
             autoStopTracker.reset(inputActive: true)
+            silentStopTracker.reset(inputActive: true)
         } else {
             autoStartedCandidate = nil
         }

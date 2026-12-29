@@ -39,9 +39,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private var dualEngine: DualChannelAudioEngine!
     var meetingDetector: MeetingDetector!
     private var meetingBanner: MeetingBannerController!
+    private let meetingEnded = MeetingEndedController()
     private var diarizer: FluidAudioDiarizer?
     private var postMeetingDiarizer: PostMeetingDiarizer?
-    private var pendingPostProcessing: Set<String> = []
     private var hasMeasuredOldMeetings = false
     private var onboardingInitialKeys: (primary: OnboardingPTTKey, secondary: OnboardingPTTKey)?
     /// Whether the open Setup window is the first run, not a later visit.
@@ -615,6 +615,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         Publishers.CombineLatest(detector.$pendingCandidate, detector.$countdownRemainingMs)
             .receive(on: RunLoop.main)
             .sink { [weak self] candidate, remaining in
+                if candidate != nil { self?.meetingEnded.close() } // Both use the same corner.
                 self?.meetingBanner.update(candidate: candidate, countdownRemainingMs: remaining)
             }
             .store(in: &cancellables)
@@ -665,12 +666,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func schedulePostMeetingDiarization(meetingID: String) {
-        guard !pendingPostProcessing.contains(meetingID) else { return }
-        pendingPostProcessing.insert(meetingID)
+        guard !model.finishingMeetingIDs.contains(meetingID) else { return }
+        model.finishingMeetingIDs.insert(meetingID)
         let controller = meetingCapture
         let database = database
         Task { @MainActor [weak self] in
-            defer { self?.pendingPostProcessing.remove(meetingID) }
+            defer { self?.model.finishingMeetingIDs.remove(meetingID) }
             guard let self else { return }
             var changed = false
             if let database {
@@ -701,9 +702,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 }
             }
             _ = try? controller?.completeFinalization(meetingID: meetingID)
+            self.model.bumpDataRevision()
+            self.model.reloadMeetings()
             if changed {
-                self.model.bumpDataRevision()
-                self.model.reloadMeetings()
                 self.logger.log(.inference, detail: "post-meeting processing applied")
             }
             // One-way Obsidian auto-export on meeting completion (refreshed after summaries).
@@ -717,7 +718,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     /// Waits until nothing still has to read the audio. The last meeting to finish processing calls this again.
     private func purgeExpiredAudio(after meetingID: String? = nil) {
-        guard let database, hasMeasuredOldMeetings, pendingPostProcessing.allSatisfy({ $0 == meetingID }) else { return }
+        guard let database, hasMeasuredOldMeetings, model.finishingMeetingIDs.allSatisfy({ $0 == meetingID }) else { return }
         AudioRetentionService(database: database, dataRoot: DatabaseManager.defaultDataDirectory())
             .purgeExpiredAudio()
     }
@@ -1082,8 +1083,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             platform: .manual,
             title: title,
             calendarEventID: nil,
-            attendeesJSON: nil,
-            targetProcessRunningOutput: false
+            attendeesJSON: nil
         )
     }
 
@@ -1101,8 +1101,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             platform: candidate.platform,
             title: candidate.title,
             calendarEventID: candidate.calendarEventID,
-            attendeesJSON: attendeesJSON,
-            targetProcessRunningOutput: true
+            attendeesJSON: attendeesJSON
         )
         if started != nil {
             showFlowBarToast("Recording \(candidate.platform.rawValue)")
@@ -1114,8 +1113,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         platform: MeetingPlatform,
         title: String,
         calendarEventID: String?,
-        attendeesJSON: String?,
-        targetProcessRunningOutput: Bool
+        attendeesJSON: String?
     ) -> Meeting? {
         // Nothing else starts while the pendant is connecting.
         guard let controller = meetingCapture, !controller.isRecording,
@@ -1134,9 +1132,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.reloadMeetings()
             model.selectedMeetingID = meeting.id
             if controller.isRecording {
-                if targetProcessRunningOutput {
-                    controller.setTargetProcessRunningOutput(true)
-                }
+                meetingEnded.close()
                 model.isRecordingMeeting = true
                 model.recordingStartedAt = Date(timeIntervalSince1970: Double(meeting.startedAt) / 1000)
                 model.meetingAlert = nil
@@ -1167,8 +1163,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 platform: .omi,
                 title: "Omi Recording — \(formatter.string(from: Date()))",
                 calendarEventID: nil,
-                attendeesJSON: nil,
-                targetProcessRunningOutput: false
+                attendeesJSON: nil
             )
             if meeting == nil { self?.meetingDetector?.notifyRecordingStopped() }
             return meeting
@@ -1226,6 +1221,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             .store(in: &cancellables)
     }
 
+    private func showMeetingEnded(_ id: String) {
+        // The app's own window shows the meeting already.
+        guard !NSApp.isActive || !mainWindow.window.isVisible || model.selectedSection != .meetings else { return }
+        meetingEnded.show(meetingID: id, model: model) { [weak self] in
+            // A search or filter could be hiding the meeting.
+            self?.model.searchQuery = ""
+            self?.model.platformFilter = nil
+            self?.model.selectedMeetingID = id
+            self?.showMeetingsMenu(nil)
+        }
+    }
+
     private func stopActiveMeeting(reason: MeetingCaptureStopReason, toast: String?) {
         guard let controller = meetingCapture else { return }
         stopCapture()
@@ -1240,11 +1247,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         if let meeting {
             model.selectedMeetingID = meeting.id
             schedulePostMeetingDiarization(meetingID: meeting.id)
+            showMeetingEnded(meeting.id)
         }
         if let toast {
             showFlowBarToast(toast)
         }
     }
+
+    private static let microphoneSilentAlert = "Your microphone sends no sound. Check that it is not muted. The other people are still recorded."
 
     private func handleMeetingEvent(_ event: MeetingCaptureEvent) {
         switch event {
@@ -1261,14 +1271,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.flowBarState = .error("Recording stopped — low disk space. Transcript saved.")
             if let meetingID = meetingCapture?.activeMeetingID {
                 schedulePostMeetingDiarization(meetingID: meetingID)
+                showMeetingEnded(meetingID)
             }
-        case .silentZeroDetected:
-            model.meetingAlert = "System audio is silent — check System Audio Recording permission. Your mic channel is still recording."
-            model.flowBarState = .error("System audio is silent — check System Audio Recording")
-        case .silentZeroCleared:
-            if model.meetingAlert?.contains("System audio is silent") == true {
-                model.meetingAlert = nil
-            }
+        case .microphoneSilent:
+            model.meetingAlert = Self.microphoneSilentAlert
+            model.flowBarState = .error("Your microphone sends no sound. Is it muted?")
+        case .microphoneHeard:
+            if model.meetingAlert == Self.microphoneSilentAlert { model.meetingAlert = nil }
         case .draftTurnsTranscribed:
             // Live draft transcript text arrived: refresh the open meeting view.
             model.bumpDataRevision()
@@ -1350,6 +1359,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func resumeCapture(id: String) -> Meeting? {
         do {
             let meeting = try meetingCapture.resumeInterruptedMeeting(meetingID: id)
+            meetingEnded.close()
             model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
             model.reloadMeetings()
             model.selectedMeetingID = meeting.id
@@ -1372,6 +1382,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.reloadMeetings()
                 model.selectedMeetingID = recovered.id
                 schedulePostMeetingDiarization(meetingID: recovered.id)
+                showMeetingEnded(recovered.id)
                 showFlowBarToast("Meeting recovered")
             } else {
                 let now = EpochClock.nowMs()

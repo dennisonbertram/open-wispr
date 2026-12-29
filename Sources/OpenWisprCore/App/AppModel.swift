@@ -77,6 +77,8 @@ public final class AppModel: ObservableObject {
 
     /// A source clicked under an answer. The meetings screen opens it and clears this.
     @Published public var requestedPassage: Passage?
+    /// Ended meetings whose transcript is still being improved.
+    @Published public var finishingMeetingIDs: Set<String> = []
     public let chat: ChatController
 
     // Connection
