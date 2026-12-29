@@ -166,29 +166,29 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         _ = try? await loadInFlight?.value
     }
 
-    public func promptTokens(systemPrompt: String, userPrompt: String) async throws -> Int {
+    public func promptTokens(systemPrompt: String, userPrompt: String, thinking: Bool = false) async throws -> Int {
         let model = try await loadContainerIfNeeded()
-        return try await Self.chatTokens(systemPrompt, userPrompt, model: model).count
+        return try await Self.chatTokens(systemPrompt, userPrompt, thinking: thinking, model: model).count
     }
 
     /// Outside the model's turn and off this actor, so that a dictation does not wait for a long prompt to be read.
-    private nonisolated static func chatTokens(_ systemPrompt: String, _ userPrompt: String, model: ModelContainer) async throws -> [Int] {
+    private nonisolated static func chatTokens(_ systemPrompt: String, _ userPrompt: String, thinking: Bool, model: ModelContainer) async throws -> [Int] {
         try await model.tokenizer.applyChatTemplate(
             messages: [["role": "system", "content": systemPrompt], ["role": "user", "content": userPrompt]],
             tools: nil,
-            additionalContext: ["enable_thinking": false]
+            additionalContext: ["enable_thinking": thinking]
         )
     }
 
-    /// Generation for chat. It lets go of the model after every short step, and the model serves
+    /// Generation for chat and summaries. It lets go of the model after every short step, and the model serves
     /// callers in turn, so a dictation waits for one step and never for an answer. Cancelling stops
     /// at the next step.
-    public func generateInSteps(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+    public func generateInSteps(systemPrompt: String, userPrompt: String, maxTokens: Int, thinking: Bool = false) async throws -> String {
         try Task.checkCancellation()
         let model = try await loadContainerIfNeeded()
         touch()
         let steps = SteppedDecoder()
-        let prompt = try await Self.chatTokens(systemPrompt, userPrompt, model: model)
+        let prompt = try await Self.chatTokens(systemPrompt, userPrompt, thinking: thinking, model: model)
         await model.perform { context in steps.start(prompt: prompt, context: context) }
         var finished = false
         while !finished {
@@ -281,16 +281,19 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
 /// `generateInSteps` where an `LLMTextGenerating` is wanted.
 public struct SteppedGenerator: PromptMeasuring {
     private let cleaner: MLXQwenCleaner
+    private let thinking: Bool
 
-    public init(_ cleaner: MLXQwenCleaner) {
+    /// With `thinking` the model reasons before it answers: slower, and better at judging what was said.
+    public init(_ cleaner: MLXQwenCleaner, thinking: Bool = false) {
         self.cleaner = cleaner
+        self.thinking = thinking
     }
 
     public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
-        try await cleaner.generateInSteps(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
+        try await cleaner.generateInSteps(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens, thinking: thinking)
     }
 
     public func promptTokens(systemPrompt: String, userPrompt: String) async throws -> Int {
-        try await cleaner.promptTokens(systemPrompt: systemPrompt, userPrompt: userPrompt)
+        try await cleaner.promptTokens(systemPrompt: systemPrompt, userPrompt: userPrompt, thinking: thinking)
     }
 }

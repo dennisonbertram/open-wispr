@@ -27,7 +27,7 @@ func benchSummaries(_ arguments: [String]) async throws {
     let data = FileManager.default.temporaryDirectory.appendingPathComponent("summaries-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: data) }
     let database = try DatabaseManager(url: data.appendingPathComponent("bench.sqlite"))
-    let summarizer = MeetingSummarizer(generator: MLXQwenCleaner())
+    let summarizer = MeetingSummarizer(generator: SteppedGenerator(MLXQwenCleaner(), thinking: true))
     var found = 0, expected = 0, owners = 0, actions = 0, wrong = 0, extra = 0, links = 0, linked = 0
     for name in names {
         let lines = try String(contentsOf: folder.appendingPathComponent(name + ".txt"), encoding: .utf8).split(separator: "\n")

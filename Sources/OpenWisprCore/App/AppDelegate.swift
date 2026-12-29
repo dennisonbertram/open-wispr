@@ -726,14 +726,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     private func makeSummarizer() -> MeetingSummarizer? {
         guard let qwen = qwenCleaner else { return nil }
-        return MeetingSummarizer(generator: qwen)
+        return MeetingSummarizer(generator: SteppedGenerator(qwen, thinking: true))
     }
 
     /// Questions follow the summary setting: the user's own provider only where it already reads meetings.
     private func chatModelAccess() -> ChatModelAccess? {
         let config = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore)
         let qwen = qwenCleaner
-        let local: any LLMTextGenerating = qwen.map(SteppedGenerator.init) ?? UnavailableLocalGenerator()
+        let local: any LLMTextGenerating = qwen.map { SteppedGenerator($0) } ?? UnavailableLocalGenerator()
         if let config {
             return ChatModelAccess(generator: SummaryRoutingGenerator(client: byoClient, config: config, local: local))
         }
@@ -785,7 +785,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 let source: SummarySource
                 var fallbackNotice: String?
                 if let byoConfig {
-                    // Route every map-reduce chunk through BYO, falling back per call to local Qwen3-4B.
+                    // Route every part through BYO, falling back per call to local Qwen3-4B.
                     let localGenerator: any LLMTextGenerating = summarizer?.generator ?? UnavailableLocalGenerator()
                     let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: localGenerator)
                     let routedSummarizer = MeetingSummarizer(generator: routing)

@@ -557,57 +557,39 @@ final class SettingsAndBYOTests: XCTestCase {
         }
     }
 
-    func testSummaryRoutingGeneratorUsesBYOForMapReduceAndFallsBackLocally() async throws {
+    func testSummaryRoutingGeneratorUsesBYOForEveryCallAndFallsBackLocally() async throws {
         let keychain = InMemoryKeychainStore()
         let config = BYOProviderConfig(provider: .anthropic, endpoint: "https://api.anthropic.com/v1", modelName: "claude-sonnet-4-6", apiKey: "sk-ant-test")
-        let meeting = Meeting(id: "m-1", title: "Long call", platform: .zoom, startedAt: 0, endedAt: 2_520_000, status: .completed)
-        let sentence = Array(repeating: "word", count: 1000).joined(separator: " ")
-        var turns: [Turn] = []
-        for index in 0..<12 {
-            let channel: TurnChannel = index % 2 == 0 ? .you : .remote
-            let speaker: String = index % 2 == 0 ? "You" : "Priya Patel"
-            let start: Int64 = Int64(index) * 60_000
-            turns.append(Turn(id: "turn-\(index)", meetingID: "m-1", channel: channel, speakerName: speaker, startMs: start, endMs: start + 50_000, text: "Turn \(index) \(sentence)"))
-        }
-        let expectedChunks = SummaryPromptBuilder.chunkTurns(turns, maxTokens: 5000, overlapTokens: 200)
-        XCTAssertGreaterThan(expectedChunks.count, 1)
+        let meeting = Meeting(id: "m-1", title: "Call", platform: .zoom, startedAt: 0, endedAt: 60_000, status: .completed)
+        let turns = [Turn(id: "t1", meetingID: "m-1", channel: .you, speakerName: "You", startMs: 5_000, endMs: 9_000, text: "I'll ring the printer tomorrow.")]
+        let notes = "SUBJECTS | Printer\nTASK | 00:05 | You | Ring the printer tomorrow"
+        let expected = MeetingSummary(topics: ["Printer"], decisions: [], actions: ["You: Ring the printer tomorrow"])
 
-        // BYO success for every map + reduce call.
-        var responses: [MockBYOTransport.Kind] = Array(repeating: .http(status: 200, body: sampleAnthropicBody("- byo note")), count: expectedChunks.count)
-        responses.append(.http(status: 200, body: sampleAnthropicBody("{\"topics\":[\"BYO Topic\"],\"decisions\":[\"BYO Decision\"],\"actions\":[\"BYO Action\"]}")))
-        let transport = MockBYOTransport(responses: responses)
-        let sleeper = SleepRecorder()
-        let client = OptionalBYOClient(transport: transport, keychain: keychain, sleep: sleeper.sleep)
-        let local = CountingGenerator(response: "{\"topics\":[\"LOCAL\"],\"decisions\":[],\"actions\":[]}")
+        let transport = MockBYOTransport(responses: [
+            .http(status: 200, body: sampleAnthropicBody(notes)), .http(status: 200, body: sampleAnthropicBody("1 | KEEP"))
+        ])
+        let client = OptionalBYOClient(transport: transport, keychain: keychain, sleep: SleepRecorder().sleep)
+        let local = CountingGenerator(response: "SUBJECTS | LOCAL")
         let routing = SummaryRoutingGenerator(client: client, config: config, local: local)
         let result = try await MeetingSummarizer(generator: routing).summarize(meeting: meeting, turns: turns)
-
-        XCTAssertTrue(result.usedMapReduce)
-        XCTAssertEqual(result.chunkCount, expectedChunks.count)
-        XCTAssertEqual(transport.calls.count, expectedChunks.count + 1, "Every map and reduce call routes through BYO")
+        XCTAssertEqual(result.summary, expected)
+        XCTAssertEqual(transport.calls.count, 2, "The notes and their check both go to the provider")
         XCTAssertFalse(routing.usedFallback)
         let localCalls = await local.calls
         XCTAssertEqual(localCalls, 0)
-        XCTAssertEqual(result.summary, MeetingSummary(topics: ["BYO Topic"], decisions: ["BYO Decision"], actions: ["BYO Action"]))
-        let mapBody = try XCTUnwrap(try JSONSerialization.jsonObject(with: try XCTUnwrap(transport.calls.first?.request.httpBody)) as? [String: Any])
-        XCTAssertEqual(mapBody["max_tokens"] as? Int, 400, "Map calls keep the 400-token cap")
-        let reduceBody = try XCTUnwrap(try JSONSerialization.jsonObject(with: try XCTUnwrap(transport.calls.last?.request.httpBody)) as? [String: Any])
-        XCTAssertEqual(reduceBody["max_tokens"] as? Int, 900, "Reduce call keeps the 900-token cap")
         XCTAssertTrue(transport.calls.allSatisfy { $0.request.url?.absoluteString == "https://api.anthropic.com/v1/messages" })
 
-        // BYO failure on every call falls back locally per chunk, still producing a summary.
-        let failingTransport = MockBYOTransport(responses: Array(repeating: .http(status: 401, body: "{}"), count: 20))
+        // A provider that refuses every call: this Mac answers each one instead.
+        let failingTransport = MockBYOTransport(responses: Array(repeating: .http(status: 401, body: "{}"), count: 4))
         let failingClient = OptionalBYOClient(transport: failingTransport, keychain: keychain, sleep: { _ in })
-        let localJSON = "{\"topics\":[\"LOCAL FALLBACK\"],\"decisions\":[],\"actions\":[]}"
-        let localFallback = CountingGenerator(response: localJSON)
+        let localFallback = CountingGenerator(response: notes)
         let failingRouting = SummaryRoutingGenerator(client: failingClient, config: config, local: localFallback)
         let fallbackResult = try await MeetingSummarizer(generator: failingRouting).summarize(meeting: meeting, turns: turns)
-
         XCTAssertTrue(failingRouting.usedFallback)
-        XCTAssertEqual(failingTransport.calls.count, expectedChunks.count + 1, "401 is not retried")
+        XCTAssertEqual(failingTransport.calls.count, 2, "401 is not retried")
         let fallbackLocalCalls = await localFallback.calls
-        XCTAssertEqual(fallbackLocalCalls, expectedChunks.count + 1, "Every failing BYO call falls back to local Qwen3-4B")
-        XCTAssertEqual(fallbackResult.summary.topics, ["LOCAL FALLBACK"])
+        XCTAssertEqual(fallbackLocalCalls, 2)
+        XCTAssertEqual(fallbackResult.summary, expected)
     }
 
     func testBYODictationCleanerRoutesAndFallsBackToLocal() async throws {
