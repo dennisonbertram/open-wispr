@@ -20,44 +20,75 @@ public enum OmiProtocol {
 }
 
 /// Joins live audio notifications (`[packet id, little-endian][fragment index][bytes]`)
-/// back into Opus frames and counts the packets that never arrived.
+/// back into Opus frames and counts the frames that never arrived.
+///
+/// The pendant numbers notifications, not frames: one number for each, and the fragment index
+/// starts at 0 with every frame (`push_to_gatt`).
 public struct OmiFrameAssembler {
     public struct Frame: Equatable {
         public var opus: Data
-        /// Packets lost since the previous frame.
+        /// Frames lost since the previous one.
         public var missing: Int
     }
 
     private var lastID: UInt16?
     private var lastIndex: UInt8 = 0
     private var building: Data?
-    private var missing = 0
+    private var firstID: UInt16 = 0
+    private var fragments = 0
+    private var lastLength = 0
+    /// Every fragment but the last of a frame is as long as the connection allows.
+    private var longest = 0
+    private var fragmented = false
+    /// The number after the last frame given out, and how many notifications that frame took.
+    private var end: UInt16?
+    private var perFrame = 1
 
     public init() {}
 
     /// Returns the frame that this notification completes, which is the one before it.
+    /// A repeated or late notification is ignored.
     public mutating func append(_ packet: Data) -> Frame? {
         let bytes = [UInt8](packet)
         guard bytes.count > 3 else { return nil }
         let id = UInt16(bytes[0]) | UInt16(bytes[1]) << 8
         let index = bytes[2]
-        var lost = lastID.map { Int(id &- $0 &- 1) } ?? 0
-        // A repeated or late packet number would look like 65,535 lost ones.
-        if lost > 0x8000 { lost = 0 }
+        let step = lastID.map { id &- $0 } ?? 1
+        guard step != 0, step <= 0x8000 else { return nil }
         lastID = id
+        longest = max(longest, bytes.count - 3)
+        if index != 0 { fragmented = true }
 
         var finished: Frame?
         if index == 0 {
-            if let building { finished = Frame(opus: building, missing: missing); missing = 0 }
-            building = Data(bytes.dropFirst(3))
-        } else if lost == 0, index == lastIndex &+ 1, building != nil {
+            finished = take(mayBeCut: step != 1)
+            (building, firstID, fragments) = (Data(bytes.dropFirst(3)), id, 1)
+        } else if step == 1, index == lastIndex &+ 1, building != nil {
             building?.append(contentsOf: bytes.dropFirst(3))
+            fragments += 1
         } else {
             building = nil // a fragment is missing, so the frame is unusable
         }
-        lastIndex = index
-        missing += lost
+        (lastIndex, lastLength) = (index, bytes.count - 3)
         return finished
+    }
+
+    /// The last frame, when nothing more is coming and it is known to be whole.
+    public mutating func flush() -> Frame? {
+        take(mayBeCut: true)
+    }
+
+    /// A frame whose end may be missing is given up: a cut frame is never decoded.
+    private mutating func take(mayBeCut: Bool) -> Frame? {
+        guard let opus = building else { return nil }
+        building = nil
+        if mayBeCut, fragmented, lastLength >= longest { return nil }
+        let lost = end.map { Int(firstID &- $0) } ?? 0
+        // Frames vary in size. The larger neighbour keeps one lost frame from counting as two.
+        let each = max(perFrame, fragments)
+        let frame = Frame(opus: opus, missing: (lost + each - 1) / each)
+        (end, perFrame) = (firstID &+ UInt16(truncatingIfNeeded: fragments), fragments)
+        return frame
     }
 }
 
@@ -81,13 +112,12 @@ public final class OmiOpusDecoder {
         self.output = output
     }
 
-    /// Returns exactly one frame of samples, silent when the frame cannot be decoded,
-    /// so the recording keeps its length.
-    public func decode(_ frame: Data) -> [Float] {
+    /// Returns exactly one frame of samples, or nil when the frame cannot be decoded.
+    public func decode(_ frame: Data) -> [Float]? {
         var samples = [Float](repeating: 0, count: OmiProtocol.samplesPerFrame)
         guard !frame.isEmpty,
               let pcm = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: AVAudioFrameCount(samples.count))
-        else { return samples }
+        else { return nil }
         let packet = AVAudioCompressedBuffer(format: input, packetCapacity: 1, maximumPacketSize: frame.count)
         frame.withUnsafeBytes { packet.data.copyMemory(from: $0.baseAddress!, byteCount: frame.count) }
         packet.byteLength = UInt32(frame.count)
@@ -102,9 +132,11 @@ public final class OmiOpusDecoder {
             status.pointee = next == nil ? .noDataNow : .haveData
             return next
         }
-        if error == nil, let channel = pcm.floatChannelData?[0] {
-            for index in 0..<min(samples.count, Int(pcm.frameLength)) { samples[index] = channel[index] }
+        guard error == nil, pcm.frameLength > 0, let channel = pcm.floatChannelData?[0] else {
+            converter.reset()
+            return nil
         }
+        for index in 0..<min(samples.count, Int(pcm.frameLength)) { samples[index] = channel[index] }
         return samples
     }
 

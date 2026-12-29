@@ -549,7 +549,7 @@ struct OmiSettingsSection: View {
     var body: some View {
         Section("Accessories") {
             LabeledContent {
-                if pendant.state == .off {
+                if pendant.state == .off || pendant.state == .noAnswer {
                     Button("Connect Omi") { pendant.connect() }
                 } else {
                     HStack(spacing: 8) {
@@ -578,6 +578,7 @@ struct OmiSettingsSection: View {
         case .connecting: "Connecting."
         case .lost: "Disconnected. It reconnects when the pendant is back in range."
         case .unknownFormat: "This pendant sends audio in a format OpenWispr cannot read."
+        case .noAnswer: "Your Omi pendant did not answer. Switch it off and on, then try again."
         case .connected: details("Recording")
         case .idle: details(pendant.nearby ? "Nearby" : "Not nearby")
         }

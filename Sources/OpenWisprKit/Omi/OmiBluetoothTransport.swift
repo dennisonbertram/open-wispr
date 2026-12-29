@@ -12,6 +12,8 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
     private var servicesLeft = 0
     /// The pendant to hold a connection to, when one is wanted.
     private var wantedID: UUID?
+    /// The number of the connection being held, sent with everything it reports.
+    private var connection = 0
 
     private static let audioService = CBUUID(string: OmiProtocol.audioService)
     private static let services = [OmiProtocol.audioService, OmiProtocol.batteryService, OmiProtocol.deviceInfoService]
@@ -31,8 +33,9 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
         if central?.state == .poweredOn { central?.stopScan() }
     }
 
-    public func connect(to id: UUID) {
-        wantedID = id
+    public func connect(to id: UUID, connection: Int) {
+        (wantedID, self.connection) = (id, connection)
+        characteristics = [:]
         guard let central = ready() else { return }
         if let known = central.retrievePeripherals(withIdentifiers: [id]).first {
             join(known)
@@ -92,9 +95,11 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
     }
 
     private func lost(_ gone: CBPeripheral) {
-        guard gone == peripheral else { return }
+        // The same object stands for every connection to a pendant. One that is connecting or
+        // connected again is reporting the end of an older connection.
+        guard gone == peripheral, gone.state == .disconnected else { return }
         characteristics = [:]
-        onEvent?(.disconnected)
+        onEvent?(.disconnected(connection: connection))
     }
 }
 
@@ -127,24 +132,28 @@ extension OmiBluetoothTransport: @preconcurrency CBCentralManagerDelegate, @prec
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
+        guard peripheral == self.peripheral else { return }
         let services = peripheral.services ?? []
         servicesLeft = services.count
         for service in services { peripheral.discoverCharacteristics(nil, for: service) }
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
+        guard peripheral == self.peripheral, peripheral.services?.contains(where: { $0 === service }) == true else { return }
         for characteristic in service.characteristics ?? [] {
             characteristics[characteristic.uuid] = characteristic
         }
         servicesLeft -= 1
         if servicesLeft == 0 {
-            onEvent?(.connected(id: peripheral.identifier, name: peripheral.name ?? "Omi"))
+            onEvent?(.connected(connection: connection, name: peripheral.name ?? "Omi"))
         }
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        guard error == nil, let data = characteristic.value else { return }
+        // A new connection discovers new characteristic objects, so an old one's values are dropped.
+        guard error == nil, let data = characteristic.value,
+              characteristics[characteristic.uuid] === characteristic else { return }
         // `uuidString` is short for the standard characteristics, as in `OmiProtocol`.
-        onEvent?(.value(characteristic: characteristic.uuid.uuidString, data: data))
+        onEvent?(.value(connection: connection, characteristic: characteristic.uuid.uuidString, data: data))
     }
 }

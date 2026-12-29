@@ -9,9 +9,9 @@ public enum OmiTransportEvent: Sendable {
     /// An advertisement was heard. No connection is involved.
     case found(id: UUID, name: String, signal: Int)
     /// The services are discovered, so characteristics can be read.
-    case connected(id: UUID, name: String)
-    case value(characteristic: String, data: Data)
-    case disconnected
+    case connected(connection: Int, name: String)
+    case value(connection: Int, characteristic: String, data: Data)
+    case disconnected(connection: Int)
 }
 
 /// The Bluetooth link to one pendant. It has no way to write a characteristic.
@@ -21,8 +21,8 @@ public protocol OmiTransport: AnyObject {
     /// Listens for pendants that advertise, without connecting.
     func scan()
     func stopScan()
-    /// Holds a connection to this pendant until `disconnect`.
-    func connect(to id: UUID)
+    /// Holds a connection to this pendant until `disconnect`. `connection` comes back with its events.
+    func connect(to id: UUID, connection: Int)
     func disconnect()
     func read(_ characteristic: String)
     func setNotifications(_ on: Bool, for characteristic: String)
@@ -41,6 +41,8 @@ public enum OmiConnectionState: Equatable, Sendable {
     case bluetoothOff
     case notAllowed
     case unknownFormat
+    /// Connect Omi heard nothing it could use.
+    case noAnswer
 }
 
 /// Why a pendant recording could not start or go on.
@@ -61,8 +63,10 @@ public final class OmiPendant: ObservableObject {
     static let silentAfterMs: Int64 = 10_000
     static let noAudioAfterMs: Int64 = 15_000
     static let searchMs: Int64 = 3_000
+    static let scanMs: Int64 = 5_000
     static let rescanMs: Int64 = 30_000
-    static let nearbyMs: Int64 = 60_000
+    static let nearbyMs: Int64 = 70_000
+    static let privateTailMs: Int64 = 2_000
 
     @Published public private(set) var state = OmiConnectionState.off
     @Published public private(set) var name: String?
@@ -86,6 +90,13 @@ public final class OmiPendant: ObservableObject {
 
     private var mode = Mode.idle
     private var timer: Timer?
+    private var scanning = false
+    private var connection = 0
+    /// The private dictation that is being kept out of the recording: when it was pressed and
+    /// released, and how much pendant audio has arrived since the press.
+    private var privatePressedMs: Int64?
+    private var privateReleasedMs: Int64?
+    private var privateHeardMs: Int64 = 0
     /// When the search, the wait for audio or the current scan began.
     private var sinceMs: Int64 = 0
     private var lastSeenMs: Int64 = 0
@@ -125,7 +136,7 @@ public final class OmiPendant: ObservableObject {
 
     /// The user pressed Connect Omi.
     public func connect() {
-        guard state == .off else { return }
+        guard state == .off || state == .noAnswer else { return }
         (mode, state, sinceMs, chosen, heard) = (.setup, .searching, clock(), nil, [:])
         updateTimer()
         pursue()
@@ -143,7 +154,7 @@ public final class OmiPendant: ObservableObject {
     /// The user pressed Forget, or Cancel while choosing.
     public func forget() {
         guard mode != .recording else { return }
-        transport?.stopScan()
+        stopScanning()
         transport?.disconnect()
         for key in [Self.pendantIDKey, Self.nameKey, Self.batteryKey] { defaults.removeObject(forKey: key) }
         (mode, state, name, battery, firmware, nearby) = (.idle, .off, nil, nil, nil, false)
@@ -156,7 +167,8 @@ public final class OmiPendant: ObservableObject {
     /// returns where it goes, or nil to give up. `failed` is called after the pendant has stopped.
     func startRecording(begin: @escaping () -> (([Float]) -> Void)?, failed: @escaping (OmiFailure) -> Void) {
         guard mode == .idle, isRemembered else { return }
-        transport?.stopScan()
+        stopScanning()
+        (assembler, decoder) = (OmiFrameAssembler(), nil)
         (mode, state, sinceMs, self.begin, self.failed) = (.recording, .connecting, clock(), begin, failed)
         (isStarting, audioSilent, linked, gap) = (true, false, false, nil)
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Recording from the Omi pendant")
@@ -182,6 +194,9 @@ public final class OmiPendant: ObservableObject {
     public func stopRecording() {
         guard mode == .recording else { return }
         if linked { transport?.setNotifications(false, for: OmiProtocol.audioData) }
+        // The last frame, then the time since it: the link can be gone before macOS says so.
+        let flushed = flushAudio()
+        if sink != nil, gap == nil, clock() - lastAudioMs > 1_000 { gap = flushed }
         fillGap(upTo: clock())
         transport?.disconnect()
         // It was with us a moment ago.
@@ -200,6 +215,27 @@ public final class OmiPendant: ObservableObject {
         report?(failure)
     }
 
+    // MARK: - Private dictation
+
+    /// The dictation key went down or up. Bluetooth can deliver late, so the pendant stays muted
+    /// until 2 seconds after the release, and until that much audio has arrived since the press.
+    public func setPrivate(_ held: Bool) {
+        if held {
+            if !isPrivate() { (privatePressedMs, privateHeardMs) = (clock(), 0) }
+            privateReleasedMs = nil
+        } else if privatePressedMs != nil, privateReleasedMs == nil {
+            privateReleasedMs = clock()
+        }
+    }
+
+    private func isPrivate() -> Bool {
+        guard let pressed = privatePressedMs else { return false }
+        guard let released = privateReleasedMs else { return true }
+        if clock() < released + Self.privateTailMs || privateHeardMs < released - pressed + Self.privateTailMs { return true }
+        (privatePressedMs, privateReleasedMs) = (nil, nil)
+        return false
+    }
+
     // MARK: - The link
 
     private func link() -> any OmiTransport {
@@ -213,15 +249,33 @@ public final class OmiPendant: ObservableObject {
     /// Asks the transport for what the current mode needs.
     private func pursue() {
         switch mode {
-        case .idle: if isRemembered { link().scan() }
-        case .setup: if let chosen { link().connect(to: chosen) } else { link().scan() }
-        case .recording: if let id = rememberedID { link().connect(to: id) }
+        case .idle: if isRemembered { startScanning() }
+        case .setup: if let chosen { open(chosen) } else { startScanning() }
+        case .recording: if let id = rememberedID { open(id) }
         }
+    }
+
+    private func open(_ id: UUID) {
+        connection += 1
+        link().connect(to: id, connection: connection)
+    }
+
+    private func startScanning() {
+        scanning = true
+        link().scan()
+    }
+
+    private func stopScanning() {
+        scanning = false
+        transport?.stopScan()
     }
 
     /// Between recordings: only listens for advertisements.
     private func rest() {
         sinceMs = clock()
+        // The timer starts over, so its ticks fall on the scan's start and end.
+        timer?.invalidate()
+        timer = nil
         updateTimer()
         pursue()
     }
@@ -231,6 +285,7 @@ public final class OmiPendant: ObservableObject {
         case .bluetoothOn:
             // The search starts now: macOS may have been asking the user for permission.
             if mode == .setup, chosen == nil { (sinceMs, heard) = (clock(), [:]) }
+            if mode == .idle { sinceMs = clock() }
             guard state == .bluetoothOff || state == .notAllowed else { return pursue() }
             state = switch mode {
             case .idle: isRemembered ? .idle : .off
@@ -251,19 +306,19 @@ public final class OmiPendant: ObservableObject {
             } else if mode == .idle, id == rememberedID {
                 (lastSeenMs, nearby) = (clock(), true)
             }
-        case let .connected(_, name):
-            guard mode != .idle else { return }
+        case let .connected(number, name):
+            guard mode != .idle, number == connection else { return }
             (linked, self.name, state) = (true, name, .connecting)
             transport?.read(OmiProtocol.firmwareRevision)
             transport?.read(OmiProtocol.batteryLevel)
             // Asked last, so the answers above are in when this one is.
             transport?.read(OmiProtocol.audioCodec)
             if mode == .recording { transport?.setNotifications(true, for: OmiProtocol.batteryLevel) }
-        case let .value(characteristic, data):
-            guard mode != .idle else { return }
+        case let .value(number, characteristic, data):
+            guard mode != .idle, number == connection else { return }
             receive(data, from: characteristic)
-        case .disconnected:
-            guard mode != .idle else { return }
+        case let .disconnected(number):
+            guard mode != .idle, number == connection else { return }
             if mode == .recording {
                 dropped()
                 state = .lost
@@ -277,7 +332,8 @@ public final class OmiPendant: ObservableObject {
 
     private func dropped() {
         linked = false
-        if sink != nil, gap == nil { gap = 0 }
+        let flushed = flushAudio()
+        if sink != nil, gap == nil { gap = flushed }
     }
 
     private func receive(_ data: Data, from characteristic: String) {
@@ -302,9 +358,11 @@ public final class OmiPendant: ObservableObject {
         if mode == .recording {
             guard known else { return fail(.unknownFormat) }
             state = .connected
-            // A new connection starts new packet numbers and a new decoder.
+            // A new connection starts new packet numbers and a new decoder, and holds nothing
+            // from before, so only the time counts for a private dictation.
             assembler = OmiFrameAssembler()
             decoder = OmiOpusDecoder()
+            privateHeardMs = .max / 2
             transport?.setNotifications(true, for: OmiProtocol.audioData)
             return
         }
@@ -326,21 +384,45 @@ public final class OmiPendant: ObservableObject {
     // MARK: - Audio
 
     /// Audio is placed by the packet count, 20 ms a frame, so a radio or app stall moves nothing.
-    /// The clock measures only the time the connection was down.
+    /// The clock measures only the time the link was down, and bounds what the count can claim.
+    /// The meeting begins with the first frame that decodes.
     private func receiveAudio(_ packet: Data) {
         guard mode == .recording, let decoder, let frame = assembler.append(packet) else { return }
         let now = clock()
+        let samples = decoder.decode(frame.opus)
         if sink == nil {
+            guard samples != nil else { return }
             guard let made = begin?() else { return stopRecording() }
-            (sink, isStarting) = (made, false)
+            (sink, isStarting, lastAudioMs) = (made, false, now)
         } else {
             fillGap(upTo: now, less: OmiProtocol.samplesPerFrame)
             gap = nil
-            addSilence(frame.missing * OmiProtocol.samplesPerFrame)
         }
-        lastAudioMs = now
-        audioSilent = false
-        sink?(decoder.decode(frame.opus))
+        deliver(samples, missing: frame.missing, now: now)
+        if samples != nil {
+            lastAudioMs = now
+            audioSilent = false
+        }
+    }
+
+    /// Adds the frame that was still waiting for its successor. Returns how much was added.
+    private func flushAudio() -> Int {
+        guard sink != nil, let decoder, let frame = assembler.flush() else { return 0 }
+        return deliver(decoder.decode(frame.opus), missing: frame.missing, now: clock())
+    }
+
+    /// The lost frames as silence, then this one, silent too when it could not be decoded
+    /// or is private.
+    @discardableResult
+    private func deliver(_ samples: [Float]?, missing: Int, now: Int64) -> Int {
+        // A bad packet number cannot claim more time than has passed.
+        let lost = min(missing * OmiProtocol.samplesPerFrame, Int(max(0, now - lastAudioMs) + 1_000) * 16)
+        addSilence(lost)
+        let muted = isPrivate()
+        privateHeardMs += Int64(lost / 16 + 20)
+        sink?(muted ? [Float](repeating: 0, count: OmiProtocol.samplesPerFrame)
+              : samples ?? [Float](repeating: 0, count: OmiProtocol.samplesPerFrame))
+        return lost + OmiProtocol.samplesPerFrame
     }
 
     private func fillGap(upTo now: Int64, less: Int = 0) {
@@ -361,38 +443,41 @@ public final class OmiPendant: ObservableObject {
 
     // MARK: - Time
 
+    /// Every second while there is a connection, every 5 between recordings.
     private func updateTimer() {
-        if mode == .idle, !isRemembered {
-            timer?.invalidate()
-            timer = nil
-        } else if timer == nil {
-            let made = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            RunLoop.main.add(made, forMode: .common)
-            timer = made
+        let interval: TimeInterval? = mode != .idle ? 1 : isRemembered ? 5 : nil
+        guard timer?.timeInterval != interval else { return }
+        timer?.invalidate()
+        timer = nil
+        guard let interval else { return }
+        let made = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
+        RunLoop.main.add(made, forMode: .common)
+        timer = made
     }
 
-    /// Once a second.
     func tick() {
         let now = clock()
         switch mode {
         case .setup:
+            guard now - sinceMs < Self.noAudioAfterMs else { return giveUpPairing() }
             guard chosen == nil, now - sinceMs >= Self.searchMs,
                   let best = heard.max(by: { $0.value.signal < $1.value.signal }) else { return }
             (chosen, name, state) = (best.key, best.value.name, .connecting)
-            transport?.stopScan()
+            stopScanning()
             pursue()
         case .idle:
             guard isRemembered else { return }
             let heardLately = state == .idle && now - lastSeenMs < Self.nearbyMs
             if heardLately != nearby { nearby = heardLately }
-            // A scan reports a pendant once, so it starts again to hear whether it is still there.
-            if now - sinceMs >= Self.rescanMs {
+            // Listens for 5 seconds of every 30. A timer can fire a little early.
+            if now - sinceMs >= Self.rescanMs - 500 {
                 sinceMs = now
-                transport?.stopScan()
+                stopScanning()
                 pursue()
+            } else if scanning, now - sinceMs >= Self.scanMs - 500 {
+                stopScanning()
             }
         case .recording:
             guard sink != nil else {
@@ -403,5 +488,12 @@ public final class OmiPendant: ObservableObject {
             if silent != audioSilent { audioSilent = silent }
             fillGap(upTo: now)
         }
+    }
+
+    private func giveUpPairing() {
+        stopScanning()
+        transport?.disconnect()
+        (mode, state, name, battery, firmware, linked) = (.idle, .noAnswer, nil, nil, nil, false)
+        updateTimer()
     }
 }
