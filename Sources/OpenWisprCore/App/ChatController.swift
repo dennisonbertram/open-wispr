@@ -85,7 +85,7 @@ public final class ChatController: ObservableObject {
         let question = history[last].text
         // The exchange before this question, for follow-ups.
         var previous: (question: String, answer: NotesAnswer)?
-        if last >= 2, history[last - 1].role == .answer, history[last - 2].role == .question, !history[last - 1].sources.isEmpty {
+        if last >= 2, history[last - 1].role == .answer, history[last - 2].role == .question {
             previous = (history[last - 2].text, NotesAnswer(text: history[last - 1].text, sources: history[last - 1].sources))
         }
         state = State(meetingID: meetingID, phase: .answering)

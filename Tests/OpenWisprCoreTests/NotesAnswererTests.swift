@@ -47,14 +47,21 @@ final class NotesAnswererTests: XCTestCase {
     }
 
     func testCitationsAreCheckedAndNumberedAgain() async throws {
-        let sources = try answerer(FakeGenerator("")).sources(for: "price", meetingID: nil, earlier: nil)
-        XCTAssertEqual(sources.map(\.turnID), ["a0", "a1"], "A hit comes with its neighbours, in order")
+        XCTAssertEqual(try answerer(FakeGenerator("")).sources(for: "price", meetingID: nil, earlier: nil).map(\.turnID),
+                       ["summary:a", "a0", "a1"], "The meeting's summary, then the hit with its neighbour")
+        let sources = try database.passages(around: "a0")
         let answer = NotesAnswerer.cited("Ben agreed [2, 9]. It rises in March [1][2]. Nothing else [7].", sources: sources)
         XCTAssertEqual(answer.text, "Ben agreed [1]. It rises in March [2][1]. Nothing else.")
         XCTAssertEqual(answer.sources.map(\.turnID), ["a1", "a0"])
         for reply in ["NOT FOUND", "NOT_FOUND [1]", "The price rises.", "It rises [12].", "The sources do not say [1]."] {
             XCTAssertEqual(NotesAnswerer.cited(reply, sources: sources), .notFound, reply)
         }
+    }
+
+    func testWrongNumbersMoveAndBareNumbersShowTheWords() throws {
+        let sources = try database.passages(around: "a0")
+        XCTAssertEqual(NotesAnswerer.cited("The price rises in March [2].", sources: sources).sources.map(\.turnID), ["a0"])
+        XCTAssertEqual(NotesAnswerer.cited("[1]", sources: sources).text, "Anna: “We raise the price in March.” [1]")
     }
 
     func testNothingToSearchNeverReachesTheModel() async throws {

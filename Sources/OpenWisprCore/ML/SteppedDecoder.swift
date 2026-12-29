@@ -7,7 +7,7 @@ import MLXLMCommon
 ///
 /// Not thread-safe: use it only inside `ModelContainer.perform`.
 final class SteppedDecoder: @unchecked Sendable {
-    private static let promptStep = 256
+    private static let promptStep = 128
 
     private var cache: [KVCache] = []
     private var prompt: [Int] = []

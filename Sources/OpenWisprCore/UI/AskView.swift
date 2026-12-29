@@ -191,22 +191,26 @@ struct ChatThread: View {
         var parts = [DurationFormatter.meetingTimestamp(source.meetingStartedAt)]
         parts += source.isSummary ? ["Summary"] : [DurationFormatter.clock(source.startMs), source.speaker]
         let details = parts.joined(separator: " · ")
+        let title = Text(source.meetingTitle)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(EditorialPaper.textPrimary)
+            .lineLimit(1)
+        let subtitle = Text(details)
+            .font(.system(size: 12))
+            .monospacedDigit()
+            .foregroundStyle(EditorialPaper.textSecondary)
+            .lineLimit(1)
         return Button { openSource(source) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(number)")
                     .font(EditorialPaper.timestamp)
                     .foregroundStyle(EditorialPaper.brandTeal)
                     .frame(minWidth: 16, alignment: .leading)
-                Text(source.meetingTitle)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(EditorialPaper.textPrimary)
-                    .lineLimit(1)
-                Text(details)
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(EditorialPaper.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize()
+                // Two lines where one would cut the title short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { title; subtitle }
+                    VStack(alignment: .leading, spacing: 1) { title; subtitle }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 4)

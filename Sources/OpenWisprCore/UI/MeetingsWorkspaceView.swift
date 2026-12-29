@@ -298,6 +298,8 @@ public struct MeetingsWorkspaceView: View {
     /// A meeting that is already open gets no selection change when it matches a
     /// search, so jump to its match here.
     private func showMatchInOpenMeeting() {
+        // Without a search there is no match, and clearing one must not undo a jump to an answer's source.
+        guard !model.searchQuery.isEmpty else { return }
         let turnID = results.hits.first { $0.meeting.id == model.selectedMeetingID }?.matchedTurnID
         highlightedTurnID = turnID
         if turnID != nil { detailTab = .transcript }
