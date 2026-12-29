@@ -168,6 +168,15 @@ public final class CursorInsertionService {
 
         // 5. Wait for PTT modifiers, write transient text, paste, restore if untouched.
         await waitForModifierRelease()
+        // The cursor may have moved to another app or a password field meanwhile.
+        if isSecureInputEnabled() {
+            lastFallbackReason = .secureInput
+            return .unfocusedFallback
+        }
+        guard focusedFieldProbe.hasEditableFocusedElement() else {
+            lastFallbackReason = .noFocusedField
+            return .unfocusedFallback
+        }
         // If the user (or a password manager) copied something while we waited for
         // key-up, refresh the snapshot so we never restore stale clipboard content.
         var safeSnapshot = snapshot

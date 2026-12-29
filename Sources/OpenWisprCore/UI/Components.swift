@@ -14,8 +14,7 @@ public enum PaperButtonRole: Sendable {
     case ghost
 }
 
-/// Standard macOS button with the app's roles. The system draws the shape, focus
-/// ring, hover, press, disabled and inactive-window states.
+/// Glass capsule button with the app's roles.
 public struct PaperButton<Label: View>: View {
     private let role: PaperButtonRole
     private let action: () -> Void
@@ -45,11 +44,10 @@ public struct PaperButton<Label: View>: View {
         }
         Group {
         switch role {
-        case .primary: button.buttonStyle(.borderedProminent).tint(EditorialPaper.brandFill)
-        case .recording: button.buttonStyle(.borderedProminent).tint(EditorialPaper.recordingFill)
-        case .danger: button.buttonStyle(.borderedProminent).tint(EditorialPaper.dangerFill)
-        case .secondary: button.buttonStyle(.bordered)
-        case .dangerQuiet: button.buttonStyle(.bordered).tint(EditorialPaper.accentDangerText).foregroundStyle(EditorialPaper.accentDangerText)
+        case .primary: button.buttonStyle(GlassButtonStyle(fill: EditorialPaper.brandFill))
+        case .recording: button.buttonStyle(GlassButtonStyle(fill: EditorialPaper.recordingFill))
+        case .danger: button.buttonStyle(GlassButtonStyle(fill: EditorialPaper.dangerFill))
+        case .secondary, .dangerQuiet: button.buttonStyle(GlassButtonStyle())
         case .ghost: button.buttonStyle(.borderless)
         }
         }
@@ -252,7 +250,7 @@ public struct PrivacyPillView: View {
 public extension View {
     /// Content-layer card surface.
     func paperCard() -> some View {
-        glassContentSurface()
+        pane()
     }
 }
 
@@ -436,42 +434,45 @@ public struct GuidanceStepsCallout: View {
 
 // MARK: - Empty state
 
-public struct EmptyStateView: View {
-    private let symbol: String
-    private let title: String
-    private let message: String
-    private let actionTitle: String?
-    private let role: PaperButtonRole
-    private let action: (() -> Void)?
-
+/// A screen that has nothing to show: its title at the foot of the hills, and what to do next on glass.
+struct EmptyStateView: View {
+    let page: String
+    let title: String
+    let message: String
+    var actionTitle: String?
     /// Pass `.primary` only when the window's toolbar has no filled button.
-    public init(
-        symbol: String,
-        title: String,
-        message: String,
-        actionTitle: String? = nil,
-        role: PaperButtonRole = .secondary,
-        action: (() -> Void)? = nil
-    ) {
-        self.symbol = symbol
-        self.title = title
-        self.message = message
-        self.actionTitle = actionTitle
-        self.role = role
-        self.action = action
-    }
+    var role: PaperButtonRole = .secondary
+    var action: (() -> Void)?
+    @EnvironmentObject private var landscape: LandscapeState
 
-    public var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            Text(message)
-        } actions: {
-            if let actionTitle, let action {
-                PaperButton(actionTitle, role: role, action: action)
-                    .controlSize(.large)
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                LandscapeSpace(state: landscape, height: 136)
+                Text(page).pageTitle().accessibilityAddTraits(.isHeader).rise(0)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(EditorialPaper.textPrimary)
+                    Text(message)
+                        .font(.system(size: 14))
+                        .foregroundStyle(EditorialPaper.textSecondary)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let actionTitle, let action {
+                        PaperButton(actionTitle, role: role, action: action)
+                            .controlSize(.large)
+                            .padding(.top, 10)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .pane()
+                .padding(.top, 20)
+                .rise(1)
             }
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding([.horizontal, .bottom], GlassDesign.pageMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fadesUnderToolbar()
     }
 }

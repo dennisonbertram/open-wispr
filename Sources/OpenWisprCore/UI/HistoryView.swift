@@ -34,14 +34,13 @@ struct HistoryView: View {
         let visible = matches
         if model.dictations.isEmpty {
             EmptyStateView(
-                symbol: "clock.arrow.circlepath",
+                page: "History",
                 title: "No dictations yet",
                 message: "Hold your push-to-talk key and speak. Everything you dictate is saved here, on this Mac."
             )
-            .landscapeAbove(landscape)
         } else if visible.isEmpty {
             EmptyStateView(
-                symbol: "magnifyingglass",
+                page: "History",
                 title: "No dictations match",
                 message: "No saved dictations contain “\(filterText)”.",
                 actionTitle: "Clear Search",
@@ -53,18 +52,17 @@ struct HistoryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LandscapeSpace(state: landscape, height: latest == nil ? 96 : 132)
-                    if let latest { latestDictation(latest) }
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    if let latest { latestDictation(latest).rise(0) }
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(Self.days(latest == nil ? visible : Array(visible.dropFirst())), id: \.day) { group in
                             Text(latest != nil && Calendar.current.isDateInToday(group.day) ? "Earlier today" : Self.heading(group.day))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(EditorialPaper.textSecondary)
-                                .padding(.top, 28)
-                                .padding(.bottom, 4)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(EditorialPaper.brandTeal)
+                                .padding(.leading, 20)
+                                .padding(.top, 18)
                                 .accessibilityAddTraits(.isHeader)
-                            ForEach(group.items) { dictation in
-                                if dictation.id != group.items.first?.id { Divider() }
-                                row(dictation)
+                            ForEach(Array(group.items.enumerated()), id: \.element.id) { index, dictation in
+                                row(dictation).rise(index + 1)
                             }
                         }
                     }
@@ -99,7 +97,6 @@ struct HistoryView: View {
                 .fixedSize(horizontal: false, vertical: true)
             PaperButton("Copy", systemImage: "doc.on.doc", role: .secondary) { copy(dictation.text) }
                 .controlSize(.large)
-                .tint(EditorialPaper.textPrimary)
                 .padding(.top, 6)
         }
         .contextMenu { menu(for: dictation) }
@@ -142,8 +139,9 @@ struct HistoryView: View {
                 .help("Copy")
         }
         .font(.system(size: 14))
-        .padding(.vertical, 11)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .pane()
         .contextMenu { menu(for: dictation) }
     }
 

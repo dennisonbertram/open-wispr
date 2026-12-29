@@ -74,6 +74,8 @@ public struct RecoveryBannersView: View {
                         Button(action.title) { onAction(action.action) }
                     }
                 }
+                .menuStyle(.button)
+                .buttonStyle(GlassButtonStyle())
                 .fixedSize()
             }
         }

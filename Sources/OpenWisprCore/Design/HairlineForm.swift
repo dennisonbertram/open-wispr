@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Settings rows separated by hairlines, without cards. macOS 14 keeps the system's grouped form.
+    /// Settings rows on glass cards, separated by hairlines. macOS 14 keeps the system's grouped form.
     @ViewBuilder
     func hairlineForm() -> some View {
         if #available(macOS 15.0, *) {
@@ -22,17 +22,26 @@ private struct HairlineFormStyle: FormStyle {
                         section.header
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(EditorialPaper.brandTeal)
-                            .padding(.top, 34)
+                            .padding(.leading, 20)
+                            .padding(.top, 28)
                             .padding(.bottom, 8)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    ForEach(section.content) { row in
-                        Divider()
-                        row
-                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if !section.content.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(section.content) { row in
+                                row
+                                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .overlay(alignment: .bottom) { if row.id != section.content.last?.id { Hairline() } }
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .pane()
+                        .padding(.top, section.header.isEmpty ? 12 : 0)
+                        .rise(1)
                     }
-                    if !section.footer.isEmpty { section.footer.padding(.vertical, 10) }
+                    if !section.footer.isEmpty { section.footer.padding(.vertical, 10).padding(.leading, section.content.isEmpty ? 0 : 20) }
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
@@ -42,6 +51,7 @@ private struct HairlineFormStyle: FormStyle {
         .font(.system(size: 14))
         .labeledContentStyle(SettingsRowStyle())
         .toggleStyle(SettingsToggleStyle())
+        .buttonStyle(GlassButtonStyle())
         .fadesUnderToolbar()
     }
 }
@@ -51,7 +61,11 @@ private struct SettingsRowStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 20) {
             SettingsRowLabel { configuration.label }
-            configuration.content.foregroundStyle(EditorialPaper.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                configuration.content.fixedSize()
+                configuration.content
+            }
+            .foregroundStyle(EditorialPaper.textSecondary)
         }
         .padding(.vertical, 8)
     }

@@ -12,11 +12,12 @@ public final class FlowBarController {
     public var levels: (Int) -> [CGFloat] = { _ in [] }
 
     private var dismissTask: Task<Void, Never>?
+    private var menu: NSMenu?
 
     public init(initialState: FlowBarState = .idle) {
         self.currentState = initialState
         self.panel = FlowBarPanel(size: FlowBarMetrics.size(for: initialState))
-        let hosting = NSHostingView(rootView: FlowBarView(state: initialState, openHistory: { [weak panel] in panel?.onClick?() }))
+        let hosting = NSHostingView(rootView: FlowBarView(state: initialState, openMenu: { [weak panel] in panel?.onClick?() }))
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         panel.setFrame(frame(for: initialState), display: false)
@@ -27,7 +28,9 @@ public final class FlowBarController {
         dismissTask?.cancel()
         dismissTask = nil
         currentState = state
-        panel.ignoresMouseEvents = !state.opensHistory
+        panel.ignoresMouseEvents = !state.opensMenu
+        // A dictation started with the menu open: get out of its way.
+        if !state.opensMenu { menu?.cancelTracking() }
 
         guard state.isVisible else {
             panel.orderOut(nil)
@@ -36,7 +39,7 @@ public final class FlowBarController {
 
         let targetFrame = frame(for: state)
         if let hosting = panel.contentView as? NSHostingView<FlowBarView> {
-            hosting.rootView = FlowBarView(state: state, levels: levels, openHistory: { [weak panel] in panel?.onClick?() })
+            hosting.rootView = FlowBarView(state: state, levels: levels, openMenu: { [weak panel] in panel?.onClick?() })
         }
 
         if panel.isVisible {
@@ -67,6 +70,14 @@ public final class FlowBarController {
         default:
             break
         }
+    }
+
+    /// Shows `menu` centered above the pill. The app being typed in keeps its cursor. Returns when the menu closes.
+    public func popUp(_ menu: NSMenu) {
+        self.menu = menu
+        defer { self.menu = nil }
+        let size = menu.size
+        menu.popUp(positioning: nil, at: CGPoint(x: panel.frame.midX - size.width / 2, y: panel.frame.maxY + 6 + size.height), in: nil)
     }
 
     public func hide() {

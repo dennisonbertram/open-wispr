@@ -16,7 +16,7 @@ public enum GlassDesign {
     /// Floating sidebar, concentric with the window's corner.
     static let panelRadius: CGFloat = 16
     static let panelRowRadius: CGFloat = 11
-    static let listRowRadius: CGFloat = 14
+    static let paneRadius: CGFloat = 20
 
     /// Left and right margin of a screen's content.
     static let pageMargin: CGFloat = 40
@@ -39,6 +39,112 @@ public enum GlassDesign {
 }
 
 // MARK: - Content-layer surfaces
+
+/// The glass that content lies on, as in the iPhone app. Its edge catches light at the top left and bottom right.
+private struct PaneModifier: ViewModifier {
+    let isSelected: Bool
+    let isFocused: Bool
+    let isFrosted: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: GlassDesign.paneRadius, style: .continuous)
+        let isDark = scheme == .dark
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(EditorialPaper.bgSurface)
+                } else {
+                    // The Mac's dark material is greyer than the iPhone's, so there is less of it.
+                    shape.fill(.ultraThinMaterial).opacity(isFrosted ? 0.85 : isDark ? 0.3 : 0.7)
+                    shape.fill(.white.opacity(isDark ? 0.08 : 0.34))
+                }
+                if isSelected { shape.fill(EditorialPaper.voices[0].opacity(0.2)) }
+            }
+            .overlay {
+                if isSelected, isFocused {
+                    shape.strokeBorder(EditorialPaper.focusRing, lineWidth: GlassDesign.focusRingWidth)
+                } else if contrast == .increased {
+                    shape.strokeBorder(EditorialPaper.borderControl, lineWidth: GlassDesign.highContrastBorderWidth)
+                } else {
+                    shape.strokeBorder(LinearGradient(stops: [
+                        .init(color: .white.opacity(isDark ? 0.42 : 1), location: 0),
+                        .init(color: .white.opacity(isDark ? 0.07 : 0.4), location: 0.35),
+                        .init(color: .white.opacity(isDark ? 0.07 : 0.4), location: 0.7),
+                        .init(color: .white.opacity(isDark ? 0.28 : 0.9), location: 1),
+                    ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                }
+            }
+            .background {
+                // Only around the pane: a shadow under a translucent fill would darken it.
+                shape.fill(.black)
+                    .shadow(color: .black.opacity(isDark ? 0.22 : 0.07), radius: 16, y: 8)
+                    .overlay { shape.fill(.black).blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .contentShape(shape)
+    }
+}
+
+/// Content floats up into place, one piece after the other.
+private struct Rise: ViewModifier {
+    let order: Int
+    @State private var isUp = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isUp || reduceMotion ? 1 : 0)
+            .offset(y: isUp || reduceMotion ? 0 : 24)
+            .blur(radius: isUp || reduceMotion ? 0 : 6)
+            .onAppear {
+                withAnimation(.spring(duration: 0.6, bounce: 0.18).delay(Double(min(order, 7)) * 0.05)) { isUp = true }
+            }
+    }
+}
+
+/// A divider that can be seen on glass.
+struct Hairline: View {
+    var body: some View { Rectangle().fill(EditorialPaper.textPrimary.opacity(0.13)).frame(height: 1) }
+}
+
+/// Glass capsule button. The main one is filled with colour.
+struct GlassButtonStyle: ButtonStyle {
+    /// Fill of a main button. Others are clear glass with coloured text.
+    var fill: Color?
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        let ink = configuration.role == .destructive ? EditorialPaper.accentDangerText : EditorialPaper.brandTeal
+        let isLarge = controlSize == .large || controlSize == .extraLarge
+        let label = configuration.label
+            .font(.system(size: isLarge ? 14 : 13, weight: .semibold))
+            .foregroundStyle(fill == nil ? ink : .white)
+            .padding(.horizontal, isLarge ? 16 : 13)
+            .frame(minHeight: isLarge ? 36 : 28)
+            .contentShape(Capsule())
+        Group {
+            if let fill {
+                // Glass loses its tint in a window that is not in front, which would leave white on grey.
+                label.background(fill, in: .capsule)
+                    .overlay { Capsule().strokeBorder(EditorialPaper.glassRim, lineWidth: 1) }
+            } else if #available(macOS 26.0, *), !reduceTransparency {
+                label.glassEffect(.regular.tint(ink.opacity(0.16)).interactive(), in: .capsule)
+            } else {
+                label.background(ink.opacity(0.16), in: .capsule)
+            }
+        }
+        .overlay { if contrast == .increased { Capsule().strokeBorder(fill == nil ? ink : .clear, lineWidth: 1) } }
+        .opacity(isEnabled ? 1 : 0.5)
+        .scaleEffect(configuration.isPressed ? 0.96 : 1)
+        .animation(.spring(duration: 0.25), value: configuration.isPressed)
+    }
+}
 
 /// Content-layer surface: the system fill that grouped forms use.
 /// Deliberately not `glassEffect`, and no fake rim or shadow — Liquid Glass is
@@ -115,6 +221,15 @@ private struct StatusCapsuleModifier: ViewModifier {
     }
 }
 
+extension View {
+    /// Glass card. A selected one is tinted. A frosted one keeps text readable over the hills.
+    func pane(isSelected: Bool = false, isFocused: Bool = false, isFrosted: Bool = false) -> some View {
+        modifier(PaneModifier(isSelected: isSelected, isFocused: isFocused, isFrosted: isFrosted))
+    }
+
+    func rise(_ order: Int) -> some View { modifier(Rise(order: order)) }
+}
+
 public extension View {
     /// The one large title on a screen.
     func pageTitle(size: CGFloat = 40) -> some View {
@@ -136,7 +251,7 @@ public extension View {
     /// Selected row in the sidebar or the meeting list.
     func rowSelection(_ isSelected: Bool, isFocused: Bool, cornerRadius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background { if isSelected { shape.fill(EditorialPaper.selection) } }
+        return background { if isSelected { shape.fill(EditorialPaper.voices[0].opacity(0.2)) } }
             .overlay { if isSelected, isFocused { shape.strokeBorder(EditorialPaper.focusRing, lineWidth: 2) } }
             .contentShape(shape)
     }

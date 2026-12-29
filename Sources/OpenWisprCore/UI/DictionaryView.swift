@@ -43,17 +43,16 @@ public struct DictionaryView: View {
     private var content: some View {
         if model.dictionaryEntries.isEmpty {
             EmptyStateView(
-                symbol: "character.book.closed",
+                page: "Dictionary",
                 title: "No dictionary terms yet",
                 message: "Add names, products and acronyms so dictation spells them the way you do.",
                 actionTitle: "Add Term",
                 role: .primary,
                 action: { isAdding = true }
             )
-            .landscapeAbove(landscape)
         } else if filteredEntries.isEmpty {
             EmptyStateView(
-                symbol: "magnifyingglass",
+                page: "Dictionary",
                 title: "No terms match",
                 message: "No saved terms contain “\(filterText)”.",
                 actionTitle: "Clear Search",
@@ -64,7 +63,7 @@ public struct DictionaryView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LandscapeSpace(state: landscape, height: 136)
-                    Text("Dictionary").pageTitle().accessibilityAddTraits(.isHeader)
+                    Text("Dictionary").pageTitle().accessibilityAddTraits(.isHeader).rise(0)
                     Text(subtitle)
                         .font(.system(size: 14))
                         .foregroundStyle(EditorialPaper.textSecondary)
@@ -72,12 +71,18 @@ public struct DictionaryView: View {
                         .padding(.bottom, 28)
                     columns(say: Text("When you say"), write: Text("Write"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(EditorialPaper.textSecondary)
-                        .padding(.bottom, 4)
-                    ForEach(entries) { entry in
-                        if entry.id != entries.first?.id { Divider() }
-                        row(entry)
+                        .foregroundStyle(EditorialPaper.brandTeal)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 8)
+                    VStack(spacing: 0) {
+                        ForEach(entries) { entry in
+                            row(entry)
+                                .overlay(alignment: .bottom) { if entry.id != entries.last?.id { Hairline() } }
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .pane()
+                    .rise(1)
                 }
                 .frame(maxWidth: 720, alignment: .leading)
                 .padding(.horizontal, GlassDesign.pageMargin)
@@ -99,9 +104,9 @@ public struct DictionaryView: View {
     private func row(_ entry: DictionaryEntry) -> some View {
         columns(
             say: Text(entry.misspelling.isEmpty ? "The same term" : entry.misspelling)
-                .font(.system(size: 20, weight: .light))
+                .font(.system(size: 17))
                 .foregroundStyle(EditorialPaper.textSecondary),
-            write: Text(entry.replacement).font(.system(size: 20, weight: .bold)).foregroundStyle(EditorialPaper.textPrimary)
+            write: Text(entry.replacement).font(.system(size: 17, weight: .semibold)).foregroundStyle(EditorialPaper.textPrimary)
         )
         .textSelection(.enabled)
         .overlay(alignment: .trailing) {

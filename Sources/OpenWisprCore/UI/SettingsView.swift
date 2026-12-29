@@ -266,7 +266,7 @@ public struct SettingsView: View {
 
     private var shortcutsSection: some View {
         Section("Shortcuts & Dictation") {
-            Picker("Activation mode", selection: Binding(
+            MenuPicker("Activation mode", value: viewModel.activationMode.title, selection: Binding(
                 get: { viewModel.activationMode },
                 set: { viewModel.setActivationMode($0) }
             )) {
@@ -274,8 +274,7 @@ public struct SettingsView: View {
                     Text(mode.title).tag(mode)
                 }
             }
-            .accessibilityLabel("Activation mode")
-            Picker("Second key", selection: Binding(
+            MenuPicker("Second key", value: viewModel.secondaryKey?.displayName ?? "None", selection: Binding(
                 get: { viewModel.secondaryKey },
                 set: { viewModel.setSecondaryKey($0) }
             )) {
@@ -284,7 +283,6 @@ public struct SettingsView: View {
                     Text(key.displayName).tag(PTTKey?.some(key))
                 }
             }
-            .accessibilityLabel("Second push-to-talk key")
             if viewModel.isAltGrWarningVisible {
                 Label("Right Option is AltGr on ISO keyboards and may type special characters. Prefer Right ⌘ or F13–F19 if you use AltGr layouts.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(EditorialPaper.accentAmber)
@@ -362,7 +360,7 @@ public struct SettingsView: View {
     private var aiSection: some View {
         Section {
             toggle("Skip AI cleanup for dictation", "Faster. Your dictionary still applies.", isOn: viewModel.rawASROnly) { viewModel.setRawASROnly($0) }
-            Picker("Meeting summaries", selection: Binding(
+            MenuPicker("Meeting summaries", value: viewModel.summaryProviderSelection.title, selection: Binding(
                 get: { viewModel.summaryProviderSelection },
                 set: { viewModel.setSummaryProviderSelection($0) }
             )) {
@@ -370,8 +368,7 @@ public struct SettingsView: View {
                     Text(selection.title).tag(selection)
                 }
             }
-            .accessibilityLabel("Meeting Summary provider")
-            Picker("Dictation cleanup", selection: Binding(
+            MenuPicker("Dictation cleanup", value: viewModel.dictationProviderSelection.title, selection: Binding(
                 get: { viewModel.dictationProviderSelection },
                 set: { viewModel.setDictationProviderSelection($0) }
             )) {
@@ -379,7 +376,6 @@ public struct SettingsView: View {
                     Text(selection.title).tag(selection)
                 }
             }
-            .accessibilityLabel("Dictation Cleanup provider")
         } header: {
             Text("AI Processing")
         } footer: {
@@ -428,17 +424,14 @@ public struct SettingsView: View {
     @ViewBuilder
     private var storageSection: some View {
         Section("Storage") {
-            Picker(selection: Binding(
+            MenuPicker("Keep meeting audio", detail: "Transcripts stay until you delete them.", value: viewModel.audioRetention.title, selection: Binding(
                 get: { viewModel.audioRetention },
                 set: { viewModel.setAudioRetention($0) }
             )) {
                 ForEach(AudioRetentionPolicy.allCases) { policy in
                     Text(policy.title).tag(policy)
                 }
-            } label: {
-                rowLabel("Keep meeting audio", "Transcripts stay until you delete them.")
             }
-            .accessibilityLabel("Raw meeting audio retention policy")
             LabeledContent {
                 HStack(spacing: 8) {
                     TextField("Obsidian auto-export folder path", text: Binding(
@@ -446,6 +439,7 @@ public struct SettingsView: View {
                         set: { viewModel.setObsidianFolder($0) }
                     ), prompt: Text("None"))
                     .labelsHidden()
+                    .frame(width: 180)
                     if !viewModel.obsidianFolder.isEmpty {
                         Button("Clear") { viewModel.clearObsidianFolder() }
                     }
@@ -499,6 +493,44 @@ public struct SettingsView: View {
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             viewModel.setObsidianFolder(url.path)
+        }
+    }
+}
+
+/// A row with its current choice in the accent colour, as in the iPhone app. A plain `Picker` draws a grey box.
+private struct MenuPicker<Value: Hashable, Options: View>: View {
+    let title: String
+    let detail: String?
+    let value: String
+    let selection: Binding<Value>
+    let options: Options
+
+    init(_ title: String, detail: String? = nil, value: String, selection: Binding<Value>, @ViewBuilder options: () -> Options) {
+        (self.title, self.detail, self.value, self.selection) = (title, detail, value, selection)
+        self.options = options()
+    }
+
+    var body: some View {
+        LabeledContent {
+            Menu {
+                Picker(title, selection: selection) { options }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 5) {
+                    Text(value).fontWeight(.medium)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(EditorialPaper.brandTeal)
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        } label: {
+            Text(title)
+            if let detail { Text(detail) }
         }
     }
 }

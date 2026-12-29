@@ -72,11 +72,9 @@ public struct MeetingDetectionBannerView: View {
                         .accessibilityLabel("This message closes in \(secondsRemaining) seconds")
                 }
 
+                PaperButton("Start Transcribing", systemImage: "waveform", role: .primary, expands: true, action: onStart)
                 HStack(spacing: 8) {
-                    PaperButton("Start Transcribing", systemImage: "waveform", role: .primary, action: onStart)
                     PaperButton("Copy Notice", systemImage: "doc.on.doc", role: .secondary, action: onCopyNotice)
-                }
-                HStack(spacing: 8) {
                     PaperButton("Ignore App", systemImage: "hand.raised", role: .ghost, action: onIgnoreApp)
                     Spacer(minLength: 0)
                 }

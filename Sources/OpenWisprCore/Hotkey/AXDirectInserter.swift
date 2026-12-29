@@ -36,9 +36,15 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
 
     private func focusedElement() -> AXUIElement? {
         guard AXIsProcessTrusted() else { return nil }
-        let systemWide = AXUIElementCreateSystemWide()
+        if let element = focusedElement(in: AXUIElementCreateSystemWide()) { return element }
+        // macOS sometimes answers "cannot complete" for the whole system while the app itself still answers.
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        return focusedElement(in: AXUIElementCreateApplication(app.processIdentifier))
+    }
+
+    private func focusedElement(in parent: AXUIElement) -> AXUIElement? {
         var focused: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused)
+        let status = AXUIElementCopyAttributeValue(parent, kAXFocusedUIElementAttribute as CFString, &focused)
         guard status == .success, let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else {
             return nil
         }
