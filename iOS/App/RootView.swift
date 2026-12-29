@@ -80,6 +80,9 @@ struct RootView: View {
                 VStack(spacing: 10) { TabsBar(model: model, isVertical: true); RecordButton(model: model) }
                     .frame(width: edges.railWidth)
                     .padding(.bottom, 14)
+                    // The keyboard covers the bar. Moving up would put it under the clock.
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .ignoresSafeArea(.keyboard)
                     .offset(x: edges.rail == .leading ? -edges.railWidth : edges.railWidth)
             }
         }
