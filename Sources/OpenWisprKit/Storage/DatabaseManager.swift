@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 
 /// Owns the SQLite `WAL` database (`openwispr.sqlite`) and runs versioned
 /// migrations with pre-migration backups (`openwispr.sqlite.bak-<oldSchemaVersion>`).
@@ -15,6 +16,11 @@ public final class DatabaseManager: Sendable {
            !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
+        return standardDataDirectory()
+    }
+
+    /// Where the user's data is when nothing overrides it.
+    public static func standardDataDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return base.appendingPathComponent("OpenWispr", isDirectory: true)
@@ -59,6 +65,11 @@ public final class DatabaseManager: Sendable {
             try db.execute(sql: "PRAGMA synchronous = NORMAL")
             try db.execute(sql: "PRAGMA foreign_keys = ON")
             try db.execute(sql: "PRAGMA busy_timeout = 5000")
+            // Keep the WAL files after the last connection closes: without them a reader
+            // that may not write, such as the MCP server, cannot open the database.
+            var keep: CInt = 1
+            let code = sqlite3_file_control(db.sqliteConnection, nil, SQLITE_FCNTL_PERSIST_WAL, &keep)
+            guard code == SQLITE_OK else { throw DatabaseError(resultCode: ResultCode(rawValue: code)) }
         }
         self.dbPool = try DatabasePool(path: url.path, configuration: configuration)
 
@@ -74,6 +85,18 @@ public final class DatabaseManager: Sendable {
         }
         self.appliedSchemaVersion = try Self.currentUserVersion(dbPool)
         PrivacyLogger(category: .storage).log(.databaseOpened, detail: "schema v\(appliedSchemaVersion)")
+    }
+
+    /// Opens an existing database for reading only: never creates, migrates, backs up or writes it.
+    /// Safe while the app is writing. Check `appliedSchemaVersion` before reading anything.
+    public init(readOnly url: URL) throws {
+        var configuration = Configuration()
+        configuration.readonly = true
+        configuration.maximumReaderCount = 1
+        configuration.busyMode = .timeout(5)
+        self.databaseURL = url
+        self.dbPool = try DatabasePool(path: url.path, configuration: configuration)
+        self.appliedSchemaVersion = try Self.currentUserVersion(dbPool)
     }
 
     /// Closes all SQLite connections (used by tests and clean uninstall).

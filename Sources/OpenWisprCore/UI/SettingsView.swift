@@ -9,6 +9,9 @@ public struct SettingsView: View {
     @StateObject private var viewModel: SettingsViewModel
     @State private var permissions = TCCPreflightResult()
     @State private var showsAdvanced = false
+    @State private var connectionsOn = false
+    @State private var connectionDictationsOn = false
+    @State private var copiedSetup = false
     @EnvironmentObject private var landscape: LandscapeState
     private let permissionTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
@@ -47,6 +50,7 @@ public struct SettingsView: View {
             if !needsPermissionHelp { permissionsSection }
             audioSection
             meetSection
+            connectionsSection
             aiSection
             storageSection
             uninstallSection
@@ -74,6 +78,9 @@ public struct SettingsView: View {
             viewModel.refresh()
             model.privacyStatus = viewModel.privacyStatus
             permissions = SystemPermissionsService().currentStatus()
+            connectionsOn = UserDefaults.standard.bool(forKey: MCPServer.enabledKey)
+            connectionDictationsOn = UserDefaults.standard.bool(forKey: MCPServer.dictationsKey)
+            copiedSetup = false
         }
         .onReceive(permissionTimer) { _ in
             permissions = SystemPermissionsService().currentStatus()
@@ -423,6 +430,43 @@ public struct SettingsView: View {
     private func showMeetFolder() {
         guard let folder = viewModel.setUpMeetNames() else { return }
         NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    // MARK: - Connections
+
+    private var connectionsSection: some View {
+        Section {
+            toggle("Let other apps read your meetings", "Claude, Cursor and similar apps can search and read them.", isOn: connectionsOn) {
+                connectionsOn = $0
+                UserDefaults.standard.set($0, forKey: MCPServer.enabledKey)
+            }
+            if connectionsOn {
+                toggle("Include dictation history", "They can also search what you have dictated.", isOn: connectionDictationsOn) {
+                    connectionDictationsOn = $0
+                    UserDefaults.standard.set($0, forKey: MCPServer.dictationsKey)
+                }
+            }
+            LabeledContent {
+                Menu(copiedSetup ? "Copied" : "Copy Setup") {
+                    Button("Command for Claude Code") { copySetup(MCPServer.claudeCodeCommand) }
+                    Button("JSON for Claude Desktop and Cursor") { copySetup(MCPServer.jsonConfiguration) }
+                }
+                .fixedSize()
+            } label: {
+                rowLabel("Add OpenWispr to an app", "Run the command in Terminal, or paste the JSON into the app's MCP settings.")
+            }
+        } header: {
+            Text("Connections")
+        } footer: {
+            footer("A connected app may send what it reads to its own AI service.")
+        }
+    }
+
+    private func copySetup(_ setup: (String) -> String) {
+        guard let executable = Bundle.main.executableURL?.path else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(setup(executable), forType: .string)
+        copiedSetup = true
     }
 
     // MARK: - Storage
