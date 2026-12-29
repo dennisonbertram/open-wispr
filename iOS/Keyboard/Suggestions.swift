@@ -14,6 +14,8 @@ final class Suggestions {
     private var predictor: Predictor?
     private let checker = UITextChecker()
     private var kept: Set<String> = []
+    /// The text replacements in the iPhone's settings.
+    private var replacements: [String: String] = [:]
     private let languages: [String]
 
     init(shared: SharedSession?) {
@@ -46,34 +48,32 @@ final class Suggestions {
         return items
     }
 
+    /// Names from Contacts stay as they are, and text replacements work as on Apple's keyboard.
+    func learn(_ entries: [(typed: String, text: String)]) {
+        for entry in entries {
+            if entry.typed.lowercased() == entry.text.lowercased() { kept.formUnion(Predictor.words(in: entry.text).map { $0.lowercased() }) }
+            else if Predictor.partial(entry.typed) == entry.typed { replacements[entry.typed.lowercased()] = entry.text }
+        }
+    }
+
     /// The person chose their own spelling, so it stays.
     func keep(_ word: String) { kept.insert(word.lowercased()) }
 
-    /// Careful on purpose: one slip, a common word, and only between English words.
+    /// Never changes a word that is spelled correctly in one of the person's languages, or that is their own.
     private func correction(_ typed: String, _ context: [String]) -> String? {
         let word = typed.lowercased().replacingOccurrences(of: "’", with: "'")
-        guard let predictor, !kept.contains(word), context.last.map(predictor.knows) ?? true else { return nil }
-        if let short = ["i": "I", "im": "I'm", "ive": "I've"][word], typed != short { return short }
-        guard word.count > 2, typed.dropFirst().allSatisfy({ !$0.isUppercase }), !predictor.knows(word) else { return nil }
+        // Three unknown words in a row are probably another language.
+        guard let predictor, !kept.contains(word), context.isEmpty || context.suffix(3).contains(where: predictor.knows) else { return nil }
+        if let short = replacements[word] ?? Self.short[word], typed != short { return short }
+        guard word.count > 1, typed.dropFirst().allSatisfy({ !$0.isUppercase }), !predictor.isOwn(word), !Self.casual.contains(word) else { return nil }
         let range = NSRange(location: 0, length: (word as NSString).length)
         guard languages.allSatisfy({ checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: $0).location != NSNotFound }) else { return nil }
-        let guesses = checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
-        if let joined = guesses.first(where: { $0.lowercased().replacingOccurrences(of: "'", with: "") == word }) { return joined }
-        let best = guesses.filter { Self.isOneSlip(word, $0.lowercased()) && predictor.rank(of: $0) < 15_000 }
-            .min { predictor.rank(of: $0) < predictor.rank(of: $1) }
-        // A word still being typed may be the start of a longer one. The more common word wins.
-        let longer = predictor.next(after: context, startingWith: word, count: 3).map(predictor.rank).min() ?? .max
-        return best.flatMap { predictor.rank(of: $0) < longer ? $0 : nil }
+        let isName = typed.first?.isUppercase == true && !context.isEmpty
+        return predictor.correction(of: word, after: context, namesOnly: isName)
     }
 
-    /// One letter missing, extra, wrong, or two letters the wrong way round.
-    static func isOneSlip(_ a: String, _ b: String) -> Bool {
-        let a = Array(a), b = Array(b)
-        guard a != b, abs(a.count - b.count) <= 1 else { return false }
-        let start = zip(a, b).prefix { $0 == $1 }.count
-        let x = a[start...], y = b[start...]
-        if a.count != b.count { return a.count > b.count ? x.dropFirst().elementsEqual(y) : y.dropFirst().elementsEqual(x) }
-        if x.dropFirst().elementsEqual(y.dropFirst()) { return true }
-        return x.count > 1 && x.first == y.dropFirst().first && y.first == x.dropFirst().first && x.dropFirst(2).elementsEqual(y.dropFirst(2))
-    }
+    private static let short = ["i": "I", "im": "I'm", "ive": "I've", "cant": "can't", "wont": "won't", "thats": "that's", "whats": "what's"]
+
+    /// Words of everyday messages that the spelling checker does not know.
+    private static let casual: Set<String> = Set("lol lmao omg omw brb btw idk imo tbh ngl fyi asap haha hahaha hehe gonna wanna gotta kinda sorta dunno yeah yep yup nah hmm hm mm ugh ooh aww thx pls plz ok okay vs app apps wifi emoji selfie vlog async github ios figma".split(separator: " ").map(String.init))
 }

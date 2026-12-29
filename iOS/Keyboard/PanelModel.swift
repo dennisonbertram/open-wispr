@@ -58,6 +58,9 @@ final class PanelModel {
             here.done = { [weak self] in self?.finished($0, $1) }
             Task { await here.prepare(in: view) }
         }
+        controller?.requestSupplementaryLexicon { @Sendable [weak self] lexicon in // Answers on another thread.
+            Task { @MainActor in self?.engine.learn(lexicon.entries.map { ($0.userInput, $0.documentText) }) }
+        }
         // Reading small files ten times a second also covers a stopped app, which can send no signal.
         timer = .scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -155,7 +158,8 @@ final class PanelModel {
     // MARK: Typing
 
     private var corrects: Bool {
-        proxy?.autocorrectionType != .no && ![.URL, .emailAddress, .webSearch, .numberPad, .asciiCapable].contains(proxy?.keyboardType ?? .default)
+        // Not where the cursor stands inside a word.
+        proxy?.documentContextAfterInput?.first?.isLetter != true && proxy?.autocorrectionType != .no && ![.URL, .emailAddress, .webSearch, .numberPad, .asciiCapable].contains(proxy?.keyboardType ?? .default)
     }
 
     func suggest() {
