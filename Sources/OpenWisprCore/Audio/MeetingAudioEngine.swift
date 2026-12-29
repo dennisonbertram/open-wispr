@@ -7,16 +7,16 @@ import os
 extension AVAudioFormat {
     /// What `oneChannel` gives for sound in this format.
     var oneChannel: AVAudioFormat {
-        channelCount > 2 ? AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) ?? self : self
+        channelCount > 1 ? AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) ?? self : self
     }
 }
 
 extension AVAudioPCMBuffer {
-    /// A microphone can have 3 channels, 9 with voice processing, and an audio interface even more. They have no known
+    /// A microphone can have 2 or 3 channels, 9 with voice processing, and an audio interface even more. They have no known
     /// positions, so `AVAudioConverter` does not know how to mix them and gives silence. With voice processing the
     /// first one is the voice without echo. Otherwise the microphone can be on any of them, so all are mixed.
     func oneChannel(voiceProcessed: Bool) -> AVAudioPCMBuffer {
-        guard format.channelCount > 2, !format.isInterleaved, let input = floatChannelData,
+        guard format.channelCount > 1, !format.isInterleaved, let input = floatChannelData,
               let mono = AVAudioPCMBuffer(pcmFormat: format.oneChannel, frameCapacity: max(1, frameLength)),
               let output = mono.floatChannelData?[0] else { return self }
         mono.frameLength = frameLength

@@ -339,8 +339,11 @@ final class MeetingCaptureTests: XCTestCase {
             }
             let peak = (0..<Int(output.frameLength)).map { abs(output.floatChannelData![0][$0]) }.max() ?? 0
             XCTAssertGreaterThan(peak, 0.4 / Float(channels), "\(channels) channels")
-            if channels > 2 {
-                XCTAssertEqual(input.oneChannel(voiceProcessed: true).floatChannelData![0][100], 0, "Voice processing: only the first")
+            if channels > 1 {
+                let first = input.oneChannel(voiceProcessed: true)
+                withExtendedLifetime(first) {
+                    XCTAssertEqual(first.floatChannelData![0][100], 0, "Voice processing: only the first")
+                }
             }
         }
     }
