@@ -1,5 +1,6 @@
 import XCTest
 @testable import OpenWisprCore
+@testable import OpenWisprKit
 
 struct GeneratorCall: Equatable, Sendable {
     let systemPrompt: String
@@ -146,6 +147,30 @@ final class SummarySearchExportTests: XCTestCase {
     func testTheLaterOfTwoSimilarNotesStays() {
         let notes = MeetingNote.parse("DECISION | 01:00 | The report is due on 9 May.\nDECISION | 05:00 | The report is due on 23 May.")
         XCTAssertEqual(MeetingNote.withoutRepeats(notes).map(\.text), ["The report is due on 23 May."])
+        let shared = MeetingNote.parse("TASK | 01:00 | Alice | Send the report\nTASK | 01:10 | Bob | Send the report")
+        XCTAssertEqual(MeetingNote.withoutRepeats(shared).count, 2, "Two people, two tasks")
+    }
+
+    func testNoteLinesKeepTheirTextAndTimes() {
+        let notes = MeetingNote.parse("""
+        - TASK | [1:02:03] | Alex (Design) | Compare A | B [draft]
+        TASK | 01:75 | Leo | No such time
+        TASK | 01:10 | | Nobody
+        DECISION | 75:00 | Ship it.
+        """)
+        XCTAssertEqual(notes, [
+            MeetingNote(isTask: true, startMs: 3_723_000, owner: "Alex (Design)", text: "Compare A | B [draft]"),
+            MeetingNote(isTask: false, startMs: 4_500_000, text: "Ship it.")
+        ])
+        XCTAssertTrue(MeetingNote(isTask: true, startMs: 0, owner: "Leo", text: "Fix the bug").isGrounded(in: agreed))
+        XCTAssertEqual(MeetingNote.kept(notes, verdicts: "1. drop\n2 | KEEP").map(\.text), ["Ship it."])
+    }
+
+    func testAnUnusableAnswerFailsInsteadOfSavingAnEmptySummary() async {
+        do {
+            _ = try await MeetingSummarizer(generator: RecordingGenerator(defaultResponse: "<think> and so on")).summarize(meeting: makeMeeting(), turns: agreed)
+            XCTFail("Expected an error")
+        } catch { XCTAssertTrue(error is MeetingSummaryError) }
     }
 
     func testLongMeetingsAreSplitOnTurnsWithAnOverlap() async throws {

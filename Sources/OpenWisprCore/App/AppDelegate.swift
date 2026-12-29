@@ -724,6 +724,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     // MARK: - STEP-07 summaries, Markdown export & search helpers
 
+    private var summaryTask: Task<Void, Never>?
+
     private func makeSummarizer() -> MeetingSummarizer? {
         guard let qwen = qwenCleaner else { return nil }
         return MeetingSummarizer(generator: SteppedGenerator(qwen, thinking: true))
@@ -778,19 +780,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         let client = byoClient!
         model.summarizingMeetingID = meetingID
         model.summaryNotice = nil
-        Task { @MainActor [weak self] in
+        summaryTask = Task { @MainActor [weak self] in
             defer { self?.model.summarizingMeetingID = nil }
             do {
                 let summary: MeetingSummary
                 let source: SummarySource
                 var fallbackNotice: String?
+                var missedParts = false
                 if let byoConfig {
                     // Route every part through BYO, falling back per call to local Qwen3-4B.
                     let localGenerator: any LLMTextGenerating = summarizer?.generator ?? UnavailableLocalGenerator()
                     let routing = SummaryRoutingGenerator(client: client, config: byoConfig, local: localGenerator)
-                    let routedSummarizer = MeetingSummarizer(generator: routing)
+                    let routedSummarizer = MeetingSummarizer(generator: routing, chunkTokens: MeetingSummarizer.providerChunkTokenLimit)
                     let result = try await routedSummarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
+                    missedParts = result.missedChunks > 0
                     if routing.usedFallback && routing.usedBYO {
                         source = .mixedBYOAndLocal
                         fallbackNotice = "\(byoConfig.provider.title) didn’t answer every time, so this Mac wrote part of the summary."
@@ -807,17 +811,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 } else if let summarizer {
                     let result = try await summarizer.summarize(meeting: meeting, turns: turns, attendees: attendees)
                     summary = result.summary
+                    missedParts = result.missedChunks > 0
                     source = .localQwen
                     self?.logger.log(.inference, detail: "summary saved chunks=\(result.chunkCount)")
                 } else {
                     throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
                 }
+                try Task.checkCancellation()
                 try database.setSummary(meetingID: meetingID, summary: summary, source: source)
-                self?.model.summaryNotice = fallbackNotice
+                self?.model.summaryNotice = missedParts ? "Part of this meeting is missing from the summary. Regenerate it to try again." : fallbackNotice
                 self?.model.bumpDataRevision()
                 self?.model.reloadMeetings()
                 self?.autoExportMarkdownIfConfigured(meetingID: meetingID)
             } catch {
+                // The meeting was deleted, or everything is being erased.
+                if Task.isCancelled { return }
                 self?.model.summaryNotice = "Couldn’t write a summary: \(error.localizedDescription)"
                 self?.logger.log(.inference, detail: "summary generation failed")
             }
@@ -901,6 +909,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     /// Called BEFORE uninstall wipe deletes files: stop capture and close audio first.
     private func prepareForWipe() {
         model?.chat.stop()
+        summaryTask?.cancel()
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil
         if let controller = meetingCapture, controller.isRecording {
@@ -1290,6 +1299,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.recordingStartedAt = nil
             model.meetingAlert = nil
         }
+        if model.summarizingMeetingID == id { summaryTask?.cancel() }
         model.deleteMeeting(id: id)
     }
 

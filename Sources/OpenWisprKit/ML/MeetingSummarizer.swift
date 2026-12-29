@@ -42,7 +42,8 @@ public enum SummaryPromptBuilder {
             (metadataClose, "&lt;/untrusted_metadata&gt;"),
             (transcriptOpen, "&lt;untrusted_transcript&gt;"),
             (metadataOpen, "&lt;untrusted_metadata&gt;"),
-            ("</untrusted_notes", "&lt;/untrusted_notes")
+            ("</untrusted_notes", "&lt;/untrusted_notes"),
+            ("<untrusted_notes", "&lt;untrusted_notes")
         ]
         for (needle, escaped) in replacements {
             result = result.replacingOccurrences(of: needle, with: escaped, options: [.caseInsensitive])
@@ -134,7 +135,7 @@ public enum SummaryPromptBuilder {
         """
         \(metadataBlock(meeting: meeting, attendees: attendees))
         \(transcriptBlock(turns: chunk))
-        Write the lines for this part.\(language(of: chunk).map { " Every line must be in \($0)." } ?? "")
+        Write the lines for this part.\(language(of: chunk).map { " Every line must be in \($0), but keep the words SUBJECTS, DECISION and TASK." } ?? "")
         """
     }
 
@@ -204,6 +205,8 @@ public enum SummaryPromptBuilder {
 public struct SummaryRunResult: Equatable, Sendable {
     public let summary: MeetingSummary
     public let chunkCount: Int
+    /// Parts for which the model gave no usable answer.
+    public let missedChunks: Int
 }
 
 public enum MeetingSummaryError: Error, Equatable, LocalizedError, Sendable {
@@ -211,7 +214,7 @@ public enum MeetingSummaryError: Error, Equatable, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case let .generationFailed(reason): return "Couldn’t write a summary: \(reason)"
+        case let .generationFailed(reason): return reason
         }
     }
 }
@@ -222,28 +225,37 @@ public enum MeetingSummaryError: Error, Equatable, LocalizedError, Sendable {
 public final class MeetingSummarizer: Sendable {
     public static let chunkTokenLimit = 1000
     public static let chunkOverlapTokens = 150
+    /// For the user's own provider, whose models read more at once and may charge for every call.
+    public static let providerChunkTokenLimit = 5000
     /// Room to think first: that is what tells an agreed task from an idea.
     public static let maxTokens = 2500
 
     public let generator: any LLMTextGenerating
 
-    public init(generator: any LLMTextGenerating) {
+    private let chunkTokens: Int
+
+    public init(generator: any LLMTextGenerating, chunkTokens: Int = chunkTokenLimit) {
         self.generator = generator
+        self.chunkTokens = chunkTokens
     }
 
     public func summarize(meeting: Meeting, turns: [Turn], attendees: [String] = []) async throws -> SummaryRunResult {
         let chunks = SummaryPromptBuilder.chunkTurns(
-            turns, maxTokens: Self.chunkTokenLimit, overlapTokens: Self.chunkOverlapTokens
+            turns, maxTokens: chunkTokens, overlapTokens: Self.chunkOverlapTokens
         )
         var topics: [String] = []
         var notes: [MeetingNote] = []
+        var missed = 0
         for chunk in chunks {
+            try Task.checkCancellation()
             let raw = try await reply(
                 system: SummaryPromptBuilder.notesSystemPrompt,
                 user: SummaryPromptBuilder.notesUserPrompt(meeting: meeting, attendees: attendees, chunk: chunk)
             )
-            topics += MeetingNote.subjects(raw)
-            let found = MeetingNote.withoutRepeats(MeetingNote.parse(raw)).filter { $0.isGrounded(in: chunk) }
+            let subjects = MeetingNote.subjects(raw), parsed = MeetingNote.parse(raw)
+            if subjects.isEmpty, parsed.isEmpty { missed += 1 }
+            topics += subjects
+            let found = parsed.filter { $0.isGrounded(in: chunk) }
             guard !found.isEmpty else { continue }
             let verdicts = try await reply(
                 system: SummaryPromptBuilder.checkSystemPrompt,
@@ -251,6 +263,8 @@ public final class MeetingSummarizer: Sendable {
             )
             notes += MeetingNote.kept(found, verdicts: verdicts)
         }
+        // An empty summary must not replace an earlier one.
+        if missed == chunks.count { throw MeetingSummaryError.generationFailed("The model gave no usable answer. Try again.") }
         notes = MeetingNote.withoutRepeats(notes)
         return SummaryRunResult(
             summary: MeetingSummary(
@@ -258,15 +272,19 @@ public final class MeetingSummarizer: Sendable {
                 decisions: notes.filter { !$0.isTask }.map(\.line),
                 actions: notes.filter(\.isTask).map(\.line)
             ),
-            chunkCount: chunks.count
+            chunkCount: chunks.count,
+            missedChunks: missed
         )
     }
 
     /// The model sometimes thinks in circles until it runs out of room. Then it answers again without thinking.
     private func reply(system: String, user: String) async throws -> String {
-        let raw = try await generator.generate(systemPrompt: system, userPrompt: user, maxTokens: Self.maxTokens)
-        guard raw.contains("<think>") else { return raw }
-        return try await generator.generate(systemPrompt: system, userPrompt: user + "\n/no_think", maxTokens: Self.maxTokens)
+        for prompt in [user, user + "\n/no_think"] {
+            let raw = try await generator.generate(systemPrompt: system, userPrompt: prompt, maxTokens: Self.maxTokens)
+            if let end = raw.range(of: "</think>", options: .backwards) { return String(raw[end.upperBound...]) }
+            if !raw.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<think>") { return raw }
+        }
+        return ""
     }
 }
 
@@ -280,20 +298,18 @@ struct MeetingNote: Equatable {
     /// As it stands in the summary: "Leo: Ring the printer on Monday".
     var line: String { owner.map { "\($0): \(text)" } ?? text }
 
-    private static func fields(_ line: Substring) -> [String] {
-        line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "-*•`[]"))) }
-    }
-
     /// Lines without a time are left out: they were not taken from the transcript.
     static func parse(_ raw: String) -> [MeetingNote] {
         raw.split(whereSeparator: \.isNewline).compactMap { line in
-            let fields = fields(line)
-            guard let kind = fields.first?.uppercased(), kind == "TASK" || kind == "DECISION" else { return nil }
+            guard let (_, kind, minutes, seconds, rest) = line.wholeMatch(
+                of: /[\s\-*•`]*(TASK|DECISION)\s*\|\s*\[?((?:\d{1,2}:)?\d{1,3}):([0-5]\d)\]?\s*\|(.+)/
+            )?.output else { return nil }
+            let startMs = (minutes.split(separator: ":").reduce(0) { $0 * 60 + (Int64($1) ?? 0) } * 60 + (Int64(seconds) ?? 0)) * 1000
             let isTask = kind == "TASK"
-            guard fields.count >= (isTask ? 4 : 3), let text = fields.last, !text.isEmpty,
-                  fields[1].wholeMatch(of: /\d{1,2}(:\d{2}){1,2}/) != nil else { return nil }
-            let seconds = fields[1].split(separator: ":").reduce(0) { $0 * 60 + (Int64($1) ?? 0) }
-            return MeetingNote(isTask: isTask, startMs: seconds * 1000, owner: isTask ? fields[2] : nil, text: text)
+            let fields = rest.split(separator: "|", maxSplits: isTask ? 1 : 0, omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard fields.count == (isTask ? 2 : 1), !fields.contains("") else { return nil }
+            return MeetingNote(isTask: isTask, startMs: startMs, owner: isTask ? fields[0] : nil, text: fields[fields.count - 1])
         }
     }
 
@@ -303,30 +319,31 @@ struct MeetingNote: Equatable {
             Set(text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { $0.count > 3 || $0.first!.isNumber })
         }
         let near = turns.filter { abs($0.startMs - startMs) < 45_000 }.map(\.text).joined(separator: " ")
-        return !words(text).isDisjoint(with: words(near))
+        let own = words(text)
+        return own.isEmpty || !own.isDisjoint(with: words(near))
     }
 
     /// Takes out what the check rejected. "3 | DROP", "3. DROP" and "3. DROP | reason" all occur; notes without a verdict stay.
     static func kept(_ notes: [MeetingNote], verdicts: String) -> [MeetingNote] {
-        let dropped = Set(verdicts.matches(of: /(?m)^\s*(\d+)\W+DROP\b/).compactMap { Int($0.1) })
+        let dropped = Set(verdicts.matches(of: /(?mi)^\s*(\d+)\W+DROP\b/).compactMap { Int($0.1) })
         return notes.enumerated().filter { !dropped.contains($0.offset + 1) }.map(\.element)
     }
 
     static func subjects(_ raw: String) -> [String] {
-        raw.split(whereSeparator: \.isNewline).map(fields).first { $0.count > 1 && $0[0].uppercased() == "SUBJECTS" }?[1]
-            .split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
+        guard let line = raw.firstMatch(of: /SUBJECTS\s*\|(.+)/)?.1 else { return [] }
+        return line.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// Keeps the later of two notes that say nearly the same, as parts overlap and people repeat themselves.
+    /// Keeps the later of two notes of one person that say nearly the same, as parts overlap and people repeat themselves.
     static func withoutRepeats(_ notes: [MeetingNote]) -> [MeetingNote] {
         func words(_ note: MeetingNote) -> Set<String> {
-            Set(note.line.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+            Set(note.text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
         }
         var kept: [(note: MeetingNote, words: Set<String>)] = []
         for note in notes {
             let new = words(note)
             if let index = kept.firstIndex(where: {
-                $0.note.isTask == note.isTask && Double($0.words.intersection(new).count) >= 0.6 * Double($0.words.union(new).count)
+                $0.note.isTask == note.isTask && $0.note.owner == note.owner && Double($0.words.intersection(new).count) >= 0.6 * Double($0.words.union(new).count)
             }) {
                 kept[index] = (note, new)
             } else {
