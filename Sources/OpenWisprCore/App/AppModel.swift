@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case meetings
+        case ask
         case history
         case dictionary
         case settings
@@ -16,6 +17,7 @@ public final class AppModel: ObservableObject {
         public var title: String {
             switch self {
             case .meetings: return "Meetings"
+            case .ask: return "Ask"
             case .history: return "History"
             case .dictionary: return "Dictionary"
             case .settings: return "Settings"
@@ -25,6 +27,7 @@ public final class AppModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .meetings: return "waveform"
+            case .ask: return "text.bubble"
             case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
             case .settings: return "slider.horizontal.3"
@@ -51,6 +54,8 @@ public final class AppModel: ObservableObject {
     @Published public var hotkeyListenerActive: Bool = false
     @Published public var isRecordingMeeting = false
     @Published public var recordingStartedAt: Date?
+    /// A dictation or a meeting recording has the microphone, so nothing should be spoken aloud.
+    public var isMicrophoneInUse: Bool { flowBarState != .idle || isRecordingMeeting }
     /// Loudness of the meeting being recorded.
     public var liveLevels: () -> VoiceLevels = { VoiceLevels() }
     public var lastDictation: String? { dictations.first?.text }
@@ -70,12 +75,22 @@ public final class AppModel: ObservableObject {
     @Published public var platformFilter: MeetingPlatform?
     @Published public var searchFocusRequest: Int = 0
 
+    /// A source clicked under an answer. The meetings screen opens it and clears this.
+    @Published public var requestedPassage: Passage?
+    public let chat: ChatController
+
     // Connection
     public let database: DatabaseManager?
+    public let pendant: OmiPendant
+    private var pendantChanges: AnyCancellable?
     private let logger = PrivacyLogger(category: .app)
 
-    public init(database: DatabaseManager?) {
+    public init(database: DatabaseManager?, pendant: OmiPendant? = nil) {
         self.database = database
+        chat = ChatController(database: database)
+        self.pendant = pendant ?? OmiPendant()
+        // Views that observe the model also follow the pendant.
+        pendantChanges = self.pendant.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
         reloadAll()
     }
 
@@ -248,6 +263,7 @@ public final class AppModel: ObservableObject {
         try? database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
         if selectedMeetingID == id { selectedMeetingID = nil }
         recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+        chat.meetingWasDeleted(id)
         reloadMeetings()
         bumpDataRevision()
     }
@@ -258,6 +274,7 @@ public final class AppModel: ObservableObject {
 public struct AppActions {
     public var startRecording: () -> Void = {}
     public var stopRecording: () -> Void = {}
+    public var startOmiRecording: () -> Void = {}
     public var copyLastDictation: () -> Void = {}
     public var openMainWindow: (AppModel.SidebarSection?) -> Void = { _ in }
     public var closePopover: () -> Void = {}

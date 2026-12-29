@@ -37,6 +37,15 @@ public extension DatabaseManager {
         }
     }
 
+    /// A meeting and its transcript as they were at one moment.
+    func meetingWithTurns(id: String) throws -> (meeting: Meeting, turns: [Turn])? {
+        try dbPool.read { db in
+            guard let meeting = try Meeting.fetchOne(db, key: id) else { return nil }
+            let turns = try Turn.fetchAll(db, sql: "SELECT * FROM turns WHERE meeting_id = ? ORDER BY start_ms ASC, id ASC", arguments: [id])
+            return (meeting, turns)
+        }
+    }
+
     func allMeetings() throws -> [Meeting] {
         try dbPool.read { db in
             try Meeting.fetchAll(db, sql: "SELECT * FROM meetings ORDER BY started_at DESC, id ASC")
@@ -119,6 +128,16 @@ public extension DatabaseManager {
     func deleteMeeting(id: String, audioRootDirectory: URL? = nil) throws {
         let meeting = try meeting(id: id)
         try dbPool.write { db in
+            // An answer can repeat anything the model was given, so it goes with each of those meetings,
+            // and its question with it.
+            let used = "EXISTS (SELECT 1 FROM json_each(a.meeting_ids) WHERE value = ?)"
+            try db.execute(sql: """
+            DELETE FROM chat_messages WHERE rowid IN (
+                SELECT (SELECT MAX(q.rowid) FROM chat_messages q WHERE q.meeting_id IS a.meeting_id AND q.role = 'question' AND q.rowid < a.rowid)
+                FROM chat_messages a WHERE \(used)
+            )
+            """, arguments: [id])
+            try db.execute(sql: "DELETE FROM chat_messages AS a WHERE \(used)", arguments: [id])
             try db.execute(sql: "DELETE FROM meetings WHERE id = ?", arguments: [id])
         }
         if let meeting, let audioDir = meeting.audioDir, !audioDir.isEmpty {
@@ -287,9 +306,10 @@ public extension DatabaseManager {
         return results
     }
 
-    /// Rebuilds the entire FTS index from `meetings` + `turns` (repair helper).
+    /// Rebuilds both search indexes from `meetings` + `turns` (repair helper).
     func rebuildFTSIndex() throws {
         try dbPool.write { db in
+            try db.execute(sql: "INSERT INTO turns_fts(turns_fts) VALUES ('rebuild')")
             try db.execute(sql: "DELETE FROM meetings_fts")
             try db.execute(
                 sql: """

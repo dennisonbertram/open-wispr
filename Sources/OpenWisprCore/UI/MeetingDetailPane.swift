@@ -25,6 +25,8 @@ struct MeetingDetailPane: View {
     @State private var activeHighlightID: String?
     @State private var timelineWidth: CGFloat = 0
     @State private var map = VoiceMap()
+    @State private var chatMessages: [ChatMessage] = []
+    @State private var isConfirmingChatDelete = false
     /// The moment under the pointer, from 0 to 1.
     @State private var pointed: CGFloat?
     @Namespace private var tabs
@@ -63,13 +65,22 @@ struct MeetingDetailPane: View {
                     VStack(alignment: .leading, spacing: 20) {
                         header.rise(0)
                         tabsRow.rise(1)
-                        Group { if tab == .summary { summaryTab } else { transcriptTab } }.rise(2)
+                        Group {
+                            switch tab {
+                            case .summary: summaryTab
+                            case .transcript: transcriptTab
+                            case .ask: askTab(proxy)
+                            }
+                        }
+                        .rise(2)
+                        Color.clear.frame(height: 1).id(ChatThread.end)
                     }
                     .frame(maxWidth: 720, alignment: .leading)
                     .padding([.horizontal, .bottom], GlassDesign.pageMargin)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .modifier(FollowsChat(proxy: proxy, chat: model.chat, meetingID: meetingID, messages: $chatMessages, isOn: tab == .ask))
             .onAppear {
                 load()
                 if let highlightedTurnID {
@@ -107,6 +118,20 @@ struct MeetingDetailPane: View {
             }
         }
         .fadesUnderToolbar()
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if tab == .ask {
+                ChatField(chat: model.chat, meetingID: meetingID)
+                    .frame(maxWidth: 720)
+                    .padding(.horizontal, GlassDesign.pageMargin)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .confirmationDialog("Delete this conversation?", isPresented: $isConfirmingChatDelete) {
+            Button("Delete Conversation", role: .destructive) { model.chat.delete(meetingID: meetingID) }
+        } message: {
+            Text("Your questions and the answers about this meeting are removed. The meeting stays.")
+        }
         .sheet(item: $speakerModal) { speakerSheet($0) }
     }
 
@@ -257,6 +282,7 @@ struct MeetingDetailPane: View {
         HStack(spacing: 0) {
             tabButton("Summary", .summary)
             tabButton("Transcript", .transcript)
+            tabButton("Ask", .ask)
         }
         .padding(4)
         .glassCapsuleChrome()
@@ -277,6 +303,30 @@ struct MeetingDetailPane: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // MARK: - Ask tab
+
+    private func askTab(_ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ChatThread(
+                model: model, chat: model.chat, actions: actions, meetingID: meetingID, messages: chatMessages,
+                examples: ["What was this meeting about?", "What did we decide?", "What are the action items?"]
+            ) { source in
+                guard !source.isSummary else { return tab = .summary }
+                tab = .transcript
+                // The row does not exist until the transcript is showing.
+                let id = source.row(in: turns)
+                DispatchQueue.main.async {
+                    activeHighlightID = id
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                }
+            }
+            if !chatMessages.isEmpty {
+                PaperButton("Delete Conversation", systemImage: "trash", role: .ghost) { isConfirmingChatDelete = true }
+                    .foregroundStyle(EditorialPaper.textSecondary)
+            }
+        }
     }
 
     // MARK: - Summary tab
@@ -384,7 +434,7 @@ struct MeetingDetailPane: View {
     @ViewBuilder
     private var transcriptTab: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if !isLiveRecording { diarizeToggle }
+            if !isLiveRecording, displayedMeeting.platformValue != .omi { diarizeToggle }
             if turns.isEmpty {
                 Text(isLiveRecording
                     ? "Listening"
@@ -527,5 +577,21 @@ struct MeetingDetailPane: View {
         } onCancel: {
             speakerModal = nil
         }
+    }
+}
+
+/// Reads this meeting's conversation when it changes, and scrolls to what is new while it is showing.
+private struct FollowsChat: ViewModifier {
+    let proxy: ScrollViewProxy
+    @ObservedObject var chat: ChatController
+    let meetingID: String
+    @Binding var messages: [ChatMessage]
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: chat.revision, initial: true) { _, _ in messages = chat.messages(meetingID: meetingID) }
+            .onChange(of: messages.count) { _, _ in if isOn { proxy.scrollTo(ChatThread.end, anchor: .bottom) } }
+            .onChange(of: chat.state) { _, _ in if isOn { proxy.scrollTo(ChatThread.end, anchor: .bottom) } }
     }
 }

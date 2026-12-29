@@ -9,6 +9,8 @@ public enum MeetingPlatform: String, Codable, CaseIterable, Sendable {
     case zoom = "Zoom"
     case slackHuddle = "Slack Huddle"
     case manual = "Manual"
+    /// Recorded in the room with the Omi pendant.
+    case omi = "Omi"
 }
 
 public enum MeetingStatus: String, Codable, Sendable {
