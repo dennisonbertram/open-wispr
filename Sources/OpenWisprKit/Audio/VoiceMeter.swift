@@ -17,7 +17,7 @@ public struct VoiceMeter: Sendable {
         let level = Self.decibels(meanSquare)
         guard let before = room else {
             room = min(level, -45) // The first sound may be a word already.
-            voice = min(level, -45) + 25
+            voice = min(level, -45) + 16 // Expect a quiet voice; a louder one is learned at once.
             return
         }
         // The room is what remains between words: down quickly, up slowly.
