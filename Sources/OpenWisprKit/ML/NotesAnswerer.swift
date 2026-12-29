@@ -2,7 +2,7 @@ import Foundation
 
 /// An answer about the user's meetings, with the passages it cites. `[1]` in the text is `sources[0]`.
 public struct NotesAnswer: Equatable, Sendable {
-    public static let notFoundText = "I found nothing about that in your meetings."
+    public static let notFoundText = "I found nothing about that."
     public static let notFound = NotesAnswer(text: notFoundText, sources: [])
 
     public var text: String

@@ -75,7 +75,7 @@ public struct AskView: View {
                     .frame(maxWidth: 720)
                     .padding(.horizontal, GlassDesign.pageMargin)
                     .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -268,6 +268,7 @@ struct ChatField: View {
         }
     }
 
+    private var prompt: String { meetingID == nil ? "Ask about your meetings" : "Ask about this meeting" }
     private var canSend: Bool { !chat.isBusy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -276,11 +277,11 @@ struct ChatField: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .foregroundStyle(EditorialPaper.textPrimary)
-                .readablePrompt("Ask about your meetings", isVisible: draft.isEmpty, font: .system(size: 15))
+                .readablePrompt(prompt, isVisible: draft.isEmpty, font: .system(size: 15))
                 .focused($isFocused)
                 .onSubmit(send)
                 .onExitCommand { if isAnswering { chat.stop() } }
-                .accessibilityLabel("Ask about your meetings")
+                .accessibilityLabel(prompt)
             Group {
                 if isAnswering {
                     Button("Stop", systemImage: "stop.circle.fill") { chat.stop() }

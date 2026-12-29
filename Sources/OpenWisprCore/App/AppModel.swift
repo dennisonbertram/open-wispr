@@ -27,7 +27,7 @@ public final class AppModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .meetings: return "waveform"
-            case .ask: return "bubble.left.and.text.bubble.right"
+            case .ask: return "text.bubble"
             case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
             case .settings: return "slider.horizontal.3"
