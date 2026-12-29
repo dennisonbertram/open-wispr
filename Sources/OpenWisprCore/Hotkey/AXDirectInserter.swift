@@ -6,6 +6,12 @@ import Foundation
 public protocol AXInserting: AnyObject {
     /// Attempts a direct `kAXSelectedTextAttribute` write + value-length read-back.
     func tryDirectInsert(text: String) -> Bool
+    /// Deletes `text` if it stands right before the cursor.
+    func tryDelete(text: String) -> Bool
+}
+
+public extension AXInserting {
+    func tryDelete(text: String) -> Bool { false }
 }
 
 @MainActor
@@ -92,6 +98,31 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
         let delta = afterString.utf16.count - beforeLength
         let expectedDelta = text.utf16.count - selectedLength
         return delta == expectedDelta
+    }
+
+    public func tryDelete(text: String) -> Bool {
+        var valueRef: CFTypeRef?, rangeRef: CFTypeRef?
+        var cursor = CFRange()
+        guard let element = focusedElement(),
+              AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
+              let value = valueRef as? NSString,
+              AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+              let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID(),
+              AXValueGetValue(rangeRef as! AXValue, .cfRange, &cursor), cursor.length == 0 else { return false }
+        let length = (text as NSString).length
+        let start = cursor.location - length
+        guard length > 0, start >= 0, cursor.location <= value.length,
+              value.substring(with: NSRange(location: start, length: length)) == text else { return false }
+        var range = CFRange(location: start, length: length)
+        guard let selection = AXValueCreate(.cfRange, &range),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, selection) == .success
+        else { return false }
+        if AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, "" as CFString) == .success { return true }
+        // Put the cursor back, or the next key would replace the selection.
+        if let old = AXValueCreate(.cfRange, &cursor) {
+            AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, old)
+        }
+        return false
     }
 
     public func hasEditableFocusedElement() -> Bool {
