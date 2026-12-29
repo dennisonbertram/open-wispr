@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import OpenWisprCore
 @testable import OpenWisprKit
@@ -27,8 +28,17 @@ final class MCPServerTests: XCTestCase {
         try database.close()
     }
 
+    private static let initialize = #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#
+
+    /// A server that has had its handshake.
     private func server(_ access: MCPServer.Access = .init(meetings: true)) -> MCPServer {
-        MCPServer(databaseURL: url, access: { access })
+        server { access }
+    }
+
+    private func server(_ access: @escaping () -> MCPServer.Access) -> MCPServer {
+        let server = MCPServer(databaseURL: url, access: access)
+        _ = server.handle(Self.initialize)
+        return server
     }
 
     private func send(_ server: MCPServer, _ method: String, _ params: [String: Any] = [:]) throws -> [String: Any] {
@@ -117,15 +127,16 @@ final class MCPServerTests: XCTestCase {
         let found = try call("search_meetings", ["query": "prices", "limit": 1]).text
         XCTAssertTrue(found.contains("> [00:0") && found.contains("Anna: price line") && found.contains("id a"), found)
 
-        let first = try call("read_meeting", ["id": "a", "limit": 2]).text
+        // Five lines of summary and heading come before the transcript.
+        let first = try call("read_meeting", ["id": "a", "limit": 7]).text
         XCTAssertTrue(first.contains("> - Raise in April"))
         XCTAssertTrue(first.contains("> [00:00] Anna: price line 0 second"))
-        XCTAssertTrue(first.contains("passages 1 to 2 of 5") && first.contains("offset 2"), first)
+        XCTAssertTrue(first.contains("Lines 1 to 7 of 10") && first.contains("offset 7"), first)
         XCTAssertFalse(first.contains("price line 2"))
-        let rest = try call("read_meeting", ["id": "a", "offset": 2]).text
-        XCTAssertTrue(rest.contains("passages 3 to 5 of 5"))
+        let rest = try call("read_meeting", ["id": "a", "offset": 7]).text
+        XCTAssertTrue(rest.contains("Lines 8 to 10 of 10"))
         XCTAssertFalse(rest.contains("More follows") || rest.contains("Raise in April"))
-        XCTAssertTrue(try call("read_meeting", ["id": "a", "offset": 9]).text.contains("only 5 passages"))
+        XCTAssertTrue(try call("read_meeting", ["id": "a", "offset": 90]).text.contains("only 10 lines"))
 
         XCTAssertTrue(try call("list_action_items").text.contains("> - Ben writes to customers"))
         XCTAssertEqual(try call("list_action_items", ["from": "2026-03-20"]).text, "No action items in this range.")
@@ -146,36 +157,193 @@ final class MCPServerTests: XCTestCase {
         XCTAssertTrue(try call("search_dictations", ["query": "INVOICE"], on: both).text.contains("> Remind me about the invoice"))
         XCTAssertEqual(try call("search_dictations", ["query": "nothing"], on: both).text, "No dictations match.")
 
-        // The switches, read at every request.
-        let suite = "mcp-tests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        func access() -> MCPServer.Access { MCPServer.currentAccess(environment: [:], defaults: defaults) }
+    }
+
+    func testSwitchesComeFromSavedPreferencesOnly() {
+        let domain = "mcp-tests-\(UUID().uuidString)"
+        func set(_ key: String, _ value: CFPropertyList?) {
+            CFPreferencesSetValue(key as CFString, value, domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            CFPreferencesSynchronize(domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+        defer {
+            set("mcp.enabled", nil)
+            set("mcp.dictations", nil)
+        }
+        func access(_ environment: [String: String] = [:]) -> MCPServer.Access {
+            MCPServer.currentAccess(environment: environment, domain: domain)
+        }
         XCTAssertEqual(access(), .init())
-        defaults.set(true, forKey: "mcp.dictations")
+        set("mcp.dictations", true as CFBoolean)
         XCTAssertEqual(access(), .init(), "Dictations need the first switch too")
-        defaults.set(true, forKey: "mcp.enabled")
+        set("mcp.enabled", true as CFBoolean)
         XCTAssertEqual(access(), .init(meetings: true, dictations: true))
-        // The test override counts only beside a data folder of its own.
-        XCTAssertEqual(MCPServer.currentAccess(environment: ["OPEN_WISPR_MCP_ACCESS": "off"], defaults: defaults), access())
-        XCTAssertEqual(MCPServer.currentAccess(environment: ["OPEN_WISPR_MCP_ACCESS": "off", "OPEN_WISPR_DATA_DIR": "/x"], defaults: defaults), .init())
+        set("mcp.enabled", "yes" as CFString)
+        XCTAssertEqual(access(), .init(), "A value that is not a switch is off")
+
+        // Command-line arguments and registered values do not count.
+        UserDefaults.standard.register(defaults: ["mcp.enabled": true])
+        XCTAssertEqual(access(), .init())
+
+        // The test override needs a data folder that is not the user's own.
+        let granted = ["OPEN_WISPR_MCP_ACCESS": "dictations"]
+        XCTAssertEqual(access(granted), .init())
+        XCTAssertEqual(access(granted.merging(["OPEN_WISPR_DATA_DIR": folder.path]) { $1 }), .init(meetings: true, dictations: true))
+        let own = DatabaseManager.standardDataDirectory().path
+        for path in [own, own + "/", own.uppercased()] {
+            XCTAssertEqual(access(granted.merging(["OPEN_WISPR_DATA_DIR": path]) { $1 }), .init(), path)
+        }
+    }
+
+    func testPermissionIsCheckedAgainBeforeAReplyLeaves() throws {
+        try fill()
+        for (name, later) in [("list_meetings", MCPServer.Access()), ("search_dictations", .init(meetings: true))] {
+            var checks = 0
+            let server = server {
+                checks += 1
+                return checks == 1 ? .init(meetings: true, dictations: true) : later
+            }
+            let reply = try call(name, on: server)
+            XCTAssertTrue(reply.isError, name)
+            XCTAssertEqual(reply.text, MCPServer.offMessage)
+        }
+    }
+
+    func testRequestsThatAreMalformedOrTooEarlyAreRefused() throws {
+        let fresh = MCPServer(databaseURL: url, access: { .init(meetings: true) })
+        for method in ["tools/list", "tools/call"] {
+            XCTAssertEqual(code(try send(fresh, method)), -32600, "Before initialize")
+        }
+        XCTAssertNotNil(try send(fresh, "ping")["result"])
+        XCTAssertEqual(code(try send(fresh, "server/discover")), -32602)
+        for id in ["true", "1.5", "null", "{}"] {
+            XCTAssertEqual(code(try parse(fresh.handle(#"{"jsonrpc":"2.0","method":"ping","id":\#(id)}"#))), -32600, id)
+        }
+        XCTAssertNotNil(try parse(fresh.handle(#"{"jsonrpc":"2.0","method":"ping","id":"a"}"#))["result"])
+    }
+
+    func testNothingElseCanReachTheClient() throws {
+        let client = Pipe(), errors = Pipe()
+        let output = dup(client.fileHandleForWriting.fileDescriptor)
+        defer { close(output) }
+        XCTAssertNil(MCPServer.isolate(output: output, errors: -1))
+        let protocolOnly = try XCTUnwrap(MCPServer.isolate(output: output, errors: errors.fileHandleForWriting.fileDescriptor))
+        defer { close(protocolOnly) }
+        XCTAssertGreaterThan(protocolOnly, 2)
+        XCTAssertEqual(write(output, "stray", 5), 5)
+        XCTAssertEqual(write(protocolOnly, "reply", 5), 5)
+        XCTAssertEqual(String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self), "stray")
+        XCTAssertEqual(String(decoding: client.fileHandleForReading.availableData, as: UTF8.self), "reply")
+    }
+
+    /// Follows the note at the end of each page.
+    private func allPages(_ name: String, _ arguments: [String: Any], on server: MCPServer? = nil) throws -> [String] {
+        var arguments = arguments, pages: [String] = []
+        while pages.count < 100 {
+            let reply = try call(name, arguments, on: server)
+            XCTAssertFalse(reply.isError, reply.text)
+            XCTAssertLessThanOrEqual(reply.text.utf8.count, MCPServer.replyBytes)
+            pages.append(reply.text)
+            guard let note = reply.text.range(of: #"offset \d+ and version "[0-9a-f]+""#, options: .regularExpression) else { break }
+            let words = reply.text[note].split(separator: " ")
+            arguments["offset"] = Int(words[1])
+            arguments["version"] = words[4].trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        }
+        return pages
+    }
+
+    func testEveryReplyStaysWithinTheLimitAndLosesNothing() throws {
+        try fill()
+        let database = try DatabaseManager(url: url)
+        let long = String(repeating: "é", count: 40_000)
+        try database.setSummary(meetingID: "a", summary: MeetingSummary(actions: [long, "last action"]), source: .localQwen)
+        try database.replaceTurns(meetingID: "a", with: [Turn(id: "long", meetingID: "a", channel: .remote, speakerName: "Anna", startMs: 0, endMs: 1, text: "price " + long)])
+        try database.insertDictation(Dictation(text: long))
+        try database.close()
+        let both = server(.init(meetings: true, dictations: true))
+        func count(_ pages: [String]) -> Int { pages.joined().filter { $0 == "é" }.count }
+
+        let meeting = try allPages("read_meeting", ["id": "a"])
+        XCTAssertGreaterThan(meeting.count, 1)
+        XCTAssertEqual(count(meeting), 80_000)
+        XCTAssertEqual(count(try allPages("list_action_items", [:])), 40_000)
+        XCTAssertEqual(count(try allPages("search_meetings", ["query": "price"])), 40_000)
+        XCTAssertEqual(count(try allPages("search_dictations", [:], on: both)), 40_000)
+    }
+
+    func testAChangedTranscriptStopsThePaging() throws {
+        try fill()
+        let first = try call("read_meeting", ["id": "a", "limit": 2]).text
+        let version = try XCTUnwrap(first.split(separator: "\"").dropLast().last).description
+        XCTAssertFalse(try call("read_meeting", ["id": "a", "offset": 2, "version": version]).isError)
+        let database = try DatabaseManager(url: url)
+        try database.replaceTurns(meetingID: "a", with: [Turn(id: "new", meetingID: "a", channel: .you, speakerName: "You", startMs: 0, endMs: 1, text: "Rewritten")])
+        try database.close()
+        let reply = try call("read_meeting", ["id": "a", "offset": 2, "version": version])
+        XCTAssertTrue(reply.isError)
+        XCTAssertTrue(reply.text.contains("The transcript changed"), reply.text)
+    }
+
+    func testOneTransactionForEachLogicalRead() throws {
+        try fill()
+        // A read-only manager has a single reader, so the trace sees everything that follows.
+        let database = try DatabaseManager(readOnly: url)
+        defer { try? database.close() }
+        final class Log: @unchecked Sendable { var statements: [String] = [] }
+        let log = Log()
+        try database.dbPool.read { db in db.trace { log.statements.append("\($0)") } }
+        func transactions(_ read: () throws -> Void) rethrows -> Int {
+            log.statements = []
+            try read()
+            return log.statements.filter { $0.hasPrefix("BEGIN") }.count
+        }
+        XCTAssertEqual(try transactions { XCTAssertEqual(try database.passages(around: "t2", count: 1).count, 3) }, 1)
+        XCTAssertEqual(try transactions { XCTAssertEqual(try database.meetingWithTurns(id: "a")?.turns.count, 5) }, 1)
+    }
+
+    func testNegativeContextAndIndexRepair() throws {
+        try fill()
+        let database = try DatabaseManager(url: url)
+        defer { try? database.close() }
+        XCTAssertEqual(try database.passages(around: "t2", count: -1).map(\.turnID), ["t2"])
+        try database.dbPool.write { try $0.execute(sql: "INSERT INTO turns_fts(turns_fts) VALUES ('delete-all')") }
+        XCTAssertEqual(try database.searchPassages("price"), [])
+        try database.rebuildFTSIndex()
+        XCTAssertEqual(try database.searchPassages("price").count, 5)
+    }
+
+    func testTheAppKeepsItsWALFilesSoThatAReaderCanOpen() throws {
+        let app = try DatabaseManager(url: url)
+        try app.dbPool.write { db in
+            var keep: CInt = -1 // asks without changing
+            XCTAssertEqual(sqlite3_file_control(db.sqliteConnection, nil, SQLITE_FCNTL_PERSIST_WAL, &keep), SQLITE_OK)
+            XCTAssertEqual(keep, 1)
+        }
+        try app.insertDictation(Dictation(text: "kept"))
+        try app.close()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path + "-wal"))
+        let both = server(.init(meetings: true, dictations: true))
+        XCTAssertTrue(try call("search_dictations", on: both).text.contains("> kept"))
+    }
+
+    func testADatabaseThatCannotBeOpenedSaysWhatToDo() throws {
+        try Data(repeating: 7, count: 4096).write(to: url)
+        let reply = try call("list_meetings")
+        XCTAssertTrue(reply.isError)
+        XCTAssertEqual(reply.text, MCPServer.openMessage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + "-wal"), "The server makes no files")
     }
 
     func testReadingLeavesTheDatabaseAlone() throws {
         XCTAssertTrue(try call("list_meetings").isError, "No database yet")
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "And none is made")
         try fill()
-        let before = try Data(contentsOf: url)
+        // Recent writes live in the `-wal` file, so the database is both files.
+        func contents() throws -> [Data] { [try Data(contentsOf: url), try Data(contentsOf: URL(fileURLWithPath: url.path + "-wal"))] }
+        let before = try contents()
         XCTAssertFalse(try call("list_meetings").isError)
         XCTAssertFalse(try call("search_meetings", ["query": "price"]).isError)
         XCTAssertFalse(try call("read_meeting", ["id": "a"]).isError)
-        XCTAssertEqual(try Data(contentsOf: url), before)
-
-        // A database with nothing beside it, as after a restore.
-        for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
-        let alone = try Data(contentsOf: url)
-        XCTAssertFalse(try call("list_meetings").isError)
-        XCTAssertEqual(try Data(contentsOf: url), alone)
+        XCTAssertEqual(try contents(), before)
         let reader = try DatabaseManager(readOnly: url)
         defer { try? reader.close() }
         XCTAssertEqual(reader.appliedSchemaVersion, SchemaMigrations.currentVersion)

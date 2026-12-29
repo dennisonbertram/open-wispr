@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import SQLite3
 
 /// Owns the SQLite `WAL` database (`openwispr.sqlite`) and runs versioned
 /// migrations with pre-migration backups (`openwispr.sqlite.bak-<oldSchemaVersion>`).
@@ -15,6 +16,11 @@ public final class DatabaseManager: Sendable {
            !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return URL(fileURLWithPath: override, isDirectory: true)
         }
+        return standardDataDirectory()
+    }
+
+    /// Where the user's data is when nothing overrides it.
+    public static func standardDataDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return base.appendingPathComponent("OpenWispr", isDirectory: true)
@@ -59,6 +65,11 @@ public final class DatabaseManager: Sendable {
             try db.execute(sql: "PRAGMA synchronous = NORMAL")
             try db.execute(sql: "PRAGMA foreign_keys = ON")
             try db.execute(sql: "PRAGMA busy_timeout = 5000")
+            // Keep the WAL files after the last connection closes: without them a reader
+            // that may not write, such as the MCP server, cannot open the database.
+            var keep: CInt = 1
+            let code = sqlite3_file_control(db.sqliteConnection, nil, SQLITE_FCNTL_PERSIST_WAL, &keep)
+            guard code == SQLITE_OK else { throw DatabaseError(resultCode: ResultCode(rawValue: code)) }
         }
         self.dbPool = try DatabasePool(path: url.path, configuration: configuration)
 
@@ -84,11 +95,6 @@ public final class DatabaseManager: Sendable {
         configuration.maximumReaderCount = 1
         configuration.busyMode = .timeout(5)
         self.databaseURL = url
-        // Without a `-wal` file, as after a restore, SQLite cannot open a WAL database for reading.
-        // An empty one is enough, and an existing one is never touched.
-        if FileManager.default.fileExists(atPath: url.path) {
-            try? Data().write(to: URL(fileURLWithPath: url.path + "-wal"), options: .withoutOverwriting)
-        }
         self.dbPool = try DatabasePool(path: url.path, configuration: configuration)
         self.appliedSchemaVersion = try Self.currentUserVersion(dbPool)
     }
