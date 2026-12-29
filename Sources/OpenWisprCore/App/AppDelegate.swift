@@ -34,6 +34,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     // STEP-05: meetings
     private var meetingCapture: MeetingCaptureController!
+    private var pendantWarning: String?
     private var dualEngine: DualChannelAudioEngine!
     private var meetingDetector: MeetingDetector!
     private var meetingBanner: MeetingBannerController!
@@ -411,7 +412,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             self?.startManualMeeting()
         }
         actions.startOmiRecording = { [weak self] in
-            self?.startManualMeeting(platform: .omi)
+            self?.startOmiMeeting()
         }
         actions.stopRecording = { [weak self] in
             self?.stopActiveMeeting(reason: .userStopped, toast: nil)
@@ -1018,15 +1019,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
     }
 
-    private func startManualMeeting(platform: MeetingPlatform = .manual) {
+    private func startManualMeeting() {
         guard let controller = meetingCapture, !controller.isRecording else { return }
         meetingDetector?.notifyManualRecordingStarted()
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, h:mm a"
-        let kind = platform == .omi ? "Omi Recording" : "Manual Recording"
-        let title = "\(kind) — \(formatter.string(from: Date()))"
+        let title = "Manual Recording — \(formatter.string(from: Date()))"
         beginRecording(
-            platform: platform,
+            platform: .manual,
             title: title,
             calendarEventID: nil,
             attendeesJSON: nil,
@@ -1046,7 +1046,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             attendeesJSON: attendeesJSON,
             targetProcessRunningOutput: true
         )
-        if started {
+        if started != nil {
             showFlowBarToast("Recording \(candidate.platform.rawValue)")
         }
     }
@@ -1058,8 +1058,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         calendarEventID: String?,
         attendeesJSON: String?,
         targetProcessRunningOutput: Bool
-    ) -> Bool {
-        guard let controller = meetingCapture, !controller.isRecording else { return false }
+    ) -> Meeting? {
+        // Nothing else starts while the pendant is connecting.
+        guard let controller = meetingCapture, !controller.isRecording,
+              platform == .omi || !model.pendant.isRecording else { return nil }
         do {
             let meeting = try controller.startMeeting(
                 platform: platform,
@@ -1067,8 +1069,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 calendarEventID: calendarEventID,
                 attendeesJSON: attendeesJSON
             )
-            if controller.isRecording {
-                startCapture(for: meeting, into: controller)
+            // A pendant meeting records the pendant only: not this Mac's microphone, not its audio.
+            if controller.isRecording, platform != .omi {
+                dualEngine.start()
             }
             model.reloadMeetings()
             model.selectedMeetingID = meeting.id
@@ -1079,7 +1082,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.isRecordingMeeting = true
                 model.recordingStartedAt = Date(timeIntervalSince1970: Double(meeting.startedAt) / 1000)
                 model.meetingAlert = nil
-                return true
+                return meeting
             } else {
                 model.isRecordingMeeting = false
                 model.recordingStartedAt = nil
@@ -1087,43 +1090,75 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 let message = controller.diskWarning ?? "Recording could not start."
                 model.meetingAlert = message
                 model.flowBarState = .error(message)
-                return false
+                return nil
             }
         } catch {
             model.flowBarState = .error("Couldn't start recording: \(error.localizedDescription)")
-            return false
+            return nil
         }
     }
 
-    /// A pendant meeting records the pendant only: not this Mac's microphone, not its audio.
-    private func startCapture(for meeting: Meeting, into controller: MeetingCaptureController, startMs: Int64? = nil) {
-        if meeting.platformValue == .omi {
-            model.pendant.record(meeting, into: controller, startMs: startMs)
-        } else {
-            dualEngine.start()
+    private func startOmiMeeting() {
+        guard let controller = meetingCapture, !controller.isRecording, !model.pendant.isRecording else { return }
+        meetingDetector?.notifyManualRecordingStarted()
+        model.meetingAlert = nil
+        recordPendant(into: controller) { [weak self] in
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMM d, h:mm a"
+            return self?.beginRecording(
+                platform: .omi,
+                title: "Omi Recording — \(formatter.string(from: Date()))",
+                calendarEventID: nil,
+                attendeesJSON: nil,
+                targetProcessRunningOutput: false
+            )
         }
+    }
+
+    private func recordPendant(into controller: MeetingCaptureController, meeting: @escaping () -> Meeting?) {
+        model.pendant.record(into: controller, meeting: meeting) { [weak self] failure in
+            self?.pendantFailed(failure)
+        }
+    }
+
+    private func pendantFailed(_ failure: OmiFailure) {
+        let hadMeeting = meetingCapture?.isRecording == true
+        if hadMeeting {
+            stopActiveMeeting(reason: .userStopped, toast: nil)
+        } else {
+            meetingDetector?.notifyRecordingStopped()
+        }
+        let reason = switch failure {
+        case .noAudio: "No audio from your Omi pendant. Check that it is switched on and close to this Mac."
+        case .bluetoothOff: "Bluetooth is off."
+        case .notAllowed: "OpenWispr is not allowed to use Bluetooth."
+        case .unknownFormat: "Your Omi pendant sends audio in a format OpenWispr cannot read."
+        }
+        model.meetingAlert = reason + (hadMeeting ? " The recording was stopped." : " Nothing was recorded.")
+        showFlowBarToast(reason)
     }
 
     private func stopCapture() {
         dualEngine?.stop()
-        model?.pendant.stopAudio()
+        model?.pendant.stopRecording()
     }
 
     private func observePendant() {
-        model.pendant.reconnectRemembered()
+        model.pendant.watch()
         Publishers.CombineLatest(model.pendant.$state, model.pendant.$audioSilent)
             .receive(on: RunLoop.main)
             .sink { [weak self] state, silent in
                 guard let self else { return }
-                let warning: String? = !self.model.pendant.isRecording ? nil
+                let pendant = self.model.pendant
+                let warning: String? = !pendant.isRecording || pendant.isStarting ? nil
                     : state != .connected ? "Your Omi pendant is disconnected. The recording continues and picks it up when it returns."
                     : silent ? "No audio from your Omi pendant for 10 seconds. The recording continues."
                     : nil
-                if let warning {
+                // Only takes away what it put there itself.
+                if warning != nil || self.model.meetingAlert == self.pendantWarning {
                     self.model.meetingAlert = warning
-                } else if self.model.meetingAlert?.contains("Omi pendant") == true {
-                    self.model.meetingAlert = nil
                 }
+                self.pendantWarning = warning
             }
             .store(in: &cancellables)
     }
@@ -1185,6 +1220,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func handleWillSleep() {
+        // A pendant that is still connecting has no meeting yet.
+        if model.pendant.isStarting { model.pendant.stopRecording() }
         guard let controller = meetingCapture, controller.isRecording else { return }
         stopCapture()
         _ = controller.handleWillSleep()
@@ -1228,7 +1265,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
                 model.reloadMeetings()
                 model.selectedMeetingID = meeting.id
-                startCapture(for: meeting, into: controller, startMs: EpochClock.nowMs())
+                if meeting.platformValue == .omi {
+                    recordPendant(into: controller) { meeting }
+                } else {
+                    dualEngine?.start()
+                }
                 model.isRecordingMeeting = true
                 model.recordingStartedAt = Date()
                 model.meetingAlert = nil

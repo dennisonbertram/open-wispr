@@ -41,7 +41,9 @@ public struct OmiFrameAssembler {
         guard bytes.count > 3 else { return nil }
         let id = UInt16(bytes[0]) | UInt16(bytes[1]) << 8
         let index = bytes[2]
-        let lost = lastID.map { Int(id &- $0 &- 1) } ?? 0
+        var lost = lastID.map { Int(id &- $0 &- 1) } ?? 0
+        // A repeated or late packet number would look like 65,535 lost ones.
+        if lost > 0x8000 { lost = 0 }
         lastID = id
 
         var finished: Frame?

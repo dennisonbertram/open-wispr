@@ -10,28 +10,39 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
     private var peripheral: CBPeripheral?
     private var characteristics: [CBUUID: CBCharacteristic] = [:]
     private var servicesLeft = 0
-    private var wanted = false
+    /// The pendant to hold a connection to, when one is wanted.
     private var wantedID: UUID?
 
     private static let audioService = CBUUID(string: OmiProtocol.audioService)
     private static let services = [OmiProtocol.audioService, OmiProtocol.batteryService, OmiProtocol.deviceInfoService]
         .map { CBUUID(string: $0) }
 
-    public func connect(to id: UUID?) {
-        wanted = true
+    public func scan() {
+        guard let central = ready() else { return }
+        // By service, because the user can rename the pendant.
+        central.scanForPeripherals(withServices: [Self.audioService])
+        // One that another app holds does not advertise.
+        for held in central.retrieveConnectedPeripherals(withServices: [Self.audioService]) {
+            onEvent?(.found(id: held.identifier, name: held.name ?? "Omi", signal: -127))
+        }
+    }
+
+    public func stopScan() {
+        if central?.state == .poweredOn { central?.stopScan() }
+    }
+
+    public func connect(to id: UUID) {
         wantedID = id
-        if let central {
-            // Also says again that Bluetooth is off or not allowed.
-            centralManagerDidUpdateState(central)
+        guard let central = ready() else { return }
+        if let known = central.retrievePeripherals(withIdentifiers: [id]).first {
+            join(known)
         } else {
-            // Delegate calls arrive on the main queue. This is what asks for permission.
-            central = CBCentralManager(delegate: self, queue: .main)
+            central.scanForPeripherals(withServices: [Self.audioService])
         }
     }
 
     public func disconnect() {
-        wanted = false
-        central?.stopScan()
+        wantedID = nil
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
         characteristics = [:]
@@ -47,17 +58,28 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
         peripheral?.setNotifyValue(on, for: found)
     }
 
-    private func start() {
-        guard wanted, let central, central.state == .poweredOn else { return }
-        if let id = wantedID, let known = central.retrievePeripherals(withIdentifiers: [id]).first {
-            join(known)
-        } else if let linked = central.retrieveConnectedPeripherals(withServices: [Self.audioService])
-            .first(where: { wantedID == nil || $0.identifier == wantedID }) {
-            join(linked)
-        } else {
-            onEvent?(.searching)
-            // By service, because the user can rename the pendant.
-            central.scanForPeripherals(withServices: [Self.audioService])
+    /// The manager when Bluetooth can be used. Otherwise it says why, or will once it knows.
+    private func ready() -> CBCentralManager? {
+        guard let central else {
+            // Delegate calls arrive on the main queue. This is what asks for permission.
+            self.central = CBCentralManager(delegate: self, queue: .main)
+            return nil
+        }
+        guard central.state == .poweredOn else {
+            report(central.state)
+            return nil
+        }
+        return central
+    }
+
+    private func report(_ state: CBManagerState) {
+        switch state {
+        case .unauthorized: onEvent?(.notAllowed)
+        case .poweredOff, .unsupported:
+            peripheral = nil
+            characteristics = [:]
+            onEvent?(.bluetoothOff)
+        default: break
         }
     }
 
@@ -66,12 +88,11 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
         central?.stopScan()
         peripheral = found
         found.delegate = self
-        onEvent?(.connecting)
         central?.connect(found)
     }
 
     private func lost(_ gone: CBPeripheral) {
-        guard wanted, gone == peripheral else { return }
+        guard gone == peripheral else { return }
         characteristics = [:]
         onEvent?(.disconnected)
     }
@@ -79,24 +100,21 @@ public final class OmiBluetoothTransport: NSObject, OmiTransport {
 
 extension OmiBluetoothTransport: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     public func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        switch central.state {
-        case .poweredOn: start()
-        case .unauthorized: onEvent?(.notAllowed)
-        case .poweredOff, .unsupported:
-            characteristics = [:]
-            onEvent?(.bluetoothOff)
-        default: break
-        }
+        if central.state == .poweredOn { onEvent?(.bluetoothOn) } else { report(central.state) }
     }
 
     public func centralManager(_ central: CBCentralManager, didDiscover found: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
-        // ponytail: with no pendant chosen, the first one found wins. Add a list if people own two.
-        guard wanted, wantedID == nil || found.identifier == wantedID else { return }
-        join(found)
+        if found.identifier == wantedID {
+            join(found)
+        } else {
+            let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? found.name ?? "Omi"
+            // 127 means the strength is not known.
+            onEvent?(.found(id: found.identifier, name: name, signal: rssi.intValue == 127 ? -127 : rssi.intValue))
+        }
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect connected: CBPeripheral) {
-        guard wanted, connected == peripheral else { return }
+        guard connected == peripheral else { return }
         connected.discoverServices(Self.services)
     }
 
