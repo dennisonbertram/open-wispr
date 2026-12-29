@@ -36,6 +36,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
     private let targetFormat: AVAudioFormat
     private let converterLock = OSAllocatedUnfairLock<AVAudioConverter?>(initialState: nil)
     private let running = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let meter = OSAllocatedUnfairLock(initialState: VoiceMeter())
     private let logger = PrivacyLogger(category: .audio)
 
     public init(maxSeconds: Double = DictationAudioCapture.bufferCapacitySeconds) {
@@ -158,21 +159,23 @@ public final class DictationAudioCapture: @unchecked Sendable {
         converterLock.withLock { $0 = nil }
     }
 
-    /// Loudness of the last `count` slices of 50 ms, oldest first, from 0 (silence) to 1.
+    /// Loudness of the last `count` slices of 50 ms, oldest first, from 0 (the room) to 1 (a loud moment of this person).
     public func levels(_ count: Int) -> [CGFloat] {
-        Self.levels(of: buffer.ringBuffer.latest(count * Self.levelSlice), count: count)
+        let samples = buffer.ringBuffer.latest(count * Self.levelSlice)
+        return meter.withLock { Self.levels(of: samples, count: count, meter: &$0) }
     }
 
     static let levelSlice = Int(sampleRate / 20)
 
-    static func levels(of samples: [Float], count: Int) -> [CGFloat] {
-        (0..<count).map { index in
+    static func levels(of samples: [Float], count: Int, meter: inout VoiceMeter) -> [CGFloat] {
+        let slices = (0..<count).map { index -> Float in
             let end = samples.count - (count - 1 - index) * levelSlice
             guard end > 0 else { return 0 }
             let slice = samples[max(0, end - levelSlice)..<end]
-            let meanSquare = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
-            return CGFloat(VoiceLevels.level(meanSquare: meanSquare))
+            return slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
         }
+        if let newest = slices.last { meter.hear(meanSquare: newest) }
+        return slices.map { CGFloat(meter.height(meanSquare: $0)) }
     }
 
     private func removeSink() {

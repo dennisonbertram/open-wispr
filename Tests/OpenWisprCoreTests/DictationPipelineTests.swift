@@ -493,11 +493,34 @@ final class DictationPipelineTests: XCTestCase {
     func testWaveformFollowsTheMicrophone() {
         let slice = DictationAudioCapture.levelSlice
         let quiet = [Float](repeating: 0, count: slice), loud = [Float](repeating: 0.3, count: slice)
-        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + quiet, count: 2), [0, 0], "Silence must stay flat")
-        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + loud, count: 2), [0, 1], "The newest sound is last")
-        XCTAssertEqual(DictationAudioCapture.levels(of: loud, count: 3), [0, 0, 1], "Bars without sound yet are flat")
-        let middle = DictationAudioCapture.levels(of: [Float](repeating: 0.01, count: slice), count: 1)[0]
-        XCTAssertTrue(middle > 0.3 && middle < 0.6, "Softer speech gives a shorter bar, got \(middle)")
+        var meter = VoiceMeter()
+        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + quiet, count: 2, meter: &meter), [0, 0], "Silence must stay flat")
+        XCTAssertEqual(DictationAudioCapture.levels(of: quiet + loud, count: 2, meter: &meter), [0, 1], "The newest sound is last")
+        XCTAssertEqual(DictationAudioCapture.levels(of: loud, count: 3, meter: &meter), [0, 0, 1], "Bars without sound yet are flat")
+    }
+
+    func testWaveAdaptsToTheRoomAndTheSpeaker() {
+        // Decibels: a quiet voice in a quiet room, with digital silence between words, an ordinary one, a noisy room.
+        for (room, voice) in [(Float(-76), Float(-52)), (-200, -52), (-60, -28), (-38, -20)] {
+            var meter = VoiceMeter()
+            for step in 0..<100 {
+                let speaks = step % 10 > 2
+                let power = pow(10, (speaks ? voice : room) / 10)
+                meter.hear(meanSquare: power)
+                let height = meter.height(meanSquare: power)
+                if speaks { XCTAssertGreaterThan(height, 0.3, "A voice at \(voice) dB must move the wave from the first word") }
+                else { XCTAssertLessThan(height, 0.15, "A room at \(room) dB must stay flat") }
+            }
+            XCTAssertGreaterThan(meter.height(meanSquare: pow(10, voice / 10)), 0.6, "It has learned a voice at \(voice) dB")
+        }
+    }
+
+    func testWaveRecoversFromBrokenSound() {
+        var meter = VoiceMeter()
+        for power in [Float.infinity, .nan, 0, 1e30] { meter.hear(meanSquare: power) }
+        for step in 0..<100 { meter.hear(meanSquare: step % 10 > 2 ? 0.01 : 1e-6) }
+        XCTAssertGreaterThan(meter.height(meanSquare: 0.01), 0.7)
+        XCTAssertLessThan(meter.height(meanSquare: 1e-6), 0.1)
     }
 
     func testLatestReturnsTheNewestSamplesAcrossTheWrap() {
