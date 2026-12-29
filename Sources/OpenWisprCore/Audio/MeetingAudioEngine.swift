@@ -3,6 +3,16 @@ import CoreAudio
 import Foundation
 import os
 
+extension AVAudioConverter {
+    /// A microphone with voice processing has 9 channels, and the built-in one can have 3. They have no known
+    /// positions, so the converter does not know how to mix them and gives silence. Each holds the voice: take the first.
+    static func microphone(from input: AVAudioFormat, to mono: AVAudioFormat) -> AVAudioConverter? {
+        let converter = AVAudioConverter(from: input, to: mono)
+        if input.channelCount > 2 { converter?.channelMap = [0] }
+        return converter
+    }
+}
+
 // MARK: - Microphone capture (You channel)
 
 /// Captures the physical microphone at 16 kHz mono Float32 and rebuilds on route
@@ -88,7 +98,7 @@ public final class MeetingMicCapture: @unchecked Sendable {
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
             && inputFormat.channelCount == 1
             && inputFormat.commonFormat == .pcmFormatFloat32)
-        converterLock.withLock { $0 = needsConversion ? AVAudioConverter(from: inputFormat, to: targetFormat) : nil }
+        converterLock.withLock { $0 = needsConversion ? .microphone(from: inputFormat, to: targetFormat) : nil }
 
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in

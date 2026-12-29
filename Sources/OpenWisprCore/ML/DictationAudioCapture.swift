@@ -95,9 +95,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
                 UInt32(MemoryLayout<AudioDeviceID>.size)
             )
         }
-        // Voice processing (VPIO) can return silent 9-channel buffers on
-        // macOS 27.x, which makes every dictation transcribe as empty.
-        // Capture the raw microphone input instead.
+        // No voice processing: one person speaks close to the microphone, and it takes longer to start.
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             return false
@@ -106,7 +104,7 @@ public final class DictationAudioCapture: @unchecked Sendable {
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
             && inputFormat.channelCount == 1
             && inputFormat.commonFormat == .pcmFormatFloat32)
-        let converter: AVAudioConverter? = needsConversion ? AVAudioConverter(from: inputFormat, to: targetFormat) : nil
+        let converter: AVAudioConverter? = needsConversion ? .microphone(from: inputFormat, to: targetFormat) : nil
         converterLock.withLock { $0 = converter }
 
         // A tap delivers about 100 ms at a time and drops the unfinished part on stop, which cuts off

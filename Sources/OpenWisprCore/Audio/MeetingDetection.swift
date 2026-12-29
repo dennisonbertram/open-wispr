@@ -321,8 +321,8 @@ public struct MeetingAutoStopTracker: Sendable {
         releasedAtMs = inputActive ? nil : releasedAtMs
     }
 
-    /// Returns `true` once mic input has been inactive for `stopDelayMs`.
-    public mutating func update(inputActive: Bool, atMs: Int64) -> Bool {
+    /// Returns `true` once mic input has been inactive for `stopDelayMs`, or for the shorter `delayMs`.
+    public mutating func update(inputActive: Bool, atMs: Int64, delayMs: Int64? = nil) -> Bool {
         self.inputActive = inputActive
         if inputActive {
             releasedAtMs = nil
@@ -332,13 +332,14 @@ public struct MeetingAutoStopTracker: Sendable {
             releasedAtMs = atMs
         }
         guard let releasedAtMs else { return false }
-        return atMs - releasedAtMs >= stopDelayMs
+        return atMs - releasedAtMs >= min(stopDelayMs, delayMs ?? stopDelayMs)
     }
 }
 
 /// Pure decision engine combining resolver + 2 s debounce + 10 s banner/instant
 /// auto-start + 15 s auto-stop. Tested without CoreAudio hardware.
 public struct MeetingDetectionEngine: Sendable {
+    static let silentStopDelayMs: Int64 = 5000
     public var debounceMs: Int64
     public var autoStopDelayMs: Int64
     private var debouncer: MeetingDebouncer
@@ -397,8 +398,8 @@ public struct MeetingDetectionEngine: Sendable {
             let safariIsRunning = processes.contains {
                 $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
             }
-            let stillActive = processes.contains { process in
-                guard process.isRunningInput else { return false }
+            let ofCall = processes.filter { process in
+                guard process.isRunningInput || process.isRunningOutput else { return false }
                 if process.bundleID == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
                 if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
@@ -410,7 +411,12 @@ public struct MeetingDetectionEngine: Sendable {
                 if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
                 return false
             }
-            if autoStopTracker.update(inputActive: stillActive, atMs: atMs) {
+            // An app that neither listens nor plays has left the call. One that still plays may only be muted,
+            // or show another page with sound, so that takes longer.
+            let plays = ofCall.contains(where: \.isRunningOutput)
+            if autoStopTracker.update(
+                inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs, delayMs: plays ? nil : Self.silentStopDelayMs
+            ) {
                 autoStartedCandidate = nil
                 decisions.append(.autoStop)
             }

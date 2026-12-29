@@ -27,6 +27,15 @@ public final class MeetingBannerPanel: NSPanel {
         animationBehavior = .none
         isRestorable = false
     }
+
+    /// `card` is the visible part. The panel also has room for its shadow.
+    func placeTopRight(card: CGSize) {
+        let margin = MeetingDetectionBannerView.shadowMargin
+        let size = NSSize(width: card.width + 2 * margin, height: card.height + 2 * margin)
+        let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let origin = NSPoint(x: visible.maxX - size.width - 16 + margin, y: visible.maxY - size.height - 12 + margin)
+        setFrame(NSRect(origin: origin, size: size), display: true)
+    }
 }
 
 /// Renders and positions the meeting detection countdown banner.
@@ -83,13 +92,7 @@ public final class MeetingBannerController {
             hosting = created
         }
 
-        let margin = MeetingDetectionBannerView.shadowMargin
-        let size = NSSize(width: 340 + 2 * margin, height: 186 + 2 * margin)
-        let screen = NSScreen.main ?? NSScreen.screens.first
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let origin = NSPoint(x: visible.maxX - size.width - 16 + margin, y: visible.maxY - size.height - 12 + margin)
-        let frame = NSRect(origin: origin, size: size)
-        panel.setFrame(frame, display: true)
+        panel.placeTopRight(card: CGSize(width: 340, height: 186))
         if wasHidden {
             panel.orderFrontRegardless()
         }

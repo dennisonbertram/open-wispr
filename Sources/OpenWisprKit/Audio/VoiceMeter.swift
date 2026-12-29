@@ -20,8 +20,10 @@ public struct VoiceMeter: Sendable {
             voice = min(level, -45) + 16 // Expect a quiet voice; a louder one is learned at once.
             return
         }
-        // The room is what remains between words: down quickly, up slowly.
-        let room = min(-20, level < before ? before + (level - before) * 0.3 : min(level, before + 0.1))
+        // The room is what remains between words: down quickly, up slowly. While somebody speaks it hardly rises,
+        // or a long sentence would count as a louder room and the wave would shrink.
+        let rise: Float = level > before + 8 ? 0.005 : 0.03
+        let room = min(-20, level < before ? before + (level - before) * 0.3 : min(level, before + rise))
         self.room = room
         guard level > room + 8 else { return }
         voice += (level - voice) * (level > voice ? 0.5 : 0.06)

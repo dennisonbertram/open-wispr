@@ -515,6 +515,15 @@ final class DictationPipelineTests: XCTestCase {
         }
     }
 
+    func testWaveDoesNotShrinkDuringALongSentence() {
+        var meter = VoiceMeter()
+        for _ in 0..<30 { meter.hear(meanSquare: 1e-5) }
+        // 20 seconds of speech whose quiet parts stay well above the room.
+        for step in 0..<600 { meter.hear(meanSquare: step % 6 < 4 ? 1e-3 : 1e-4) }
+        XCTAssertGreaterThan(meter.height(meanSquare: 1e-3), 0.7)
+        XCTAssertGreaterThan(meter.height(meanSquare: 1e-4), 0.1)
+    }
+
     func testWaveRecoversFromBrokenSound() {
         var meter = VoiceMeter()
         for power in [Float.infinity, .nan, 0, 1e30] { meter.hear(meanSquare: power) }
