@@ -61,14 +61,31 @@ final class LiveTranscript {
         input.yield(AnalyzerInput(buffer: buffer))
     }
 
+    /// Answers within 6 seconds, even if the recognizer never does.
     func finish() async throws -> String {
         input.finish()
-        let limit = Task { [work = work!] in
+        let limit = Task {
             try await Task.sleep(for: .seconds(6))
             work.cancel()
+            answer(.failure(Failure.tooSlow))
         }
         defer { limit.cancel() }
-        return try await work.value
+        return try await withCheckedThrowingContinuation {
+            waiting = $0
+            Task { answer(await work.result) }
+        }
+    }
+
+    private var waiting: CheckedContinuation<String, Error>?
+    private func answer(_ result: Result<String, Error>) {
+        waiting?.resume(with: result)
+        waiting = nil
+    }
+
+    /// iOS counts a recognizer that still waits for speech, also when nobody holds it any more.
+    deinit {
+        input.finish()
+        work.cancel()
     }
 
     func cancel() {

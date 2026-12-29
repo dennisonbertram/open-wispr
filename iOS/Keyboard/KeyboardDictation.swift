@@ -39,7 +39,7 @@ final class KeyboardDictation {
     private static weak var inUse: KeyboardDictation?
     private var isInUse: Bool { Self.inUse === self }
     /// Dictations in a row that the recognizer failed.
-    @ObservationIgnored private var failures = 0
+    private static var failures = 0
 
     init(shared: SharedSession) { self.shared = shared }
 
@@ -48,16 +48,19 @@ final class KeyboardDictation {
 
     var isBusy: Bool { [.starting, .listening, .writing].contains(stage) }
 
+    /// Closes the keyboard that was in use before this one.
+    func takeOver() {
+        isResting = false
+        guard !isInUse else { return }
+        Self.inUse?.replaced()
+        Self.inUse = self
+    }
+
     /// Loads everything when the keyboard appears, so that the first tap is quick too.
     func prepare(in view: UIView) async {
-        if !isInUse {
-            Self.inUse?.replaced()
-            Self.inUse = self
-        }
-        isResting = false
         if stage == .ready, next == nil, let language { next = LiveTranscript(language: language, terms: terms.map(\.replacement)) }
         guard stage == .unavailable, microphone == nil, AVAudioApplication.shared.recordPermission == .granted,
-              let language = await LiveTranscript.language(), microphone == nil, isInUse else { return }
+              let language = await LiveTranscript.language(), microphone == nil, isInUse, !isResting else { return }
         self.language = language
         let microphone = WebMicrophone(in: view)
         microphone.receive = { [weak self] in self?.receive($0) }
@@ -164,13 +167,13 @@ final class KeyboardDictation {
                 let text = PersonalDictionaryEngine.apply(to: DictationTidier.tidy(heard, dictionary: terms).text, entries: terms)
                 if !text.isEmpty { try? shared.write(SessionResult(commandID: id, text: text), for: id) }
                 discard()
-                failures = 0
+                Self.failures = 0
                 done(text, text.isEmpty ? "No words were heard." : nil)
             } catch {
-                failures += 1
+                Self.failures += 1
                 done(nil, "This could not be turned into text. It is saved in History.") // The app finds the audio.
             }
-            if failures > 1 { // The app has a recognizer of its own.
+            if Self.failures > 1 { // The app has a recognizer of its own.
                 microphone?.remove()
                 stage = .unavailable
                 return
