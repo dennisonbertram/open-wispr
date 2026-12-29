@@ -42,7 +42,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private let meetingEnded = MeetingEndedController()
     private var diarizer: FluidAudioDiarizer?
     private var postMeetingDiarizer: PostMeetingDiarizer?
-    private var pendingPostProcessing: Set<String> = []
     private var hasMeasuredOldMeetings = false
     private var onboardingInitialKeys: (primary: OnboardingPTTKey, secondary: OnboardingPTTKey)?
     /// Whether the open Setup window is the first run, not a later visit.
@@ -667,12 +666,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func schedulePostMeetingDiarization(meetingID: String) {
-        guard !pendingPostProcessing.contains(meetingID) else { return }
-        pendingPostProcessing.insert(meetingID)
+        guard !model.finishingMeetingIDs.contains(meetingID) else { return }
+        model.finishingMeetingIDs.insert(meetingID)
         let controller = meetingCapture
         let database = database
         Task { @MainActor [weak self] in
-            defer { self?.pendingPostProcessing.remove(meetingID) }
+            defer { self?.model.finishingMeetingIDs.remove(meetingID) }
             guard let self else { return }
             var changed = false
             if let database {
@@ -719,7 +718,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     /// Waits until nothing still has to read the audio. The last meeting to finish processing calls this again.
     private func purgeExpiredAudio(after meetingID: String? = nil) {
-        guard let database, hasMeasuredOldMeetings, pendingPostProcessing.allSatisfy({ $0 == meetingID }) else { return }
+        guard let database, hasMeasuredOldMeetings, model.finishingMeetingIDs.allSatisfy({ $0 == meetingID }) else { return }
         AudioRetentionService(database: database, dataRoot: DatabaseManager.defaultDataDirectory())
             .purgeExpiredAudio()
     }
@@ -1223,7 +1222,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func showMeetingEnded(_ id: String) {
+        // The app's own window shows the meeting already.
+        guard !NSApp.isActive || !mainWindow.window.isVisible || model.selectedSection != .meetings else { return }
         meetingEnded.show(meetingID: id, model: model) { [weak self] in
+            // A search or filter could be hiding the meeting.
+            self?.model.searchQuery = ""
+            self?.model.platformFilter = nil
             self?.model.selectedMeetingID = id
             self?.showMeetingsMenu(nil)
         }
@@ -1243,8 +1247,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         if let meeting {
             model.selectedMeetingID = meeting.id
             schedulePostMeetingDiarization(meetingID: meeting.id)
-            // The app's own window shows the meeting already.
-            if !NSApp.isActive || !mainWindow.window.isVisible { showMeetingEnded(meeting.id) }
+            showMeetingEnded(meeting.id)
         }
         if let toast {
             showFlowBarToast(toast)
@@ -1268,6 +1271,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             model.flowBarState = .error("Recording stopped — low disk space. Transcript saved.")
             if let meetingID = meetingCapture?.activeMeetingID {
                 schedulePostMeetingDiarization(meetingID: meetingID)
+                showMeetingEnded(meetingID)
             }
         case .microphoneSilent:
             model.meetingAlert = Self.microphoneSilentAlert
@@ -1355,6 +1359,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     private func resumeCapture(id: String) -> Meeting? {
         do {
             let meeting = try meetingCapture.resumeInterruptedMeeting(meetingID: id)
+            meetingEnded.close()
             model.recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
             model.reloadMeetings()
             model.selectedMeetingID = meeting.id
@@ -1377,6 +1382,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 model.reloadMeetings()
                 model.selectedMeetingID = recovered.id
                 schedulePostMeetingDiarization(meetingID: recovered.id)
+                showMeetingEnded(recovered.id)
                 showFlowBarToast("Meeting recovered")
             } else {
                 let now = EpochClock.nowMs()

@@ -1,15 +1,32 @@
+import Accelerate
 import AVFoundation
 import CoreAudio
 import Foundation
 import os
 
-extension AVAudioConverter {
-    /// A microphone with voice processing has 9 channels, and the built-in one can have 3. They have no known
-    /// positions, so the converter does not know how to mix them and gives silence. Each holds the voice: take the first.
-    static func microphone(from input: AVAudioFormat, to mono: AVAudioFormat) -> AVAudioConverter? {
-        let converter = AVAudioConverter(from: input, to: mono)
-        if input.channelCount > 2 { converter?.channelMap = [0] }
-        return converter
+extension AVAudioFormat {
+    /// What `oneChannel` gives for sound in this format.
+    var oneChannel: AVAudioFormat {
+        channelCount > 2 ? AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) ?? self : self
+    }
+}
+
+extension AVAudioPCMBuffer {
+    /// A microphone can have 3 channels, 9 with voice processing, and an audio interface even more. They have no known
+    /// positions, so `AVAudioConverter` does not know how to mix them and gives silence. With voice processing the
+    /// first one is the voice without echo. Otherwise the microphone can be on any of them, so all are mixed.
+    func oneChannel(voiceProcessed: Bool) -> AVAudioPCMBuffer {
+        guard format.channelCount > 2, !format.isInterleaved, let input = floatChannelData,
+              let mono = AVAudioPCMBuffer(pcmFormat: format.oneChannel, frameCapacity: max(1, frameLength)),
+              let output = mono.floatChannelData?[0] else { return self }
+        mono.frameLength = frameLength
+        let count = vDSP_Length(frameLength)
+        memcpy(output, input[0], Int(frameLength) * MemoryLayout<Float>.size)
+        guard !voiceProcessed else { return mono }
+        for channel in 1..<Int(format.channelCount) { vDSP_vadd(output, 1, input[channel], 1, output, 1, count) }
+        var share = 1 / Float(format.channelCount)
+        vDSP_vsmul(output, 1, &share, output, 1, count)
+        return mono
     }
 }
 
@@ -91,18 +108,20 @@ public final class MeetingMicCapture: @unchecked Sendable {
         } catch {
             logger.log(.audioEngine, detail: "voice processing unavailable")
         }
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+        let tapFormat = inputNode.outputFormat(forBus: 0)
+        guard tapFormat.sampleRate > 0, tapFormat.channelCount > 0 else {
             return false
         }
+        let inputFormat = tapFormat.oneChannel
+        let voiceProcessed = inputNode.isVoiceProcessingEnabled
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
             && inputFormat.channelCount == 1
             && inputFormat.commonFormat == .pcmFormatFloat32)
-        converterLock.withLock { $0 = needsConversion ? .microphone(from: inputFormat, to: targetFormat) : nil }
+        converterLock.withLock { $0 = needsConversion ? AVAudioConverter(from: inputFormat, to: targetFormat) : nil }
 
         inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
-            self?.handleTap(buffer)
+        inputNode.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { [weak self] buffer, _ in
+            self?.handleTap(buffer.oneChannel(voiceProcessed: voiceProcessed))
         }
         engine.prepare()
         do {

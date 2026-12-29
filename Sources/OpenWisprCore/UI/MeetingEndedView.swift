@@ -94,16 +94,13 @@ struct MeetingEndedView: View {
     private var spoken: [Turn] { turns.filter { $0.channelValue != .pause && !$0.text.isEmpty } }
 
     private var progress: String? {
-        if meeting?.statusValue == .finalizing { return "Finishing the transcript" }
-        return model.summarizingMeetingID == meetingID ? "Writing the summary" : nil
+        if model.summarizingMeetingID == meetingID { return "Writing the summary" }
+        return model.finishingMeetingIDs.contains(meetingID) ? "Finishing the transcript" : nil
     }
 
-    /// Only said when the other side of the call was heard.
     private var missing: String? {
         guard progress == nil, !spoken.isEmpty, let platform = meeting?.platformValue, platform != .omi, platform != .manual else { return nil }
-        if !spoken.contains(where: { $0.channelValue == .you }) { return "Nothing was heard from your microphone." }
-        if !spoken.contains(where: { $0.channelValue == .remote }) { return "Nothing was heard from the other people." }
-        return nil
+        return spoken.contains { $0.channelValue == .you } ? nil : "No words were heard from your microphone."
     }
 
     @ViewBuilder

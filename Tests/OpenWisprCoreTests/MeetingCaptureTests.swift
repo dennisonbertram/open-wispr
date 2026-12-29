@@ -309,6 +309,13 @@ final class MeetingCaptureTests: XCTestCase {
         controller.appendYou([0.1], atMs: 42_000)
         XCTAssertFalse(controller.microphoneIsSilent)
         XCTAssertTrue(recorder.contains(.microphoneHeard))
+
+        // Private dictation takes the microphone away for a while.
+        controller.appendYou([0, 0], atMs: 43_000)
+        controller.beginPrivateDictation(atMs: 43_100)
+        controller.endPrivateDictation(atMs: 60_000)
+        controller.appendYou([0, 0], atMs: 60_100)
+        XCTAssertFalse(controller.microphoneIsSilent)
     }
 
     func testMicrophoneWithManyChannelsIsNotSilent() throws {
@@ -318,17 +325,23 @@ final class MeetingCaptureTests: XCTestCase {
             let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, interleaved: false, channelLayout: layout)
             let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
             input.frameLength = 4800
-            for channel in 0..<Int(channels) { for frame in 0..<4800 { input.floatChannelData![channel][frame] = sin(Float(frame) / 20) * 0.5 } }
+            // Only on the last channel, like a microphone in the last socket of an audio interface.
+            for channel in 0..<Int(channels) {
+                for frame in 0..<4800 { input.floatChannelData![channel][frame] = channel == Int(channels) - 1 ? sin(Float(frame) / 20) * 0.5 : 0 }
+            }
             let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 4800))
-            let converter = try XCTUnwrap(AVAudioConverter.microphone(from: format, to: mono))
-            nonisolated(unsafe) var next: AVAudioPCMBuffer? = input
+            let converter = try XCTUnwrap(AVAudioConverter(from: format.oneChannel, to: mono))
+            nonisolated(unsafe) var next: AVAudioPCMBuffer? = input.oneChannel(voiceProcessed: false)
             converter.convert(to: output, error: nil) { _, status in
                 defer { next = nil }
                 status.pointee = next == nil ? .noDataNow : .haveData
                 return next
             }
             let peak = (0..<Int(output.frameLength)).map { abs(output.floatChannelData![0][$0]) }.max() ?? 0
-            XCTAssertGreaterThan(peak, 0.2, "\(channels) channels")
+            XCTAssertGreaterThan(peak, 0.4 / Float(channels), "\(channels) channels")
+            if channels > 2 {
+                XCTAssertEqual(input.oneChannel(voiceProcessed: true).floatChannelData![0][100], 0, "Voice processing: only the first")
+            }
         }
     }
 
@@ -580,6 +593,17 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
         XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 54_999, instantAutoStart: true).isEmpty)
         XCTAssertEqual(mutedEngine.ingest(processes: zoomOutput, atMs: 55_000, instantAutoStart: true), [.autoStop])
+        // Muted for a while, then a moment without sound, as when the headset is switched: the call goes on.
+        var switchingEngine = autoEngine
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: [], atMs: 48_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 48_500, instantAutoStart: true).isEmpty)
+        // A helper that is only known through its parent still holds the microphone.
+        let helper = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us"),
+                      AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "", name: "capture", isRunningInput: true, parentPID: 300)]
+        var helperEngine = autoEngine
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 60_000, instantAutoStart: true).isEmpty)
         XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 40_000, instantAutoStart: true).isEmpty)
         XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 44_999, instantAutoStart: true).isEmpty)
         XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 45_000, instantAutoStart: true), [.autoStop])

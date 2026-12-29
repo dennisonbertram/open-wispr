@@ -321,8 +321,8 @@ public struct MeetingAutoStopTracker: Sendable {
         releasedAtMs = inputActive ? nil : releasedAtMs
     }
 
-    /// Returns `true` once mic input has been inactive for `stopDelayMs`, or for the shorter `delayMs`.
-    public mutating func update(inputActive: Bool, atMs: Int64, delayMs: Int64? = nil) -> Bool {
+    /// Returns `true` once mic input has been inactive for `stopDelayMs`.
+    public mutating func update(inputActive: Bool, atMs: Int64) -> Bool {
         self.inputActive = inputActive
         if inputActive {
             releasedAtMs = nil
@@ -332,18 +332,19 @@ public struct MeetingAutoStopTracker: Sendable {
             releasedAtMs = atMs
         }
         guard let releasedAtMs else { return false }
-        return atMs - releasedAtMs >= min(stopDelayMs, delayMs ?? stopDelayMs)
+        return atMs - releasedAtMs >= stopDelayMs
     }
 }
 
 /// Pure decision engine combining resolver + 2 s debounce + 10 s banner/instant
 /// auto-start + 15 s auto-stop. Tested without CoreAudio hardware.
 public struct MeetingDetectionEngine: Sendable {
-    static let silentStopDelayMs: Int64 = 5000
     public var debounceMs: Int64
     public var autoStopDelayMs: Int64
     private var debouncer: MeetingDebouncer
     private var autoStopTracker: MeetingAutoStopTracker
+    /// Neither listening nor playing: the app has left the call. One that still plays may only be muted.
+    private var silentStopTracker = MeetingAutoStopTracker(stopDelayMs: 5000)
     public private(set) var bannerCandidate: MeetingCandidate?
     public private(set) var autoStartedCandidate: MeetingCandidate?
 
@@ -382,6 +383,7 @@ public struct MeetingDetectionEngine: Sendable {
             if instantAutoStart {
                 autoStartedCandidate = candidate
                 autoStopTracker.reset(inputActive: true)
+                silentStopTracker.reset(inputActive: true)
                 decisions.append(.autoStart(candidate))
             } else {
                 bannerCandidate = candidate
@@ -401,6 +403,7 @@ public struct MeetingDetectionEngine: Sendable {
             let ofCall = processes.filter { process in
                 guard process.isRunningInput || process.isRunningOutput else { return false }
                 if process.bundleID == active.bundleID { return true }
+                if MeetingCandidateResolver.rootBundleID(for: process, allByPID: byPID) == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
                 if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
                 if active.platform == .slackHuddle, let name = process.name?.lowercased(), name.contains("slack") { return true }
@@ -411,12 +414,9 @@ public struct MeetingDetectionEngine: Sendable {
                 if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
                 return false
             }
-            // An app that neither listens nor plays has left the call. One that still plays may only be muted,
-            // or show another page with sound, so that takes longer.
-            let plays = ofCall.contains(where: \.isRunningOutput)
-            if autoStopTracker.update(
-                inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs, delayMs: plays ? nil : Self.silentStopDelayMs
-            ) {
+            let released = autoStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
+            let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
+            if released || silent {
                 autoStartedCandidate = nil
                 decisions.append(.autoStop)
             }
@@ -434,6 +434,7 @@ public struct MeetingDetectionEngine: Sendable {
         if autoDetected {
             autoStartedCandidate = candidate
             autoStopTracker.reset(inputActive: true)
+            silentStopTracker.reset(inputActive: true)
         } else {
             autoStartedCandidate = nil
         }

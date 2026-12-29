@@ -8,6 +8,12 @@ public struct VoiceMeter: Sendable {
     /// person usually stay the same.
     private var room: Float?
     private var voice: Float = 0
+    /// The quietest sound of this stretch of about 6 seconds, and of the one before.
+    private var lowest: Float = 0
+    private var earlier: Float = 0
+    private var smooth: Float = 0
+    private var heard = 0
+    private static let window = 180
 
     public init() {}
 
@@ -17,13 +23,17 @@ public struct VoiceMeter: Sendable {
         let level = Self.decibels(meanSquare)
         guard let before = room else {
             room = min(level, -45) // The first sound may be a word already.
+            (lowest, earlier, smooth) = (min(level, -45), min(level, -45), level)
             voice = min(level, -45) + 16 // Expect a quiet voice; a louder one is learned at once.
             return
         }
-        // The room is what remains between words: down quickly, up slowly. While somebody speaks it hardly rises,
-        // or a long sentence would count as a louder room and the wave would shrink.
-        let rise: Float = level > before + 8 ? 0.005 : 0.03
-        let room = min(-20, level < before ? before + (level - before) * 0.3 : min(level, before + rise))
+        // The room is what remains between words: the quietest moment of the last seconds. A voice always pauses
+        // before that, while a louder room stays loud.
+        smooth = level < smooth ? smooth + (level - smooth) * 0.3 : level
+        lowest = min(lowest, smooth)
+        heard += 1
+        if heard == Self.window { (earlier, lowest, heard) = (lowest, smooth, 0) }
+        let room = min(-20, max(before - 3, min(before + 0.5, min(earlier, lowest)))) // In small steps, so the wave never jumps.
         self.room = room
         guard level > room + 8 else { return }
         voice += (level - voice) * (level > voice ? 0.5 : 0.06)

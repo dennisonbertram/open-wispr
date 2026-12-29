@@ -101,17 +101,18 @@ public final class DictationAudioCapture: @unchecked Sendable {
             return false
         }
 
+        let monoFormat = inputFormat.oneChannel
         let needsConversion = !(inputFormat.sampleRate == targetFormat.sampleRate
             && inputFormat.channelCount == 1
             && inputFormat.commonFormat == .pcmFormatFloat32)
-        let converter: AVAudioConverter? = needsConversion ? .microphone(from: inputFormat, to: targetFormat) : nil
+        let converter: AVAudioConverter? = needsConversion ? AVAudioConverter(from: monoFormat, to: targetFormat) : nil
         converterLock.withLock { $0 = converter }
 
         // A tap delivers about 100 ms at a time and drops the unfinished part on stop, which cuts off
         // the last word. A sink node delivers every few milliseconds.
         let sink = AVAudioSinkNode { [weak self] _, frameCount, list in
             guard let self, let copy = Self.copy(list, frames: frameCount, format: inputFormat) else { return noErr }
-            self.queue.async { self.store(copy.buffer) }
+            self.queue.async { self.store(copy.buffer.oneChannel(voiceProcessed: false)) }
             return noErr
         }
         self.sink = sink

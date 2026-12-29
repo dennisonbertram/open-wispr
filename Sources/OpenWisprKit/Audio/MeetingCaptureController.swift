@@ -352,7 +352,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
                 state.youFramesSinceFlush += Int64(samples.count)
                 state.youWindowSamples.append(contentsOf: samples)
                 liveLevels.withLock { $0.append(samples, channel: .you) }
-                let bitExactZero = samples.allSatisfy { $0 == 0 }
+                // A pendant that is out of reach is filled up with silence, and has its own warning.
+                let bitExactZero = state.meeting?.platformValue != .omi && samples.allSatisfy { $0 == 0 }
                 if bitExactZero {
                     if state.microphoneSilentSinceMs == nil {
                         state.microphoneSilentSinceMs = now
@@ -531,6 +532,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             guard case .recording = state.state, !state.micMuted else { return }
             flushDraftTurnsLocked(state: &state, atMs: now, force: true)
             state.micMuted = true
+            if !state.microphoneIsSilent { state.microphoneSilentSinceMs = nil }
             state.privateDictationStartMs = now
             state.events.append(.privateDictationBegan(atMs: now))
             logger.log(.meeting, detail: "private dictation began")
