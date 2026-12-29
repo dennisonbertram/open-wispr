@@ -264,7 +264,7 @@ public final class MeetingSummarizer: Sendable {
             notes += MeetingNote.kept(found, verdicts: verdicts)
         }
         // An empty summary must not replace an earlier one.
-        if missed == chunks.count { throw MeetingSummaryError.generationFailed("The model gave no usable answer. Try again.") }
+        if topics.isEmpty, notes.isEmpty { throw MeetingSummaryError.generationFailed("The model gave no usable answer. Try again.") }
         notes = MeetingNote.withoutRepeats(notes)
         return SummaryRunResult(
             summary: MeetingSummary(

@@ -725,6 +725,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     // MARK: - STEP-07 summaries, Markdown export & search helpers
 
     private var summaryTask: Task<Void, Never>?
+    /// Meetings that ended while another one was being summarized.
+    private var waitingForSummary: [String] = []
 
     private func makeSummarizer() -> MeetingSummarizer? {
         guard let qwen = qwenCleaner else { return nil }
@@ -754,6 +756,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         guard MeetingSummaryPolicy.shouldAutoSummarize(durationMs: duration) else { return }
         let hasBYO = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore) != nil
         guard qwenCleaner != nil || hasBYO else { return }
+        guard (try? database.turns(meetingID: meetingID))?.isEmpty == false else { return }
+        if model.summarizingMeetingID != nil {
+            waitingForSummary.append(meetingID)
+            return
+        }
         generateSummary(meetingID: meetingID, regenerate: false)
     }
 
@@ -781,7 +788,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         model.summarizingMeetingID = meetingID
         model.summaryNotice = nil
         summaryTask = Task { @MainActor [weak self] in
-            defer { self?.model.summarizingMeetingID = nil }
+            defer {
+                self?.model.summarizingMeetingID = nil
+                while let self, self.model.summarizingMeetingID == nil, !self.waitingForSummary.isEmpty {
+                    self.autoSummarizeIfEligible(meetingID: self.waitingForSummary.removeFirst())
+                }
+            }
             do {
                 let summary: MeetingSummary
                 let source: SummarySource
@@ -818,6 +830,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                     throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit")
                 }
                 try Task.checkCancellation()
+                if missedParts, meeting.summaryJSON != nil {
+                    self?.model.summaryNotice = "The new summary was incomplete, so the earlier one was kept. Try again."
+                    return
+                }
                 try database.setSummary(meetingID: meetingID, summary: summary, source: source)
                 self?.model.summaryNotice = missedParts ? "Part of this meeting is missing from the summary. Regenerate it to try again." : fallbackNotice
                 self?.model.bumpDataRevision()
@@ -909,6 +925,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     /// Called BEFORE uninstall wipe deletes files: stop capture and close audio first.
     private func prepareForWipe() {
         model?.chat.stop()
+        waitingForSummary.removeAll()
         summaryTask?.cancel()
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil

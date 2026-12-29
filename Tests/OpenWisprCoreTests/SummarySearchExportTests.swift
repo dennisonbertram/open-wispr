@@ -167,10 +167,15 @@ final class SummarySearchExportTests: XCTestCase {
     }
 
     func testAnUnusableAnswerFailsInsteadOfSavingAnEmptySummary() async {
-        do {
-            _ = try await MeetingSummarizer(generator: RecordingGenerator(defaultResponse: "<think> and so on")).summarize(meeting: makeMeeting(), turns: agreed)
-            XCTFail("Expected an error")
-        } catch { XCTAssertTrue(error is MeetingSummaryError) }
+        for generator in [
+            RecordingGenerator(defaultResponse: "<think> and so on"),
+            RecordingGenerator(responses: ["DECISION | 02:38 | Entry costs two pounds.", "1 | DROP"])
+        ] {
+            do {
+                _ = try await MeetingSummarizer(generator: generator).summarize(meeting: makeMeeting(), turns: agreed)
+                XCTFail("Expected an error")
+            } catch { XCTAssertTrue(error is MeetingSummaryError) }
+        }
     }
 
     func testLongMeetingsAreSplitOnTurnsWithAnOverlap() async throws {
