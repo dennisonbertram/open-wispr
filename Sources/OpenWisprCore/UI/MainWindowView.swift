@@ -40,6 +40,8 @@ public struct MainWindowView: View {
         switch model.selectedSection {
         case .meetings:
             MeetingsWorkspaceView(model: model, actions: actions, searchPresented: $searchPresented)
+        case .ask:
+            AskView(model: model, actions: actions)
         case .history:
             HistoryView(model: model)
         case .dictionary:

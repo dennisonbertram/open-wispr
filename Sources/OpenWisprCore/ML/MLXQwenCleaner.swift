@@ -157,6 +157,35 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         return Self.sanitizeResponse(response)
     }
 
+    public func load() async throws {
+        _ = try await loadContainerIfNeeded()
+    }
+
+    /// Generation for chat. It lets go of the model after every short step, and the model serves
+    /// callers in turn, so a dictation waits for one step and never for an answer. Cancelling stops
+    /// at the next step.
+    public func generateInSteps(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        try Task.checkCancellation()
+        let model = try await loadContainerIfNeeded()
+        touch()
+        let steps = SteppedDecoder()
+        try await model.perform { context in
+            let input = try await context.processor.prepare(input: UserInput(
+                chat: [.system(systemPrompt), .user(userPrompt)],
+                additionalContext: ["enable_thinking": false]
+            ))
+            steps.start(prompt: input.text.tokens.reshaped(-1).asArray(Int32.self).map(Int.init), context: context)
+        }
+        var finished = false
+        while !finished {
+            try Task.checkCancellation()
+            finished = await model.perform { context in steps.step(maxTokens: maxTokens, context: context) }
+        }
+        let response = await model.perform { context in context.tokenizer.decode(tokens: steps.output, skipSpecialTokens: true) }
+        touch()
+        return Self.sanitizeResponse(response)
+    }
+
     /// Unloads the MLX model after 15 minutes of inactivity (`< 150 MB` idle RSS).
     public func unloadIfIdle() async {
         guard container != nil else { return }
@@ -232,5 +261,18 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
             guard !Task.isCancelled else { return }
             await self?.unloadIfIdle()
         }
+    }
+}
+
+/// `generateInSteps` where an `LLMTextGenerating` is wanted.
+public struct SteppedGenerator: LLMTextGenerating {
+    private let cleaner: MLXQwenCleaner
+
+    public init(_ cleaner: MLXQwenCleaner) {
+        self.cleaner = cleaner
+    }
+
+    public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        try await cleaner.generateInSteps(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
     }
 }

@@ -70,6 +70,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
         model = AppModel(database: openedDatabase)
         actions = makeActions()
+        model.chat.modelAccess = { [weak self] in self?.chatModelAccess() }
         byoClient = OptionalBYOClient(keychain: keychainStore)
         refreshPrivacyStatus()
         if let openedDatabase {
@@ -463,6 +464,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         }
         actions.waitForModelLoading = { [weak self] in
             self?.hotkeyCoordinator?.stop() // No new dictation can start another load.
+            self?.model?.chat.stop()
             await self?.modelPreparation?.value
         }
         actions.prepareForWipe = { [weak self] in
@@ -716,6 +718,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
         return MeetingSummarizer(generator: qwen)
     }
 
+    /// Questions follow the summary setting: the user's own provider only where it already reads meetings.
+    private func chatModelAccess() -> ChatModelAccess? {
+        let config = byoSettingsStore.config(for: byoSettingsStore.summarySelection, keychain: keychainStore)
+        let qwen = qwenCleaner
+        let local: any LLMTextGenerating = qwen.map(SteppedGenerator.init) ?? UnavailableLocalGenerator()
+        if let config {
+            return ChatModelAccess(generator: SummaryRoutingGenerator(client: byoClient, config: config, local: local))
+        }
+        guard let qwen else { return nil }
+        return ChatModelAccess(
+            generator: local,
+            needsLoading: { await !qwen.isModelLoaded },
+            load: { try await qwen.load() }
+        )
+    }
+
     private func autoSummarizeIfEligible(meetingID: String) {
         guard let database, let meeting = try? database.meeting(id: meetingID) else { return }
         guard meeting.summaryJSON == nil else { return }
@@ -871,6 +889,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
 
     /// Called BEFORE uninstall wipe deletes files: stop capture and close audio first.
     private func prepareForWipe() {
+        model?.chat.stop()
         hotkeyRetryTimer?.invalidate()
         hotkeyRetryTimer = nil
         if let controller = meetingCapture, controller.isRecording {

@@ -7,6 +7,7 @@ import SwiftUI
 public final class AppModel: ObservableObject {
     public enum SidebarSection: String, CaseIterable, Identifiable, Sendable {
         case meetings
+        case ask
         case history
         case dictionary
         case settings
@@ -16,6 +17,7 @@ public final class AppModel: ObservableObject {
         public var title: String {
             switch self {
             case .meetings: return "Meetings"
+            case .ask: return "Ask"
             case .history: return "History"
             case .dictionary: return "Dictionary"
             case .settings: return "Settings"
@@ -25,6 +27,7 @@ public final class AppModel: ObservableObject {
         public var symbol: String {
             switch self {
             case .meetings: return "waveform"
+            case .ask: return "bubble.left.and.text.bubble.right"
             case .history: return "clock.arrow.circlepath"
             case .dictionary: return "character.book.closed"
             case .settings: return "slider.horizontal.3"
@@ -70,12 +73,17 @@ public final class AppModel: ObservableObject {
     @Published public var platformFilter: MeetingPlatform?
     @Published public var searchFocusRequest: Int = 0
 
+    /// A source clicked under an answer. The meetings screen opens it and clears this.
+    @Published public var requestedPassage: Passage?
+    public let chat: ChatController
+
     // Connection
     public let database: DatabaseManager?
     private let logger = PrivacyLogger(category: .app)
 
     public init(database: DatabaseManager?) {
         self.database = database
+        chat = ChatController(database: database)
         reloadAll()
     }
 
@@ -248,6 +256,7 @@ public final class AppModel: ObservableObject {
         try? database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
         if selectedMeetingID == id { selectedMeetingID = nil }
         recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
+        chat.meetingWasDeleted(id)
         reloadMeetings()
         bumpDataRevision()
     }

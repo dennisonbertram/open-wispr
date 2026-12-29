@@ -3,6 +3,7 @@ import SwiftUI
 public enum MeetingDetailTab: String, Sendable {
     case summary
     case transcript
+    case ask
 }
 
 /// `VIEW-04` — Meetings Workspace: recovery banners, `⌘K` FTS5 toolbar search and
@@ -68,7 +69,9 @@ public struct MeetingsWorkspaceView: View {
                 performSearch()
                 if model.selectedMeetingID == nil { model.selectMeeting(results.hits.first?.meeting.id) }
                 hasLoaded = true
+                showRequestedPassage()
             }
+            .onChange(of: model.requestedPassage) { _, _ in showRequestedPassage() }
             .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection(); showMatchInOpenMeeting() }
             .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
@@ -270,6 +273,19 @@ public struct MeetingsWorkspaceView: View {
             MeetingSearchHit(meeting: $0, snippet: nil, matchedTurnID: nil, matchedTurnText: nil)
         }
         return MeetingSearchResultSet(hits: filtered, query: model.searchQuery, platform: model.platformFilter)
+    }
+
+    /// A source clicked under an answer on the Ask page.
+    private func showRequestedPassage() {
+        guard let passage = model.requestedPassage else { return }
+        model.requestedPassage = nil
+        // A search or filter could be hiding the meeting.
+        model.searchQuery = ""
+        model.platformFilter = nil
+        performSearch()
+        model.selectMeeting(passage.meetingID)
+        detailTab = passage.isSummary ? .summary : .transcript
+        highlightedTurnID = passage.isSummary ? nil : passage.turnID
     }
 
     private func validateSelection() {
