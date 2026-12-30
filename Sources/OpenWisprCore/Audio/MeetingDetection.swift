@@ -451,6 +451,9 @@ public struct MeetingDetectionEngine: Sendable {
             let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
             if released || silent {
                 autoStartedCandidate = nil
+                // Not the user's choice: if the call goes on, it is offered again.
+                offeredApps.remove(active.bundleID)
+                offeredReleasedAtMs[active.bundleID] = nil
                 decisions.append(.autoStop)
             }
         }

@@ -763,6 +763,17 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(engine.ingest(processes: zoom, atMs: 15_000, instantAutoStart: true).isEmpty)
     }
 
+    func testACallThatGoesOnAfterAnAutomaticStopIsOfferedAgain() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 3000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: muted, atMs: 18_000, instantAutoStart: true), [.autoStop])
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 20_000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 22_000, instantAutoStart: true).count, 1)
+    }
+
     func testACallThatBeginsBeforeTheLastRecordingEndsIsOffered() {
         var engine = MeetingDetectionEngine()
         _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
