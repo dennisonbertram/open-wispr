@@ -15,10 +15,12 @@ final class PanelModel {
     @ObservationIgnored var stateChanged: (KeysView.Microphone) -> Void = { _ in }
     @ObservationIgnored var typed: () -> Void = {}
     @ObservationIgnored private lazy var engine = Suggestions(shared: shared)
-    /// A space that came with a chosen word. Punctuation takes its place.
-    @ObservationIgnored private var hasOwnSpace = false
+    /// The field and the text before the cursor. A remembered edit is only taken back where it was made.
+    private typealias Place = (document: UUID, before: String)
+    /// Where a space that came with a chosen word stands. Punctuation takes its place.
+    @ObservationIgnored private var ownSpace: Place?
     /// The last automatic correction, so that Delete can bring back what was typed.
-    @ObservationIgnored private var corrected: (from: String, to: String)?
+    @ObservationIgnored private var corrected: (from: String, to: String, place: Place)?
 
     @ObservationIgnored private weak var controller: KeyboardViewController?
     @ObservationIgnored private let shared = SharedSession.live
@@ -106,13 +108,22 @@ final class PanelModel {
     private var isElsewhere: Bool {
         guard let proxy, proxy.documentIdentifier == document else { return true }
         let before = proxy.documentContextBeforeInput ?? ""
-        return !live.isEmpty && before != origin && !before.hasSuffix(origin.suffix(20) + live)
+        let all = String(origin.suffix(20)) + live
+        return !live.isEmpty && before != origin && !before.hasSuffix(all) && !isLastSentence(before, of: all)
+    }
+
+    /// Some apps give only the sentence at the cursor. Any other shortened text may be another place.
+    private func isLastSentence(_ before: String, of all: String) -> Bool {
+        guard !before.allSatisfy(\.isWhitespace), all.hasSuffix(before),
+              let end = all.dropLast(before.count).last(where: { $0 != " " }) else { return false }
+        return ".!?\n".contains(end)
     }
 
     private func show(_ words: String) {
         guard timer != nil, !hasMoved, !isPlaced, !isEmptied, !words.isEmpty, let proxy else { return }
         if isElsewhere {
             hasMoved = true // iOS left the words where they were.
+            proxy.unmarkText() // Words still underlined would give way to the next key.
             live = ""
             return
         }
@@ -141,7 +152,10 @@ final class PanelModel {
         let isHere = timer != nil && !hasMoved && !isElsewhere
         if text.isEmpty { hideLive(); if isHere { finishReturn() } }
         else if isHere { insert(text); finishReturn() }
-        else if timer != nil || live.isEmpty { waiting = text } // After closing the keyboard the words are in the text already.
+        else if timer != nil || live.isEmpty { // After closing the keyboard the words are in the text already.
+            proxy?.unmarkText()
+            waiting = text
+        }
         live = ""
         returns = false
     }
@@ -202,27 +216,27 @@ final class PanelModel {
         stopReturn()
         note = nil
         hideLive()
+        var replaced: (from: String, to: String)?
         let ends = text == " " || text == "\n" || text == ". " || (text.count == 1 && ".,?!;:".contains(text))
         if ends, let better = suggestions.first(where: \.isCorrection), let before = proxy?.documentContextBeforeInput {
             let word = Predictor.partial(before)
             if !word.isEmpty {
                 replace(word, with: better.text)
-                corrected = (word, better.text + text)
+                replaced = (word, better.text + text)
             }
-        } else {
-            corrected = nil
         }
-        if hasOwnSpace, text.count == 1, ".,?!;:".contains(text), proxy?.documentContextBeforeInput?.hasSuffix(" ") == true { proxy?.deleteBackward() }
-        hasOwnSpace = false
+        if text.count == 1, ".,?!;:".contains(text), proxy?.documentContextBeforeInput?.hasSuffix(" ") == true, isAt(ownSpace) { proxy?.deleteBackward() }
+        ownSpace = nil
         proxy?.insertText(text)
+        corrected = replaced.flatMap { new in place.map { (from: new.from, to: new.to, place: $0) } }
         suggest()
     }
 
     func deleteBack() {
         stopReturn()
         hideLive()
-        hasOwnSpace = false
-        if let corrected, proxy?.documentContextBeforeInput?.hasSuffix(corrected.to) == true {
+        ownSpace = nil
+        if let corrected, proxy?.documentContextBeforeInput?.hasSuffix(corrected.to) == true, isAt(corrected.place) {
             replace(corrected.to, with: corrected.from)
             engine.keep(corrected.from)
         } else {
@@ -237,10 +251,19 @@ final class PanelModel {
         let word = Predictor.partial(proxy?.documentContextBeforeInput ?? "")
         if item.isTyped { engine.keep(word) } else { replace(word, with: item.text) }
         proxy?.insertText(" ")
-        hasOwnSpace = true
+        ownSpace = place
         corrected = nil
         suggest()
         typed()
+    }
+
+    private var place: Place? {
+        proxy.map { ($0.documentIdentifier, String(($0.documentContextBeforeInput ?? "").suffix(20))) }
+    }
+
+    private func isAt(_ remembered: Place?) -> Bool {
+        guard let remembered, let proxy, proxy.documentIdentifier == remembered.document else { return false }
+        return (proxy.documentContextBeforeInput ?? "").hasSuffix(remembered.before)
     }
 
     private func replace(_ old: String, with new: String) {
@@ -266,7 +289,8 @@ final class PanelModel {
         guard let proxy else { return }
         defer { refresh() }
         note = nil
-        if here?.stage == .ready, info.state != .listening {
+        // While the app records or writes, it has the microphone.
+        if here?.stage == .ready, ![.listening, .meeting, .working].contains(info.state) {
             document = proxy.documentIdentifier
             hasMoved = false
             isPlaced = false
