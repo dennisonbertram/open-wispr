@@ -125,14 +125,14 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertEqual(store.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf"])
         try store.append([0.7], channel: .remote, atMs: 120)
         XCTAssertEqual(store.chunkFiles(for: .remote).map(\.lastPathComponent), ["remote-00001.caf"])
-        XCTAssertEqual(try store.readSamples(channel: .you).count, 6)
+        XCTAssertEqual(store.readSamples(channel: .you).count, 6)
         XCTAssertEqual(try store.totalFrames(for: .you), 6)
         try store.closeAll()
 
         let resumed = try AudioChunkStore(directory: chunkDir, rotationMs: 100)
         try resumed.append([0.9], channel: .you, atMs: 200)
         XCTAssertEqual(resumed.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf", "you-00003.caf"])
-        XCTAssertEqual(try resumed.readSamples(channel: .you).count, 7)
+        XCTAssertEqual(resumed.readSamples(channel: .you).count, 7)
         try resumed.closeAll()
     }
 
@@ -400,7 +400,7 @@ final class MeetingCaptureTests: XCTestCase {
         // Mic resumes feeding the You channel afterwards.
         controller.appendYou([0.6], atMs: 11_000)
         let youAfterResume = try controller.readAudio(meetingID: meeting.id, channel: .you)
-        XCTAssertEqual(youAfterResume.count, 7)
+        XCTAssertEqual(youAfterResume.count, 2 + 6_000 * 16, "Silence fills the time since the first dictation began")
         XCTAssertEqual(youAfterResume.last ?? 0, 0.6, accuracy: 0.01)
 
         // 2.4 s pause rounds to 2 s in the marker text.
@@ -439,8 +439,15 @@ final class MeetingCaptureTests: XCTestCase {
         let finished = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 26_000))
         XCTAssertEqual(finished.statusValue, .completed)
         XCTAssertEqual(finished.endedAt, 26_000)
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 4, "Both pre-sleep and post-wake audio are kept")
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 2)
+        // The passages before the sleep end at 6 s, so the audio after it begins there.
+        let you = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(you.count, 6 * 16_000 + 2)
+        for (index, value) in [(0, 0.1), (1, 0.2), (96_000, 0.4), (96_001, 0.5)] as [(Int, Float)] {
+            XCTAssertEqual(you[index], value, accuracy: 0.001, "Both pre-sleep and post-wake audio are kept")
+        }
+        let remote = try controller.readAudio(meetingID: meeting.id, channel: .remote)
+        XCTAssertEqual(remote.count, 6 * 16_000 + 1)
+        XCTAssertEqual(remote[96_000], 0.6, accuracy: 0.001)
         let youFiles = AudioChunkStore.chunkFiles(in: root.appendingPathComponent("audio/\(meeting.id)"), channel: .you)
         XCTAssertGreaterThanOrEqual(youFiles.count, 2, "Resume must continue chunk numbering without overwriting")
         let uniqueNames = Set(youFiles.map(\.lastPathComponent))
@@ -816,5 +823,154 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertGreaterThan(resampled.map { abs($0) }.max() ?? 0, 0.05)
         XCTAssertEqual(ProcessTapCapture.resampleTo16k([0.1, 0.2], inputRate: 16_000), [0.1, 0.2])
         XCTAssertTrue(ProcessTapCapture.resampleTo16k([], inputRate: 48_000).isEmpty)
+    }
+
+    func testAChunkSizeBeyondTheFileDoesNotCrash() throws {
+        let size: [UInt8] = [0x7f] + [UInt8](repeating: 0xff, count: 7)
+        let data = Data(Array("caff".utf8) + [0, 1, 0, 0] + Array("desc".utf8) + size)
+        XCTAssertEqual(try CAFWriter.parseSamples(from: data), [])
+    }
+
+    func testWordsAfterAPrivateDictationAndASleepKeepTheirTime() async throws {
+        struct Names: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String {
+                Set(samples.map { Int(($0 * 10).rounded()) }).subtracting([0]).sorted().map(String.init).joined(separator: " ")
+            }
+        }
+        func said(_ word: Int) -> [Float] { [Float](repeating: Float(word) / 10, count: 80_000) }
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        func youTexts(_ id: String) async throws -> [String] {
+            _ = await PostMeetingDiarizer(database: db, diarizer: nil, transcriber: Names()).processMeeting(
+                meetingID: id, remoteSamples: [], youSamples: try controller.readAudio(meetingID: id, channel: .you)
+            )
+            return try db.turns(meetingID: id).filter { $0.channelValue == .you }.map(\.text)
+        }
+
+        // The microphone is off during the dictation, so nothing arrives.
+        let dictated = try controller.startMeeting(platform: .zoom, title: "Dictation", atMs: 0)
+        controller.appendYou(said(1), atMs: 5_000)
+        controller.beginPrivateDictation(atMs: 5_000)
+        controller.endPrivateDictation(atMs: 10_000)
+        controller.appendYou(said(2), atMs: 15_000)
+        controller.appendYou(said(3), atMs: 20_000)
+        controller.stopMeeting(atMs: 20_000)
+        let afterDictation = try await youTexts(dictated.id)
+        XCTAssertEqual(afterDictation, ["1", "2", "3"])
+
+        let slept = try controller.startMeeting(platform: .zoom, title: "Sleep", atMs: 0)
+        controller.appendYou(said(1), atMs: 5_000)
+        controller.handleWillSleep(atMs: 5_000)
+        _ = try controller.resumeInterruptedMeeting(meetingID: slept.id, atMs: 3_600_000)
+        controller.appendYou(said(2), atMs: 3_605_000)
+        controller.stopMeeting(atMs: 3_605_000)
+        let afterSleep = try await youTexts(slept.id)
+        XCTAssertEqual(afterSleep, ["1", "2"])
+    }
+
+    func testRecoveryCoversTheAudioAfterTheLastDraft() async throws {
+        struct Names: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String {
+                Set(samples.map { Int(($0 * 10).rounded()) }).sorted().map(String.init).joined(separator: " ")
+            }
+        }
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let crashed = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        let id = try crashed.startMeeting(platform: .zoom, title: "Crash", atMs: 0).id
+        for second in 1...9 {
+            crashed.appendYou([Float](repeating: Float(second) / 10, count: 16_000), atMs: Int64(second) * 1000)
+        }
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: 60_000), disk: disk)
+        _ = try relaunched.recoverOrphanedMeeting(meetingID: id)
+        _ = await PostMeetingDiarizer(database: db, diarizer: nil, transcriber: Names()).processMeeting(
+            meetingID: id, remoteSamples: [], youSamples: try relaunched.readAudio(meetingID: id, channel: .you)
+        )
+        XCTAssertEqual(try db.turns(meetingID: id).map(\.text).joined(separator: " "), "1 2 3 4 5 6 7 8 9")
+    }
+
+    func testOthersAreKeptUntilTheEndOfAPrivateDictation() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0).id
+        controller.appendRemote(tone(16_000), atMs: 2_000)
+        controller.beginPrivateDictation(atMs: 2_500)
+        controller.appendRemote(tone(16_000), atMs: 4_000)
+        controller.endPrivateDictation(atMs: 4_000)
+        controller.appendRemote(tone(16_000), atMs: 5_000)
+        controller.stopMeeting(atMs: 5_000)
+        let remote = try db.turns(meetingID: id).filter { $0.channelValue == .remote }
+        XCTAssertEqual(remote.map { [$0.startMs, $0.endMs] }, [[0, 2_500], [2_500, 4_000], [4_000, 5_000]])
+    }
+
+    func testAMeetingStoppedByAFullDiskIsStillFinished() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 500_000_000)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        controller.setPostMeetingFinalizationRequired(true)
+        let id = try controller.startMeeting(platform: .zoom, title: "Full disk", atMs: 0).id
+        disk.bytes = 50_000_000
+        controller.appendYou([0.5], atMs: 31_000)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(try controller.pendingFinalizationMeetingIDs(), [id])
+    }
+
+    func testOneBadChunkDoesNotCostTheOthers() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Damaged", atMs: 0).id
+        controller.appendYou([Float](repeating: 0.5, count: 1600), atMs: 1_000)
+        controller.stopMeeting(atMs: 2_000)
+        // A chunk of 100 samples that was left empty by a power loss.
+        try Data(count: 268).write(to: root.appendingPathComponent("audio/\(id)/you-00000.caf"))
+        let samples = try controller.readAudio(meetingID: id, channel: .you)
+        XCTAssertEqual(samples.count, 1700)
+        XCTAssertTrue(samples.prefix(100).allSatisfy { $0 == 0 })
+        XCTAssertEqual(samples[100], 0.5, accuracy: 0.001)
+    }
+
+    func testOthersWhoAreFirstHeardAfterASleepKeepTheirTime() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Late", atMs: 0).id
+        controller.appendYou(tone(160_000), atMs: 10_000)
+        controller.handleWillSleep(atMs: 10_000)
+        _ = try controller.resumeInterruptedMeeting(meetingID: id, atMs: 900_000)
+        controller.appendRemote([Float](repeating: 0.5, count: 16_000), atMs: 901_000)
+        controller.stopMeeting(atMs: 901_000)
+        let remote = try controller.readAudio(meetingID: id, channel: .remote)
+        XCTAssertEqual(remote.firstIndex { $0 != 0 }, 160_000)
+        XCTAssertEqual(remote.count, 176_000)
+    }
+
+    func testAShortWordBeforeACrashIsCovered() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let crashed = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        let id = try crashed.startMeeting(platform: .zoom, title: "Yes", atMs: 0).id
+        crashed.appendYou(tone(80_000), atMs: 5_000)
+        crashed.appendYou(tone(7_200), atMs: 5_450)
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: 60_000), disk: disk)
+        _ = try relaunched.recoverOrphanedMeeting(meetingID: id)
+        XCTAssertEqual(try db.turns(meetingID: id).map(\.endMs).max(), 5_450)
+    }
+
+    func testAudioThatTheHeaderDoesNotCountYetIsRead() throws {
+        let url = try makeTempDirectory().appendingPathComponent("you-00001.caf")
+        let writer = try CAFWriter(url: url)
+        try writer.append([0.5, 0.5])
+        try writer.close()
+        let file = try FileHandle(forWritingTo: url)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data([0, 64, 0, 64]))
+        try file.close()
+        XCTAssertEqual(try CAFWriter.readSamples(from: url).count, 4)
     }
 }

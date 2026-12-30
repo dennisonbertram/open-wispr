@@ -49,7 +49,12 @@ public struct HotkeyStateMachine: Sendable {
     }
 
     private func followsTap(_ atMs: Int64) -> Bool {
-        tappedAtMs.map { atMs - $0 <= HotkeyConfiguration.tapGapMs } ?? false
+        tappedAtMs.map { Self.isQuick(from: $0, to: atMs) } ?? false
+    }
+
+    /// The clock can be set back. Such a time is not quick.
+    private static func isQuick(from start: Int64, to end: Int64, within limit: Int64 = HotkeyConfiguration.tapGapMs) -> Bool {
+        start <= end && end - start <= limit
     }
 
     /// Any other key. fn+Delete or Right ⌘+C pressed twice are not two taps.
@@ -90,7 +95,7 @@ public struct HotkeyStateMachine: Sendable {
         case .toggle:
             if isCapturing {
                 // Too quick to have said anything, so it is a second tap.
-                guard atMs - startedAtMs <= HotkeyConfiguration.tapGapMs else { return stop(atMs: atMs) }
+                guard Self.isQuick(from: startedAtMs, to: atMs) else { return stop(atMs: atMs) }
                 finish()
                 tappedAtMs = atMs
                 return [.cancelDictation(reason: .userCancel)]
@@ -100,6 +105,8 @@ public struct HotkeyStateMachine: Sendable {
                 thirdTapAtMs = atMs
                 return []
             }
+            // Left over when macOS never reported the release of a third tap.
+            thirdTapAtMs = nil
             isCapturing = true
             activeKey = key
             startedAtMs = atMs
@@ -110,7 +117,7 @@ public struct HotkeyStateMachine: Sendable {
     public mutating func handleKeyUp(_ key: PTTKey, atMs: Int64) -> [HotkeyAction] {
         guard isConfigured(key) else { return [] }
         if let pressedAtMs = thirdTapAtMs, activeKey == nil || activeKey == key {
-            guard !isSpoiled, atMs - pressedAtMs < configuration.shortTapThresholdMs else {
+            guard !isSpoiled, Self.isQuick(from: pressedAtMs, to: atMs, within: configuration.shortTapThresholdMs - 1) else {
                 thirdTapAtMs = nil
                 return stop(atMs: atMs)
             }
@@ -120,7 +127,7 @@ public struct HotkeyStateMachine: Sendable {
         guard configuration.activationMode == .hold else { return [] }
         guard isCapturing, !isLocked, activeKey == key else { return [] }
         let held = max(0, atMs - startedAtMs)
-        guard held < configuration.shortTapThresholdMs else { return stop(atMs: atMs) }
+        guard Self.isQuick(from: startedAtMs, to: atMs, within: configuration.shortTapThresholdMs - 1) else { return stop(atMs: atMs) }
         if isSecondTap {
             isLocked = true
             tappedAtMs = atMs

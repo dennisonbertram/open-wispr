@@ -1124,4 +1124,11 @@ final class SettingsAndBYOTests: XCTestCase {
         XCTAssertTrue(entitlements.contains("com.apple.security.device.audio-input"))
         XCTAssertTrue(entitlements.contains("com.apple.security.automation.apple-events"))
     }
+
+    func testAnEndpointWithOnlyAPasswordIsRejected() {
+        for endpoint in ["https://:SECRET@host", "https://user:SECRET@host", "http://:SECRET@localhost:11434"] {
+            XCTAssertFalse(BYOEndpointValidator.validate(endpoint).isValid, endpoint)
+        }
+        XCTAssertTrue(BYOEndpointValidator.validate("https://host").isValid)
+    }
 }

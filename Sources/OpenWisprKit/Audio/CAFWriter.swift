@@ -139,13 +139,8 @@ public final class CAFWriter {
                 let sampleStart = bodyStart + 4 // skip edit count
                 guard sampleStart <= bytes.count else { break }
                 let available = bytes.count - sampleStart
-                let declared: Int
-                if size < 0 {
-                    declared = available
-                } else {
-                    declared = min(available, max(0, Int(size - 4)))
-                }
-                let sampleCount = declared / 2
+                // The audio is always last. After a crash the header can say that there is less than was saved.
+                let sampleCount = available / 2
                 samples.reserveCapacity(samples.count + sampleCount)
                 var index = 0
                 while index < sampleCount {
@@ -156,7 +151,8 @@ public final class CAFWriter {
                 }
                 break
             } else {
-                guard size >= 0 else { break }
+                // Nothing can follow a chunk that says it is longer than the file.
+                guard size >= 0, size <= Int64(bytes.count - bodyStart) else { break }
                 offset = bodyStart + Int(size)
             }
         }
@@ -296,23 +292,33 @@ public final class AudioChunkStore: @unchecked Sendable {
         Self.chunkFiles(in: directory, channel: channel)
     }
 
-    public func readSamples(channel: TurnChannel) throws -> [Float] {
+    public func readSamples(channel: TurnChannel) -> [Float] {
+        Self.readSamples(in: directory, channel: channel)
+    }
+
+    /// A damaged file becomes silence of its length, so that the rest stays readable and in its place.
+    public static func readSamples(in directory: URL, channel: TurnChannel) -> [Float] {
         var samples: [Float] = []
-        for file in chunkFiles(for: channel) {
-            samples.append(contentsOf: try CAFWriter.readSamples(from: file))
+        for file in chunkFiles(in: directory, channel: channel) {
+            samples += readChunk(file)
         }
         return samples
     }
 
+    static func readChunk(_ file: URL) -> [Float] {
+        let frames = frameCount(of: file)
+        if let read = try? CAFWriter.readSamples(from: file), read.count == frames { return read }
+        return [Float](repeating: 0, count: frames)
+    }
+
+    /// From the size of the file, so that a long meeting is measured at once and a damaged file counts too.
+    private static func frameCount(of file: URL) -> Int {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
+        return max(0, bytes - 68) / 2
+    }
+
     public func totalFrames(for channel: TurnChannel) -> Int64 {
-        let files = chunkFiles(for: channel)
-        var frames: Int64 = 0
-        for file in files {
-            if let samples = try? CAFWriter.readSamples(from: file) {
-                frames += Int64(samples.count)
-            }
-        }
-        return frames
+        chunkFiles(for: channel).reduce(0) { $0 + Int64(Self.frameCount(of: $1)) }
     }
 
     public func durationMs(for channel: TurnChannel) -> Int64 {

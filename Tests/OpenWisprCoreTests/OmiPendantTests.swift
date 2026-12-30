@@ -684,4 +684,36 @@ final class OmiPendantTests: XCTestCase {
             return Data(bytes: output.data + Int(packet.mStartOffset), count: Int(packet.mDataByteSize))
         }
     }
+
+    func testALostFirstPieceDoesNotCostTheFrameBefore() {
+        var assembler = OmiFrameAssembler()
+        XCTAssertNil(assembler.append(Data([0, 0, 0, 1, 1])))
+        XCTAssertNil(assembler.append(Data([1, 0, 1, 2])))
+        // Packet 2, the first piece of the next frame, is lost.
+        XCTAssertEqual(assembler.append(Data([3, 0, 1, 3])), .init(opus: Data([1, 1, 2]), missing: 0))
+        XCTAssertNil(assembler.flush())
+    }
+
+    func testABluetoothResetKeepsTheTime() {
+        let pendant = recording()
+        stream(50)
+        // The link dies with no disconnection reported, then Bluetooth comes back.
+        pass(10, pendant)
+        transport.onEvent?(.bluetoothOn)
+        transport.arrive()
+        stream(50)
+        pendant.stopRecording()
+        XCTAssertEqual(samples.count, 12_000 * 16, accuracy: 1280)
+    }
+
+    func testFramesThatDoNotDecodeAreCountedOnce() {
+        let pendant = recording()
+        stream(50)
+        for _ in 0..<250 {
+            time.now += 20
+            transport.audio(Data([0x03, 0x00]))
+        }
+        pendant.stopRecording()
+        XCTAssertEqual(samples.count, 6_000 * 16, accuracy: 640)
+    }
 }

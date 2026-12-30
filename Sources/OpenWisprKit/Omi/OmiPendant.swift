@@ -113,6 +113,8 @@ public final class OmiPendant: ObservableObject {
     private var assembler = OmiFrameAssembler()
     private var decoder: OmiOpusDecoder?
     private var lastAudioMs: Int64 = 0
+    /// Up to when the recording is filled, also with silence for frames that did not decode.
+    private var placedMs: Int64 = 0
     /// Silence already added for the current disconnection, or nil when there is none.
     private var gap: Int?
     private var activity: (any NSObjectProtocol)?
@@ -198,7 +200,7 @@ public final class OmiPendant: ObservableObject {
         if linked { transport?.setNotifications(false, for: OmiProtocol.audioData) }
         // The last frame, then the time since it: the link can be gone before macOS says so.
         let flushed = flushAudio()
-        if sink != nil, gap == nil, clock() - lastAudioMs > 1_000 { gap = flushed }
+        if sink != nil, gap == nil, clock() - placedMs > 1_000 { gap = flushed }
         fillGap(upTo: clock())
         transport?.disconnect()
         // It was with us a moment ago.
@@ -286,6 +288,8 @@ public final class OmiPendant: ObservableObject {
         switch event {
         case .bluetoothOn:
             bluetoothReady = true
+            // Bluetooth started again under a live connection, which is gone then.
+            if mode == .recording, linked { dropped(); state = .lost }
             // The search starts now: macOS may have been asking the user for permission.
             if mode == .setup, chosen == nil { (sinceMs, heard) = (clock(), [:]) }
             if mode == .idle { sinceMs = clock() }
@@ -397,12 +401,13 @@ public final class OmiPendant: ObservableObject {
         if sink == nil {
             guard samples != nil else { return }
             guard let made = begin?() else { return stopRecording() }
-            (sink, isStarting, lastAudioMs) = (made, false, now)
+            (sink, isStarting, lastAudioMs, placedMs) = (made, false, now, now)
         } else {
             fillGap(upTo: now, less: OmiProtocol.samplesPerFrame)
             gap = nil
         }
         deliver(samples, missing: frame.missing, now: now)
+        placedMs = now
         if samples != nil {
             lastAudioMs = now
             audioSilent = false
@@ -420,7 +425,7 @@ public final class OmiPendant: ObservableObject {
     @discardableResult
     private func deliver(_ samples: [Float]?, missing: Int, now: Int64) -> Int {
         // A bad packet number cannot claim more time than has passed.
-        let lost = min(missing * OmiProtocol.samplesPerFrame, Int(max(0, now - lastAudioMs) + 1_000) * 16)
+        let lost = min(missing * OmiProtocol.samplesPerFrame, Int(max(0, now - placedMs) + 1_000) * 16)
         addSilence(lost)
         let muted = isPrivate()
         privateHeardMs += Int64(lost / 16 + 20)
@@ -431,7 +436,7 @@ public final class OmiPendant: ObservableObject {
 
     private func fillGap(upTo now: Int64, less: Int = 0) {
         guard let added = gap else { return }
-        let more = max(0, Int(now - lastAudioMs) * 16 - less - added)
+        let more = max(0, Int(now - placedMs) * 16 - less - added)
         gap = added + more
         addSilence(more)
     }

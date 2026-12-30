@@ -418,4 +418,39 @@ final class StorageTests: XCTestCase {
         }
         XCTAssertEqual(DatabaseManager.defaultDatabaseURL().lastPathComponent, "openwispr.sqlite")
     }
+
+    func testABulkRenameRebuildsTheSearchRowOnce() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        _ = try manager.insertMeeting(Meeting(id: "m", title: "Long", platform: .zoom, startedAt: 0))
+        let words = Array(repeating: "word", count: 15).joined(separator: " ")
+        let turns = (0..<2000).map {
+            Turn(id: "t\($0)", meetingID: "m", channel: .remote, speakerName: "Alpha", startMs: Int64($0), endMs: Int64($0) + 1, text: words)
+        }
+        let start = Date()
+        try manager.replaceTurns(meetingID: "m", with: turns)
+        XCTAssertEqual(try manager.renameSpeaker(meetingID: "m", from: "Alpha", to: "Bravo"), 2000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3, "one rebuild for each operation, not one for each turn")
+        XCTAssertEqual(try manager.searchMeetings(query: "Bravo").count, 1)
+        XCTAssertTrue(try manager.searchMeetings(query: "Alpha").isEmpty)
+        // The triggers are back.
+        try manager.insertTurn(Turn(id: "last", meetingID: "m", channel: .you, speakerName: "You", startMs: 9000, endMs: 9001, text: "zebra"))
+        XCTAssertEqual(try manager.searchMeetings(query: "zebra").count, 1)
+    }
+
+    func testAddingATermAgainChangesItsCapitals() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        _ = try manager.addDictionaryEntry(misspelling: "open whisper", replacement: "Openwispr", now: 1)
+        _ = try manager.addDictionaryEntry(misspelling: "open whisper", replacement: "OpenWispr", now: 2)
+        XCTAssertEqual(try manager.dictionaryEntries().map(\.replacement), ["OpenWispr"])
+    }
+
+    func testTheLengthLimitCountsLikeTheDatabase() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        XCTAssertThrowsError(try manager.addDictionaryEntry(misspelling: "term", replacement: String(repeating: "❤️", count: 40))) { error in
+            XCTAssertEqual(error as? StorageError, .invalidDictionaryEntry(.tooLong(field: .replacement)))
+        }
+    }
 }

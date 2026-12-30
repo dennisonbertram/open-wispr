@@ -279,4 +279,18 @@ final class NotesAnswererTests: XCTestCase {
         model.isRecordingMeeting = true
         XCTAssertTrue(model.isMicrophoneInUse)
     }
+
+    func testCitationsInOtherFormsAreCheckedToo() throws {
+        let sources = try database.passages(around: "a0")
+        for form in ["[5-7]", "[source 9]", "[9 and 10]", "[Sources 8, 9]"] {
+            let answer = NotesAnswerer.cited("The price rises in March [1]. Nothing else \(form).", sources: sources)
+            XCTAssertEqual(answer.text, "The price rises in March [1]. Nothing else.", form)
+        }
+    }
+
+    func testARangeOfCitationsKeepsTheSourcesInBetween() throws {
+        let sources = Array(repeating: try XCTUnwrap(database.passages(around: "a0").first), count: 3)
+        let answer = NotesAnswerer.cited("The price rises in March [1-3].", sources: sources)
+        XCTAssertEqual(answer.text, "The price rises in March [1][2][3].")
+    }
 }

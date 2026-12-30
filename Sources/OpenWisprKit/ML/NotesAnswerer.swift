@@ -280,9 +280,14 @@ public struct NotesAnswerer: Sendable {
         var used: [Int] = []
         var result = ""
         var rest = text[...]
-        while let match = rest.range(of: "\\[\\s*\\d+(\\s*[,;]\\s*\\d+)*\\s*\\]", options: .regularExpression) {
+        while let match = rest.range(of: "(?i)\\[\\s*(?:sources?\\s*)?\\d+(?:\\s*(?:[,;–-]|and)\\s*(?:sources?\\s*)?\\d+)*\\s*\\]", options: .regularExpression) {
             result += rest[..<match.lowerBound]
-            var numbers = rest[match].split { !$0.isNumber }.compactMap { Int($0) }.filter { sources.indices.contains($0 - 1) }
+            var numbers = rest[match].lowercased().replacingOccurrences(of: "and", with: ",").split { ",;".contains($0) }.flatMap { part in
+                let ends = part.split { !$0.isNumber }.compactMap { Int($0) }
+                // "1-3" stands for 1, 2 and 3.
+                guard ends.count == 2, ends[0] < ends[1], ends[0] <= sources.count else { return ends }
+                return Array(ends[0]...min(ends[1], sources.count))
+            }.filter { sources.indices.contains($0 - 1) }
             // What this citation stands behind: the words since the sentence before it.
             let claim = stems(String(result.split { ".!?]".contains($0) }.last ?? ""))
             if numbers.count == 1, claim.isDisjoint(with: stems(sources[numbers[0] - 1].text)) {

@@ -37,19 +37,19 @@ public final class MeetingSearchService: Sendable {
         self.database = database
     }
 
-    /// Empty query lists chronological meetings filtered by platform chip; a
+    /// Empty query lists all meetings, newest first, filtered by platform chip; a
     /// non-empty query runs FTS5 (`< 50 ms`) with the platform chip combined.
-    public func search(query: String, platform: MeetingPlatform? = nil, limit: Int = 50) throws -> MeetingSearchResultSet {
+    public func search(query: String, platform: MeetingPlatform? = nil, limit: Int? = nil) throws -> MeetingSearchResultSet {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             let meetings = try database.allMeetings().filter { meeting in
                 guard let platform else { return true }
                 return meeting.platformValue == platform
             }
-            let hits = meetings.prefix(limit).map { MeetingSearchHit(meeting: $0, snippet: nil, matchedTurnID: nil, matchedTurnText: nil) }
+            let hits = meetings.prefix(limit ?? .max).map { MeetingSearchHit(meeting: $0, snippet: nil, matchedTurnID: nil, matchedTurnText: nil) }
             return MeetingSearchResultSet(hits: Array(hits), query: trimmed, platform: platform)
         }
-        let hits = try database.searchMeetings(query: trimmed, platform: platform, limit: limit)
+        let hits = try database.searchMeetings(query: trimmed, platform: platform, limit: limit ?? 50)
         return MeetingSearchResultSet(hits: hits, query: trimmed, platform: platform)
     }
 

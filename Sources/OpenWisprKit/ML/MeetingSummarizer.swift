@@ -341,11 +341,16 @@ struct MeetingNote: Equatable {
         func words(_ note: MeetingNote) -> Set<String> {
             Set(note.text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
         }
+        /// "Send it to Anna" and "Send it to Ben" are two tasks. The first word has a capital anyway.
+        func names(_ note: MeetingNote) -> Set<String> {
+            Set(note.text.split { !$0.isLetter && !$0.isNumber }.dropFirst().filter { $0.first!.isUppercase }.map { $0.lowercased() })
+        }
         var kept: [(note: MeetingNote, words: Set<String>)] = []
         for note in notes {
             let new = words(note)
             if let index = kept.firstIndex(where: {
                 $0.note.isTask == note.isTask && $0.note.owner == note.owner && Double($0.words.intersection(new).count) >= 0.6 * Double($0.words.union(new).count)
+                    && (names($0.note).isSubset(of: names(note)) || names(note).isSubset(of: names($0.note)))
             }) {
                 kept[index] = (note, new)
             } else {

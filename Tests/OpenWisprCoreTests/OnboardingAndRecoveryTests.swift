@@ -726,4 +726,32 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertEqual(silentModel.systemAudioVerification, .silentZero)
         XCTAssertFalse(silentModel.systemAudioVerified)
     }
+
+    @MainActor
+    func testCancellingADownloadIsNotAnError() async throws {
+        /// Ends a cancelled transfer the way URLSession does.
+        struct Stalled: ModelFileTransport {
+            func download(from url: URL, to partialURL: URL, resumeOffset: Int64, onProgress: @escaping @Sendable (Int64) -> Void) async throws {
+                do { try await Task.sleep(for: .seconds(60)) } catch { throw URLError(.cancelled) }
+            }
+        }
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let disk = FakeDiskSpace(bytes: 20_000_000_000)
+        let model = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: FakePermissions(status: TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted)),
+            diskSpaceProvider: disk,
+            downloader: ModelDownloader(manifest: fixture.manifest, dataRoot: dataRoot, diskGuard: DiskSpaceGuard(provider: disk), transport: Stalled()),
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.2)),
+            stateStore: makeStateStore(),
+            dataRoot: dataRoot
+        )
+        model.startDownload()
+        try await Task.sleep(for: .milliseconds(200))
+        model.cancelDownload()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(model.downloadPhase, .idle)
+    }
 }

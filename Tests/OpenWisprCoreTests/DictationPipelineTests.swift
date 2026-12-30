@@ -632,4 +632,34 @@ final class DictationPipelineTests: XCTestCase {
         XCTAssertEqual(result.cleanedText, raw)
         XCTAssertTrue(result.guardrailFallback)
     }
+
+    func testATermThatIsAlreadyWholeIsNotDoubled() {
+        let entries = [entry("Wispr", "Open Wispr"), entry("Smith", "Smith Jones")]
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "I use Open Wispr every day.", entries: entries), "I use Open Wispr every day.")
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "Ask Smith Jones.", entries: entries), "Ask Smith Jones.")
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "I use wispr.", entries: entries), "I use Open Wispr.")
+    }
+
+    func testAShortAnswerIsNotAnEdit() async throws {
+        for (raw, reply) in [
+            ("Can you send me the report, I mean the invoice, by Friday?", "Yes, I can."),
+            ("what time does the shop close", "Sure.")
+        ] {
+            let pipeline = DictationPipeline(transcriber: FixedTranscriber(text: raw), cleaner: FakeCleaner(response: reply))
+            let result = try await pipeline.process(samples: [0], rawOnly: false)
+            XCTAssertEqual(result.cleanedText, raw)
+            XCTAssertTrue(result.guardrailFallback)
+        }
+        // Dropping most of the words is fine when nothing new is said.
+        XCTAssertNil(PromptInjectionGuardrail.newWords(raw: "send it to Karen and the whole team today, scratch that, send it later", cleaned: "Send it later.", dictionary: []))
+    }
+
+    func testAPhraseSaidManyTimesIsLeftOnce() {
+        for (raw, expected) in [
+            ("Well, can you can you can you send it?", "Well, can you send it?"),
+            ("I think we send we send we send we send it.", "I think we send it.")
+        ] {
+            XCTAssertEqual(DictationTidier.tidy(raw).text, expected)
+        }
+    }
 }

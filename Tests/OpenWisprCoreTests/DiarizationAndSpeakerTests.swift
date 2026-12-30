@@ -576,4 +576,20 @@ final class DiarizationAndSpeakerTests: XCTestCase {
         }
         XCTAssertTrue(FluidAudioDiarizer.modelsInstalled(modelsRoot: modelsRoot))
     }
+
+    func testADraftSurvivesWhereItsAudioIsDamaged() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let db = try DatabaseManager(url: url)
+        defer { try? db.close() }
+        try db.insertMeeting(Meeting(id: "m", title: "Damaged", platform: .zoom, startedAt: 0, status: .finalizing))
+        for (index, text) in ["one", "two", "three"].enumerated() {
+            try db.insertTurn(Turn(meetingID: "m", channel: .remote, speakerName: "Remote", startMs: Int64(index) * 1000, endMs: Int64(index + 1) * 1000, text: text))
+        }
+        let heard = [Float](repeating: 0.5, count: 16_000)
+        let segments = [Int64(0), 2_000].map { DiarizedSegment(clusterID: "a", startMs: $0, endMs: $0 + 1000, embedding: [1, 0]) }
+        let post = PostMeetingDiarizer(database: db, diarizer: FakeDiarizer(segments: segments), transcriber: FixedTranscriber(text: "new"))
+        _ = await post.processMeeting(meetingID: "m", remoteSamples: heard + [Float](repeating: 0, count: 16_000) + heard)
+        XCTAssertEqual(try db.turns(meetingID: "m").map(\.text), ["new", "two", "new"])
+    }
 }

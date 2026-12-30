@@ -66,6 +66,10 @@ public struct OmiFrameAssembler {
         } else if step == 1, index == lastIndex &+ 1, building != nil {
             building?.append(contentsOf: bytes.dropFirst(3))
             fragments += 1
+        } else if index < step {
+            // The start of a new frame was lost, so the frame before it is finished.
+            finished = take(mayBeCut: step != UInt16(index) + 1)
+            building = nil
         } else {
             building = nil // a fragment is missing, so the frame is unusable
         }
