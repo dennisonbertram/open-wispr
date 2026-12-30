@@ -439,8 +439,15 @@ final class MeetingCaptureTests: XCTestCase {
         let finished = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 26_000))
         XCTAssertEqual(finished.statusValue, .completed)
         XCTAssertEqual(finished.endedAt, 26_000)
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 4, "Both pre-sleep and post-wake audio are kept")
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 2)
+        // The passages before the sleep end at 6 s, so the audio after it begins there.
+        let you = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(you.count, 6 * 16_000 + 2)
+        for (index, value) in [(0, 0.1), (1, 0.2), (96_000, 0.4), (96_001, 0.5)] as [(Int, Float)] {
+            XCTAssertEqual(you[index], value, accuracy: 0.001, "Both pre-sleep and post-wake audio are kept")
+        }
+        let remote = try controller.readAudio(meetingID: meeting.id, channel: .remote)
+        XCTAssertEqual(remote.count, 6 * 16_000 + 1)
+        XCTAssertEqual(remote[96_000], 0.6, accuracy: 0.001)
         let youFiles = AudioChunkStore.chunkFiles(in: root.appendingPathComponent("audio/\(meeting.id)"), channel: .you)
         XCTAssertGreaterThanOrEqual(youFiles.count, 2, "Resume must continue chunk numbering without overwriting")
         let uniqueNames = Set(youFiles.map(\.lastPathComponent))
