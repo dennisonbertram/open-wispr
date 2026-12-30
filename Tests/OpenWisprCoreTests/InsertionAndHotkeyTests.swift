@@ -837,6 +837,11 @@ final class InsertionAndHotkeyTests: XCTestCase {
         _ = held.handleKeyDown(.fn, atMs: 100_000)
         guard case .stopDictation? = held.handleKeyUp(.fn, atMs: 90_000).first else { return XCTFail("the dictation was thrown away") }
 
+        // No press counts as short, and nothing crashes.
+        var never = HotkeyStateMachine(configuration: HotkeyConfiguration(shortTapThresholdMs: 0))
+        _ = never.handleKeyDown(.fn, atMs: 100)
+        guard case .stopDictation? = never.handleKeyUp(.fn, atMs: 100).first else { return XCTFail("the dictation was thrown away") }
+
         var handsFree = HotkeyStateMachine()
         for at in [Int64(100_000), 100_200] {
             _ = handsFree.handleKeyDown(.fn, atMs: at)

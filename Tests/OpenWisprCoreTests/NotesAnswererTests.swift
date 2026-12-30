@@ -287,4 +287,10 @@ final class NotesAnswererTests: XCTestCase {
             XCTAssertEqual(answer.text, "The price rises in March [1]. Nothing else.", form)
         }
     }
+
+    func testARangeOfCitationsKeepsTheSourcesInBetween() throws {
+        let sources = Array(repeating: try XCTUnwrap(database.passages(around: "a0").first), count: 3)
+        let answer = NotesAnswerer.cited("The price rises in March [1-3].", sources: sources)
+        XCTAssertEqual(answer.text, "The price rises in March [1][2][3].")
+    }
 }

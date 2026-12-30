@@ -55,8 +55,7 @@ public struct VoiceLevels: Equatable, Sendable {
         var levels = VoiceLevels()
         for channel in [TurnChannel.you, .remote] {
             for file in AudioChunkStore.chunkFiles(in: directory, channel: channel) {
-                guard let samples = try? CAFWriter.readSamples(from: file) else { continue }
-                levels.append(samples, channel: channel)
+                levels.append(AudioChunkStore.readChunk(file), channel: channel)
             }
         }
         return levels
@@ -109,7 +108,8 @@ public struct VoiceMap: Equatable, Sendable {
         } else {
             for turn in spoken {
                 let person = person(named: turn.speakerName)!
-                let channel = levels.map { turn.channelValue == .you ? $0.you : $0.remote }
+                // A pendant records everyone on the microphone's channel.
+                let channel = levels.map { turn.channelValue == .you || $0.remote.isEmpty ? $0.you : $0.remote }
                 for step in step(at: turn.startMs)...step(at: turn.endMs - 1) {
                     voices[step][person] = max(voices[step][person], channel.map { loudness($0, step) } ?? 0.7)
                 }

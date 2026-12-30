@@ -54,7 +54,7 @@ public struct HotkeyStateMachine: Sendable {
 
     /// The clock can be set back. Such a time is not quick.
     private static func isQuick(from start: Int64, to end: Int64, within limit: Int64 = HotkeyConfiguration.tapGapMs) -> Bool {
-        (0...limit).contains(end - start)
+        start <= end && end - start <= limit
     }
 
     /// Any other key. fn+Delete or Right ⌘+C pressed twice are not two taps.

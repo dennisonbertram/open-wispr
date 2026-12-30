@@ -770,6 +770,16 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                             meetSpeech: meetSpeech,
                             firstSpeaker: firstSpeaker
                         ))
+                        // Where the audio is damaged there is only silence, and the draft is all there is.
+                        newTurns.append(contentsOf: existingRemote.filter { draft in
+                            !draft.text.isEmpty
+                                && !remoteTurns.contains { $0.startMs < draft.endMs && $0.endMs > draft.startMs }
+                                && slice(remoteSamples, startMs: draft.startMs, endMs: draft.endMs).allSatisfy { $0 == 0 }
+                        }.map { draft in
+                            var kept = draft
+                            if kept.speakerName == "Remote" { kept.speakerName = "Speaker \(firstSpeaker)" }
+                            return kept
+                        })
                         changed = true
                         handledRemote = true
                     }

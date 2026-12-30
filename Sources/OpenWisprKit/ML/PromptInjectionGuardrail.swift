@@ -80,7 +80,7 @@ public enum PromptInjectionGuardrail {
         let written = words(cleaned)
         let new = written.filter { !known.contains($0) }.count
         // "Yes, I can." in place of a long question is an answer, not an edit.
-        if new > 0, written.count * 3 < spoken.count { return new }
+        if new > 0, written.count * 2 < spoken.count { return new }
         return new > max(2, written.count / 3) ? new : nil
     }
 

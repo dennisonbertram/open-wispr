@@ -926,4 +926,44 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(samples.prefix(100).allSatisfy { $0 == 0 })
         XCTAssertEqual(samples[100], 0.5, accuracy: 0.001)
     }
+
+    func testOthersWhoAreFirstHeardAfterASleepKeepTheirTime() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Late", atMs: 0).id
+        controller.appendYou(tone(160_000), atMs: 10_000)
+        controller.handleWillSleep(atMs: 10_000)
+        _ = try controller.resumeInterruptedMeeting(meetingID: id, atMs: 900_000)
+        controller.appendRemote([Float](repeating: 0.5, count: 16_000), atMs: 901_000)
+        controller.stopMeeting(atMs: 901_000)
+        let remote = try controller.readAudio(meetingID: id, channel: .remote)
+        XCTAssertEqual(remote.firstIndex { $0 != 0 }, 160_000)
+        XCTAssertEqual(remote.count, 176_000)
+    }
+
+    func testAShortWordBeforeACrashIsCovered() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let crashed = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        let id = try crashed.startMeeting(platform: .zoom, title: "Yes", atMs: 0).id
+        crashed.appendYou(tone(80_000), atMs: 5_000)
+        crashed.appendYou(tone(7_200), atMs: 5_450)
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: 60_000), disk: disk)
+        _ = try relaunched.recoverOrphanedMeeting(meetingID: id)
+        XCTAssertEqual(try db.turns(meetingID: id).map(\.endMs).max(), 5_450)
+    }
+
+    func testAudioThatTheHeaderDoesNotCountYetIsRead() throws {
+        let url = try makeTempDirectory().appendingPathComponent("you-00001.caf")
+        let writer = try CAFWriter(url: url)
+        try writer.append([0.5, 0.5])
+        try writer.close()
+        let file = try FileHandle(forWritingTo: url)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data([0, 64, 0, 64]))
+        try file.close()
+        XCTAssertEqual(try CAFWriter.readSamples(from: url).count, 4)
+    }
 }

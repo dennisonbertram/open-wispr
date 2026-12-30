@@ -86,6 +86,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
         /// The microphone is off during a private dictation. Since when, and how many samples came in regardless.
         var youGapFromMs: Int64?
         var youGapFrames = 0
+        /// Silence that a channel needs before its next audio, so that both go on together after an interruption.
+        var owedFrames: [TurnChannel: Int] = [:]
         /// The clock time at which the saved audio would have begun, had it never been interrupted.
         var timelineZeroMs: Int64 = 0
         var microphoneSilentSinceMs: Int64?
@@ -247,6 +249,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.lastDiskCheckAtMs = now
             state.lastDraftTurnAtMs = now
             state.timelineZeroMs = now
+            state.owedFrames = [:]
             (state.youGapFromMs, state.youGapFrames) = (nil, 0)
             state.youFramesSinceFlush = 0
             state.remoteFramesSinceFlush = 0
@@ -347,6 +350,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
         let now = atMs ?? clock()
         stateLock.withLock { state in
             guard case .recording = state.state, let store = state.store else { return }
+            payOwed(state: &state, store: store, channel: .you, atMs: now)
             if state.micMuted {
                 // Keep the CAF timeline aligned with wall-clock turns by writing silence
                 // instead of dropping the frames (no private audio is ever stored).
@@ -395,9 +399,27 @@ public final class MeetingCaptureController: @unchecked Sendable {
         (state.youGapFromMs, state.youGapFrames) = (nil, 0)
         // The pendant's audio is placed by its packet count and has no such gap.
         guard missing > 0, state.meeting?.platformValue != .omi else { return }
-        let silence = [Float](repeating: 0, count: missing)
-        try? store.append(silence, channel: .you, atMs: now)
-        liveLevels.withLock { $0.append(silence, channel: .you) }
+        // A clock that was set forward is not an hour of dictation.
+        let count = min(missing, 3_600 * 16_000)
+        addSilence(count, channel: .you, store: store, atMs: now)
+        liveLevels.withLock { $0.append([Float](repeating: 0, count: count), channel: .you) }
+    }
+
+    private func payOwed(state: inout State, store: AudioChunkStore, channel: TurnChannel, atMs now: Int64) {
+        guard let owed = state.owedFrames.removeValue(forKey: channel) else { return }
+        addSilence(owed, channel: channel, store: store, atMs: now)
+        // A file of its own: Meet's speaking times are placed by when each file began.
+        try? store.closeAll()
+    }
+
+    /// A minute at a time, to keep the memory small.
+    private func addSilence(_ count: Int, channel: TurnChannel, store: AudioChunkStore, atMs now: Int64) {
+        var left = count
+        while left > 0 {
+            let silence = [Float](repeating: 0, count: min(left, 960_000))
+            try? store.append(silence, channel: channel, atMs: now)
+            left -= silence.count
+        }
     }
 
     /// Appends `Remote` Process Tap samples. They are exact zeros whenever nobody else speaks, so silence here says nothing.
@@ -406,6 +428,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
         let now = atMs ?? clock()
         stateLock.withLock { state in
             guard case .recording = state.state, let store = state.store else { return }
+            payOwed(state: &state, store: store, channel: .remote, atMs: now)
             try? store.append(samples, channel: .remote, atMs: now)
             state.remoteFramesSinceFlush += Int64(samples.count)
             state.remoteWindowSamples.append(contentsOf: samples)
@@ -641,8 +664,8 @@ public final class MeetingCaptureController: @unchecked Sendable {
             } catch {
                 throw MeetingCaptureError.audioStoreFailed(String(describing: error))
             }
-            coverTail(of: meeting, store: store)
-            let recordedMs = try Self.levelChannels(store, atMs: now)
+            try coverTail(of: meeting, store: store)
+            let (recordedMs, owed) = owedSilence(of: meeting, store: store)
             try database.setMeetingStatus(id: meetingID, status: .recording, endedAt: nil)
             let result = (try? database.meeting(id: meetingID)) ?? meeting
             state.state = .recording(meetingID: meetingID)
@@ -652,6 +675,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             state.lastDiskCheckAtMs = now
             state.lastDraftTurnAtMs = now
             state.timelineZeroMs = now - recordedMs
+            state.owedFrames = owed
             (state.youGapFromMs, state.youGapFrames) = (nil, 0)
             state.youFramesSinceFlush = 0
             state.remoteFramesSinceFlush = 0
@@ -668,26 +692,24 @@ public final class MeetingCaptureController: @unchecked Sendable {
         return updated
     }
 
-    /// Both channels go on together after an interruption, so the shorter one gets silence. Returns their length.
-    private static func levelChannels(_ store: AudioChunkStore, atMs now: Int64) throws -> Int64 {
-        let you = store.totalFrames(for: .you), remote = store.totalFrames(for: .remote)
-        let short = Int(abs(you - remote))
-        if you > 0, remote > 0, short > 1600 {
-            try store.append([Float](repeating: 0, count: short), channel: you < remote ? .you : .remote, atMs: now)
-            // A file of its own: Meet's speaking times are placed by when each file began.
-            try store.closeAll()
-        }
-        return max(you, remote) / 16
+    /// How long the meeting is so far, and the silence that each channel needs to get there.
+    /// Meetings from older versions can have turns that end after their audio.
+    private func owedSilence(of meeting: Meeting, store: AudioChunkStore) -> (recordedMs: Int64, owed: [TurnChannel: Int]) {
+        let frames = [TurnChannel.you: store.totalFrames(for: .you), .remote: store.totalFrames(for: .remote)]
+        let longest = frames.values.max() ?? 0
+        let turnsEnd = ((try? database.turns(meetingID: meeting.id)) ?? []).map(\.endMs).max() ?? 0
+        let end = max(longest, min(turnsEnd * 16, longest + 600 * 16_000))
+        return (end / 16, frames.mapValues { Int(end - $0) }.filter { $0.value > 1600 })
     }
 
     /// A crash loses the turn for the last few seconds, whose audio is saved. Without a turn it is never transcribed.
-    private func coverTail(of meeting: Meeting, store: AudioChunkStore) {
-        let turns = (try? database.turns(meetingID: meeting.id)) ?? []
+    private func coverTail(of meeting: Meeting, store: AudioChunkStore) throws {
+        let turns = try database.turns(meetingID: meeting.id)
         for channel in [TurnChannel.you, .remote] {
             guard let last = turns.filter({ $0.channelValue == channel }).max(by: { $0.endMs < $1.endMs }) else { continue }
             let end = store.durationMs(for: channel)
-            guard end > last.endMs + 500 else { continue }
-            try? database.insertTurn(Turn(
+            guard end > last.endMs + 250 else { continue }
+            try database.insertTurn(Turn(
                 meetingID: meeting.id, channel: channel, speakerName: last.speakerName, startMs: last.endMs, endMs: end, text: ""
             ))
         }
@@ -709,7 +731,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             if let store = try? AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs) {
                 longestMs = max(longestMs, store.durationMs(for: .you))
                 longestMs = max(longestMs, store.durationMs(for: .remote))
-                coverTail(of: meeting, store: store)
+                try coverTail(of: meeting, store: store)
             }
             let turns = (try? database.turns(meetingID: meetingID)) ?? []
             longestMs = max(longestMs, turns.map(\.endMs).max() ?? 0)
