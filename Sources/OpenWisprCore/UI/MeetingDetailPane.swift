@@ -444,7 +444,8 @@ struct MeetingDetailPane: View {
                     .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
+                // Lazy: a long meeting has thousands of turns.
+                LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(turns) { turn in
                         transcriptRow(turn)
                     }
@@ -496,6 +497,9 @@ struct MeetingDetailPane: View {
     private func speakerView(for turn: Turn) -> some View {
         if turn.channelValue == .you || turn.channelValue == .pause {
             speakerLabel("You")
+        } else if isLiveRecording || model.finishingMeetingIDs.contains(meetingID) {
+            // A name given now would be lost when the transcript is finished.
+            speakerLabel(turn.speakerName)
         } else {
             Button {
                 openSpeakerModal(for: turn)

@@ -262,7 +262,12 @@ public final class AppModel: ObservableObject {
     public func deleteMeeting(id: String) {
         guard let database else { return }
         let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
-        try? database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
+        do {
+            try database.deleteMeeting(id: id, audioRootDirectory: audioRoot)
+        } catch {
+            flowBarState = .error("Couldn't delete that meeting")
+            return
+        }
         if selectedMeetingID == id { selectedMeetingID = nil }
         recoveryBanners.removeAll { $0.id == "orphan-\(id)" }
         chat.meetingWasDeleted(id)

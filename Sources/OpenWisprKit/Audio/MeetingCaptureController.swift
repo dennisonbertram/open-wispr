@@ -545,18 +545,14 @@ public final class MeetingCaptureController: @unchecked Sendable {
                    let text = try? await transcriber.transcribe(samples: youWindow) {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
-                        var updatedTurn = youTurn
-                        updatedTurn.text = trimmed
-                        if (try? db.updateTurn(updatedTurn)) != nil { updated += 1 }
+                        if (try? db.setDraftText(turnID: youTurn.id, text: trimmed)) == true { updated += 1 }
                     }
                 }
                 if let remoteTurn, !remoteWindow.isEmpty,
                    let text = try? await transcriber.transcribe(samples: remoteWindow) {
                     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty {
-                        var updatedTurn = remoteTurn
-                        updatedTurn.text = trimmed
-                        if (try? db.updateTurn(updatedTurn)) != nil { updated += 1 }
+                        if (try? db.setDraftText(turnID: remoteTurn.id, text: trimmed)) == true { updated += 1 }
                     }
                 }
                 if updated > 0 {
@@ -656,8 +652,9 @@ public final class MeetingCaptureController: @unchecked Sendable {
             guard let meeting = try database.meeting(id: meetingID) else {
                 throw MeetingCaptureError.meetingNotFound(meetingID)
             }
-            let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
+            guard let directory = meeting.audioDirectory(in: audioRoot) else {
+                throw MeetingCaptureError.audioStoreFailed("no audio folder")
+            }
             let store: AudioChunkStore
             do {
                 store = try AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs)
@@ -666,6 +663,12 @@ public final class MeetingCaptureController: @unchecked Sendable {
             }
             try coverTail(of: meeting, store: store)
             let (recordedMs, owed) = owedSilence(of: meeting, store: store)
+            if meeting.audioDir != directory.path {
+                // The Chrome connection finds the recording by this path.
+                var moved = meeting
+                moved.audioDir = directory.path
+                try database.updateMeeting(moved)
+            }
             try database.setMeetingStatus(id: meetingID, status: .recording, endedAt: nil)
             let result = (try? database.meeting(id: meetingID)) ?? meeting
             state.state = .recording(meetingID: meetingID)
@@ -725,10 +728,9 @@ public final class MeetingCaptureController: @unchecked Sendable {
             guard let meeting = try database.meeting(id: meetingID) else {
                 throw MeetingCaptureError.meetingNotFound(meetingID)
             }
-            let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
             var longestMs: Int64 = 0
-            if let store = try? AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs) {
+            if let directory = meeting.audioDirectory(in: audioRoot),
+               let store = try? AudioChunkStore(directory: directory, rotationMs: Self.cafChunkRotationMs) {
                 longestMs = max(longestMs, store.durationMs(for: .you))
                 longestMs = max(longestMs, store.durationMs(for: .remote))
                 try coverTail(of: meeting, store: store)
@@ -785,8 +787,7 @@ public final class MeetingCaptureController: @unchecked Sendable {
             return try? database.meeting(id: meetingID)
         }
         guard let meeting else { throw MeetingCaptureError.meetingNotFound(meetingID) }
-        let directory = meeting.audioDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? audioRoot.appendingPathComponent(meetingID, isDirectory: true)
+        guard let directory = meeting.audioDirectory(in: audioRoot) else { return [] }
         return AudioChunkStore.readSamples(in: directory, channel: channel)
     }
 }

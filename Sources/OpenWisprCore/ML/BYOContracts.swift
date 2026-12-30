@@ -202,8 +202,19 @@ public final class URLSessionBYOTransport: NSObject, BYOTransport, @unchecked Se
 
     public func send(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
         var timedRequest = request
-        timedRequest.timeoutInterval = timeout
-        let (data, response) = try await session.data(for: timedRequest)
+        // URLSession's timer restarts with every byte, so it only ends a silent request.
+        // The sleep below limits the whole request.
+        timedRequest.timeoutInterval = min(timeout, OptionalBYOClient.requestTimeout)
+        let (data, response) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { [session, timedRequest] group in
+            group.addTask { try await session.data(for: timedRequest) }
+            group.addTask {
+                // A cancelled request ends the sleep with CancellationError, not as a timeout.
+                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
         guard let http = response as? HTTPURLResponse else {
             throw BYOClientError.transport("Non-HTTP response")
         }
@@ -220,7 +231,7 @@ public struct BYOProviderConfig: Equatable, Sendable {
     public init(provider: BYOProvider, endpoint: String, modelName: String, apiKey: String) {
         self.provider = provider
         self.endpoint = endpoint
-        self.modelName = modelName
+        self.modelName = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.apiKey = apiKey
     }
 }
@@ -347,6 +358,25 @@ public enum BYORequestBuilder {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return request
+    }
+
+    /// Whether a 2xx body has the provider's shape. It may hold no text: the probe asks for one token.
+    public static func isReply(provider: BYOProvider, data: Data) -> Bool {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        switch provider {
+        case .anthropic: return json["content"] is [Any]
+        case .openAICompatible, .ollama: return (json["choices"] as? [[String: Any]])?.isEmpty == false
+        }
+    }
+
+    /// Whether the reply stopped at `max_tokens`, so its end is missing.
+    public static func isCutOff(provider: BYOProvider, data: Data) -> Bool {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        switch provider {
+        case .anthropic: return json["stop_reason"] as? String == "max_tokens"
+        case .openAICompatible, .ollama:
+            return (json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "length"
+        }
     }
 
     public static func parseContent(provider: BYOProvider, data: Data) -> String? {

@@ -99,6 +99,67 @@ final class RetentionFinalizeTests: XCTestCase {
         XCTAssertNotNil(try database.meeting(id: meeting.id)?.audioDeletedAt)
     }
 
+    func testAudioOfAMeetingWithoutATranscriptIsKept() throws {
+        let root = try makeRoot()
+        let database = try DatabaseManager(url: root.appendingPathComponent("db.sqlite"))
+        defer { try? database.close() }
+        let controller = makeController(database: database, root: root, now: { 1_000 })
+        let meeting = try controller.startMeeting(platform: .googleMeet, title: "Before the models", atMs: 1_000)
+        let audioFile = try seedAudioFile(for: meeting, root: root)
+        let stopped = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 5_000))
+        XCTAssertEqual(stopped.statusValue, .completed, "No model, so nothing is left to finish")
+        // Blank text is not a transcript.
+        try database.insertTurn(Turn(meetingID: meeting.id, channel: .you, speakerName: "You", startMs: 0, endMs: 1, text: " \n"))
+
+        let retention = AudioRetentionService(database: database, dataRoot: root)
+        XCTAssertEqual(retention.purgeExpiredAudio(now: 6_000, policy: .immediate), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioFile.path), "The recording is the only copy")
+        XCTAssertNil(try database.meeting(id: meeting.id)?.audioDeletedAt)
+    }
+
+    func testAudioIsKeptWhenEveryTranscriptionFailed() async throws {
+        struct Failing: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String { throw URLError(.cannotOpenFile) }
+        }
+        let root = try makeRoot()
+        let database = try DatabaseManager(url: root.appendingPathComponent("db.sqlite"))
+        defer { try? database.close() }
+        let controller = makeController(database: database, root: root, now: { 1_000 })
+        controller.setPostMeetingFinalizationRequired(true)
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 1_000)
+        let audioFile = try seedAudioFile(for: meeting, root: root)
+        controller.stopMeeting(atMs: 5_000)
+        let post = PostMeetingDiarizer(database: database, diarizer: nil, transcriber: Failing())
+        _ = await post.processMeeting(meetingID: meeting.id, remoteSamples: [Float](repeating: 0.1, count: 16_000))
+        _ = try controller.completeFinalization(meetingID: meeting.id)
+
+        let retention = AudioRetentionService(database: database, dataRoot: root)
+        XCTAssertEqual(retention.purgeExpiredAudio(now: 6_000, policy: .immediate), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioFile.path))
+    }
+
+    func testAudioIsDeletedAfterTheHomeFolderWasRenamed() throws {
+        let root = try makeRoot()
+        let database = try DatabaseManager(url: root.appendingPathComponent("db.sqlite"))
+        defer { try? database.close() }
+        let audioRoot = root.appendingPathComponent("audio", isDirectory: true)
+        for id in ["m1", "m2"] {
+            let directory = audioRoot.appendingPathComponent(id, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 16).write(to: directory.appendingPathComponent("you-00001.caf"))
+            _ = try database.insertMeeting(Meeting(id: id, title: id, platform: .zoom, startedAt: 1, endedAt: 2, status: .completed, audioDir: "/Users/olduser/OpenWispr/audio/\(id)"))
+            try database.insertTurn(Turn(id: "t-\(id)", meetingID: id, channel: .you, speakerName: "You", startMs: 0, endMs: 1, text: "words"))
+        }
+        try database.deleteMeeting(id: "m2", audioRootDirectory: audioRoot)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioRoot.appendingPathComponent("m2").path))
+        XCTAssertEqual(AudioRetentionService(database: database, dataRoot: root).purgeExpiredAudio(policy: .immediate), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioRoot.appendingPathComponent("m1").path))
+        // An id that is not a plain folder name never becomes a path.
+        for id in ["", ".", "..", "../m1", "a/b"] {
+            XCTAssertNil(Meeting(id: id, title: "", platform: .zoom, startedAt: 0).audioDirectory(in: audioRoot))
+        }
+    }
+
     func testStartupRecoveryResumesPendingFinalization() throws {
         let root = try makeRoot()
         let database = try DatabaseManager(url: root.appendingPathComponent("db.sqlite"))

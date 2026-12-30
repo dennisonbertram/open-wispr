@@ -628,6 +628,9 @@ public final class ProcessTapCapture: @unchecked Sendable {
 /// Process Tap (`Remote`), with AirPods HFP rebuild + built-in mic fallback toasts.
 @MainActor
 public final class DualChannelAudioEngine {
+    /// Short enough for the two lines of the pill.
+    static let noSystemAudio = "Only your microphone is recorded. Allow System Audio Recording in System Settings."
+
     public let controller: MeetingCaptureController
     private let mic = MeetingMicCapture()
     private let tap = ProcessTapCapture()
@@ -672,7 +675,7 @@ public final class DualChannelAudioEngine {
         if tap.start() {
             logger.log(.audioEngine, detail: "dual channel started")
         } else {
-            onNotice?("System audio recording unavailable — grant System Audio Recording in System Settings. Your mic channel still records.")
+            onNotice?(Self.noSystemAudio)
         }
     }
 

@@ -62,13 +62,13 @@ public struct AudioRetentionService: Sendable {
             let endedAt = meeting.endedAt ?? meeting.startedAt
             let expired = policy == .immediate || (now - endedAt) >= interval
             guard expired else { continue }
-            let directory: URL
-            if let audioDir = meeting.audioDir, !audioDir.isEmpty {
-                directory = URL(fileURLWithPath: audioDir, isDirectory: true)
-            } else {
-                directory = audioRoot.appendingPathComponent(meeting.id, isDirectory: true)
-            }
+            // Without words (no model, or transcription failed) the recording is the only copy.
+            guard let turns = try? database.turns(meetingID: meeting.id),
+                  turns.contains(where: { $0.channelValue != .pause && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            else { continue }
+            guard let directory = meeting.audioDirectory(in: audioRoot) else { continue }
             try? FileManager.default.removeItem(at: directory)
+            guard !FileManager.default.fileExists(atPath: directory.path) else { continue }
             try? database.markAudioDeleted(meetingID: meeting.id, at: now)
             purged += 1
         }
@@ -167,9 +167,13 @@ public final class UninstallService: @unchecked Sendable {
         return total
     }
 
+    private var dataRootIsLink: Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: dataRoot.path)) != nil
+    }
+
     /// Exact on-disk footprint (models + audio + SQLite + WAL) shown in the confirmation modal.
     public func computeFootprintBytes() -> Int64 {
-        var total = directorySize(dataRoot)
+        var total = directorySize(dataRoot.resolvingSymlinksInPath())
         if let dbURL = database?.databaseURL, !dbURL.path.hasPrefix(dataRoot.path) {
             total += directorySize(dbURL)
             total += directorySize(URL(fileURLWithPath: dbURL.path + "-wal"))
@@ -181,8 +185,30 @@ public final class UninstallService: @unchecked Sendable {
     /// Permanently removes all local OpenWispr data. Safe to call twice.
     @discardableResult
     public func wipe() throws -> WipeSummary {
-        let footprint = computeFootprintBytes()
         let fileManager = FileManager.default
+
+        // Never remove the home folder, the disk, or anything that holds them.
+        let target = dataRoot.resolvingSymlinksInPath().path.lowercased()
+        let home = fileManager.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path.lowercased()
+        if "\(home)/".hasPrefix(target == "/" ? target : "\(target)/") {
+            throw UninstallError.failed("The data folder leads to your home folder or the whole disk. Nothing was removed.")
+        }
+        // A linked folder can hold other things too, such as a whole disk.
+        if dataRootIsLink, fileManager.fileExists(atPath: dataRoot.path) {
+            let folder = dataRoot.resolvingSymlinksInPath().path
+            let isOnlyOurs: Bool
+            do {
+                isOnlyOurs = try fileManager.contentsOfDirectory(atPath: folder).allSatisfy {
+                    ["audio", "models", ".DS_Store"].contains($0) || $0.hasPrefix("MeetExtension") || $0.hasPrefix("openwispr.sqlite")
+                }
+            } catch {
+                throw UninstallError.failed(error.localizedDescription)
+            }
+            guard isOnlyOurs else {
+                throw UninstallError.failed("Your data folder is a link to \(folder), which also holds other files. Nothing was removed. Move those files, then try again.")
+            }
+        }
+        let footprint = computeFootprintBytes()
 
         // 1. Delete every BYO API key from Keychain FIRST and surface failures.
         var removedKeychainItems = 0
@@ -202,7 +228,10 @@ public final class UninstallService: @unchecked Sendable {
         var removedDataDirectory = false
         if fileManager.fileExists(atPath: dataRoot.path) {
             do {
-                try fileManager.removeItem(at: dataRoot)
+                // Removing a link leaves the folder behind it, so that goes first.
+                let isLink = dataRootIsLink
+                try fileManager.removeItem(at: dataRoot.resolvingSymlinksInPath())
+                if isLink { try fileManager.removeItem(at: dataRoot) }
                 removedDataDirectory = true
             } catch {
                 throw UninstallError.failed(error.localizedDescription)

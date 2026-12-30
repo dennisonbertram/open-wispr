@@ -716,6 +716,155 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertNil(nonBrowserDetector.pendingCandidate)
     }
 
+    // MARK: - One offer per call
+
+    private static let chromeOnMic = AudioProcessSnapshot(pid: 400, audioObjectID: 6, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningInput: true)
+    private static let safariOnMic = AudioProcessSnapshot(pid: 500, audioObjectID: 8, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: true)
+    private static let zoomOnMic = AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)
+    private static let slackOnMic = AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap", name: "Slack", isRunningInput: true)
+    private static let meetTab = BrowserTabCheckResult.meetURL(url: "https://meet.google.com/abc-defg-hij", title: "Weekly sync")
+    private static let otherTab = BrowserTabCheckResult.nonMeeting(url: "https://example.com", title: nil)
+
+    func testAnotherTabDuringACallDoesNotBringTheBannerBack() {
+        let chrome = [Self.chromeOnMic]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 0)
+        XCTAssertEqual(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 2000).count, 1)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.otherTab, atMs: 2500).isEmpty, "The banner stays up")
+        engine.clearBanner() // The user closes it.
+        _ = engine.ingest(processes: chrome, browserTab: Self.otherTab, atMs: 3000)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 3500).isEmpty)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 6000).isEmpty, "It is still the same call")
+        // A second without the microphone: the next call is offered again.
+        _ = engine.ingest(processes: [], atMs: 6500)
+        _ = engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 7500)
+        XCTAssertEqual(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 9500).count, 1)
+    }
+
+    func testAStoppedRecordingDoesNotStartAgainInTheSameCall() {
+        let zoom = [Self.zoomOnMic]
+        let quiet = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us")]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: zoom, atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoom, atMs: 2000, instantAutoStart: true).count, 1)
+        engine.markRecordingStopped()
+        _ = engine.ingest(processes: quiet, atMs: 2500, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 3000, instantAutoStart: true)
+        XCTAssertTrue(engine.ingest(processes: zoom, atMs: 5000, instantAutoStart: true).isEmpty)
+        _ = engine.ingest(processes: quiet, atMs: 5500, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 6500, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoom, atMs: 8500, instantAutoStart: true).count, 1, "A new call")
+        // Muted: Zoom gives up the microphone but still plays the call.
+        engine.markRecordingStopped()
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 9000, instantAutoStart: true)
+        _ = engine.ingest(processes: muted, atMs: 12_000, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 12_500, instantAutoStart: true)
+        XCTAssertTrue(engine.ingest(processes: zoom, atMs: 15_000, instantAutoStart: true).isEmpty)
+    }
+
+    func testACallThatGoesOnAfterAnAutomaticStopIsOfferedAgain() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 3000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: muted, atMs: 18_000, instantAutoStart: true), [.autoStop])
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 20_000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 22_000, instantAutoStart: true).count, 1)
+    }
+
+    func testACallThatBeginsBeforeTheLastRecordingEndsIsOffered() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let next = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true), Self.chromeOnMic]
+        var decisions: [MeetingDetectionDecision] = []
+        for atMs in stride(from: Int64(2500), through: 22_500, by: 500) {
+            let isRecording = !decisions.contains(.autoStop)
+            decisions += engine.ingest(processes: next, browserTab: Self.meetTab, atMs: atMs, instantAutoStart: true, recordingActive: isRecording)
+        }
+        XCTAssertEqual(decisions.first, .autoStop)
+        guard decisions.count == 2, case let .autoStart(candidate) = decisions[1] else { return XCTFail("\(decisions)") }
+        XCTAssertEqual(candidate.bundleID, "com.google.Chrome")
+    }
+
+    func testAppsWhoseNamesOnlyContainACallAppAreNotCalls() {
+        let dialpad = [AudioProcessSnapshot(pid: 700, audioObjectID: 1, bundleID: "com.electron.dialpad", name: "Dialpad", isRunningInput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: dialpad))
+        let zoomIt = [AudioProcessSnapshot(pid: 302, audioObjectID: 2, bundleID: "com.example.zoomit", name: "ZoomIt", isRunningInput: true)]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        _ = engine.ingest(processes: zoomIt, atMs: 2500, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoomIt, atMs: 17_500, instantAutoStart: true), [.autoStop])
+    }
+
+    @MainActor
+    func testTheMeetTabIsCreditedToItsOwnBrowser() {
+        let both = [Self.chromeOnMic, Self.safariOnMic]
+        let detector = MeetingDetector(database: nil, scanner: { both }, browserTabProvider: { browsers in
+            browsers.contains { $0.bundleID == "com.apple.Safari" } ? Self.meetTab : Self.otherTab
+        })
+        detector.instantAutoStart = false
+        detector.pollTick(atMs: 0)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.bundleID, "com.apple.Safari")
+        XCTAssertEqual(detector.pendingCandidate?.processIDs, [500])
+    }
+
+    func testAnotherBrowserDoesNotKeepAMeetRecordingGoing() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.chromeOnMic], browserTab: Self.meetTab, atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.chromeOnMic], browserTab: Self.meetTab, atMs: 2000, instantAutoStart: true).count, 1)
+        let after = [AudioProcessSnapshot(pid: 400, audioObjectID: 6, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningOutput: true), Self.safariOnMic]
+        _ = engine.ingest(processes: after, browserTab: Self.otherTab, atMs: 20_000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: after, browserTab: Self.otherTab, atMs: 35_000, instantAutoStart: true), [.autoStop])
+    }
+
+    @MainActor
+    func testOnlyMeetsOwnAddressIsAMeetCall() {
+        XCTAssertTrue(BrowserTabChecker.isMeet("https://meet.google.com/abc-defg-hij"))
+        XCTAssertTrue(BrowserTabChecker.isMeet("https://MEET.google.com/abc-defg-hij?authuser=1"))
+        for url in ["https://meet.google.com.evil.com/x", "https://notmeet.google.com/", "https://evil.com/?q=meet.google.com", ""] {
+            XCTAssertFalse(BrowserTabChecker.isMeet(url), url)
+        }
+    }
+
+    @MainActor
+    func testABannerGivesWayToTheNextCallApp() {
+        var current = [Self.slackOnMic]
+        let detector = MeetingDetector(database: nil, scanner: { current })
+        detector.instantAutoStart = false
+        detector.pollTick(atMs: 0)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .slackHuddle)
+        // Zoom joins while Slack still holds the microphone.
+        current = [Self.slackOnMic, Self.zoomOnMic]
+        detector.pollTick(atMs: 2500)
+        detector.pollTick(atMs: 4500)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .zoom)
+        // And the new banner still goes when its own call ends.
+        current = []
+        detector.pollTick(atMs: 5000)
+        XCTAssertNil(detector.pendingCandidate)
+    }
+
+    func testMeetingDetectionDoesNotUseTheWallClock() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let detector = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Audio/MeetingDetector.swift"), encoding: .utf8)
+        XCTAssertFalse(detector.contains("EpochClock.nowMs()"), "A clock that is set back must not delay the end of a recording")
+        XCTAssertTrue(detector.contains("systemUptime"))
+    }
+
+    func testTwoAudioObjectsOfOneProcessDoNotCrash() {
+        let twice = [
+            AudioProcessSnapshot(pid: 42, audioObjectID: 1, bundleID: "us.zoom.xos", name: "zoom.us"),
+            AudioProcessSnapshot(pid: 42, audioObjectID: 2, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)
+        ]
+        XCTAssertEqual(MeetingCandidateResolver.resolve(processes: twice)?.platform, .zoom)
+    }
+
     // MARK: - Process tap stereo downmix & route-change loop guard (Opus 5.6 review)
 
     func testProcessTapReadsInterleavedStereoAtCorrectFrameRate() {

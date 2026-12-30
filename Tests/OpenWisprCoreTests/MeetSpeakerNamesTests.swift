@@ -74,6 +74,11 @@ final class MeetSpeakerNamesTests: XCTestCase {
         }
     }
 
+    func testAShortenedNameHasNoSpaceAtItsEnd() {
+        let start = String(repeating: "a", count: 79)
+        XCTAssertEqual(MeetSpeakerNames.cleaned(start + " Diaz"), start)
+    }
+
     func testClockTimesArePlacedOnAudioWithAGap() {
         // The second chunk starts 60 s after the first, but follows it directly in the audio.
         let chunks = [

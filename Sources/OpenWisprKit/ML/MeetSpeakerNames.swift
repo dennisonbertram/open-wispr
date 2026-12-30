@@ -171,7 +171,7 @@ public enum MeetSpeakerNames {
         let words = name
             .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.controlCharacters).subtracting(joiners))
             .filter { !$0.isEmpty }
-        let trimmed = String(words.joined(separator: " ").prefix(80))
+        let trimmed = String(words.joined(separator: " ").prefix(80)).trimmingCharacters(in: .whitespaces)
         let visible = trimmed.components(separatedBy: joiners).joined()
         guard !visible.isEmpty else { return nil }
         let reserved = #"^(you|me|remote|(room )?speaker \d+)$"#
