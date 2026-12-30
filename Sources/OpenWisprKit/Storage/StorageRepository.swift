@@ -37,6 +37,15 @@ public extension DatabaseManager {
         }
     }
 
+    /// A meeting and its transcript as they were at one moment.
+    func meetingWithTurns(id: String) throws -> (meeting: Meeting, turns: [Turn])? {
+        try dbPool.read { db in
+            guard let meeting = try Meeting.fetchOne(db, key: id) else { return nil }
+            let turns = try Turn.fetchAll(db, sql: "SELECT * FROM turns WHERE meeting_id = ? ORDER BY start_ms ASC, id ASC", arguments: [id])
+            return (meeting, turns)
+        }
+    }
+
     func allMeetings() throws -> [Meeting] {
         try dbPool.read { db in
             try Meeting.fetchAll(db, sql: "SELECT * FROM meetings ORDER BY started_at DESC, id ASC")
@@ -119,14 +128,24 @@ public extension DatabaseManager {
     func deleteMeeting(id: String, audioRootDirectory: URL? = nil) throws {
         let meeting = try meeting(id: id)
         try dbPool.write { db in
+            // An answer can repeat anything the model was given, so it goes with each of those meetings,
+            // and its question with it.
+            let used = "EXISTS (SELECT 1 FROM json_each(a.meeting_ids) WHERE value = ?)"
+            try db.execute(sql: """
+            DELETE FROM chat_messages WHERE rowid IN (
+                SELECT (SELECT MAX(q.rowid) FROM chat_messages q WHERE q.meeting_id IS a.meeting_id AND q.role = 'question' AND q.rowid < a.rowid)
+                FROM chat_messages a WHERE \(used)
+            )
+            """, arguments: [id])
+            try db.execute(sql: "DELETE FROM chat_messages AS a WHERE \(used)", arguments: [id])
             try db.execute(sql: "DELETE FROM meetings WHERE id = ?", arguments: [id])
-        }
-        if let meeting, let audioDir = meeting.audioDir, !audioDir.isEmpty {
-            let url = URL(fileURLWithPath: audioDir, isDirectory: true)
-            try? FileManager.default.removeItem(at: url)
-        } else if let audioRootDirectory {
-            let url = audioRootDirectory.appendingPathComponent(id, isDirectory: true)
-            try? FileManager.default.removeItem(at: url)
+            // Last, and inside the transaction: if the audio can't be removed, or the app dies here,
+            // the meeting stays listed and can be deleted again.
+            let directory = audioRootDirectory.flatMap { meeting?.audioDirectory(in: $0) }
+                ?? meeting?.audioDir.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+            if let directory, FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
         }
     }
 
@@ -134,7 +153,7 @@ public extension DatabaseManager {
     /// Older meetings are never rewritten. Returns the number of turns updated.
     @discardableResult
     func renameSpeaker(meetingID: String, from oldName: String, to newName: String) throws -> Int {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             try db.execute(
                 sql: """
                 UPDATE turns SET speaker_name = ?
@@ -173,6 +192,21 @@ public extension DatabaseManager {
 
 // MARK: - Turns
 
+extension DatabaseManager {
+    /// Changes many turns of one meeting. Its search entry holds the whole transcript, and the triggers
+    /// write it again for every turn, which takes seconds in a long meeting. Here it is written once.
+    func changeTurns<T>(meetingID: String, _ change: (Database) throws -> T) throws -> T {
+        try dbPool.write { db in
+            for name in ["turns_ai", "turns_au", "turns_ad"] { try db.execute(sql: "DROP TRIGGER IF EXISTS \(name)") }
+            let result = try change(db)
+            try db.execute(sql: SchemaV1.rebuildFTSRowSQL(meetingIDExpression: ":id"), arguments: ["id": meetingID])
+            // The transaction brings them back if anything fails before this.
+            for sql in SchemaV1.triggerStatements { try db.execute(sql: sql) }
+            return result
+        }
+    }
+}
+
 public extension DatabaseManager {
     func insertTurn(_ turn: Turn) throws {
         try dbPool.write { db in
@@ -196,6 +230,14 @@ public extension DatabaseManager {
         }
     }
 
+    /// A live draft arrives late, so it only fills a turn that still has no text. Returns true if it did.
+    func setDraftText(turnID: String, text: String) throws -> Bool {
+        try dbPool.write { db in
+            try db.execute(sql: "UPDATE turns SET text = ? WHERE id = ? AND text = ''", arguments: [text, turnID])
+            return db.changesCount > 0
+        }
+    }
+
     func turns(meetingID: String) throws -> [Turn] {
         try dbPool.read { db in
             try Turn.fetchAll(
@@ -208,7 +250,7 @@ public extension DatabaseManager {
 
     /// Replaces all turns for a meeting atomically (used after post-meeting diarization).
     func replaceTurns(meetingID: String, with newTurns: [Turn]) throws {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             try db.execute(sql: "DELETE FROM turns WHERE meeting_id = ?", arguments: [meetingID])
             for turn in newTurns {
                 var copy = Turn(
@@ -287,9 +329,10 @@ public extension DatabaseManager {
         return results
     }
 
-    /// Rebuilds the entire FTS index from `meetings` + `turns` (repair helper).
+    /// Rebuilds both search indexes from `meetings` + `turns` (repair helper).
     func rebuildFTSIndex() throws {
         try dbPool.write { db in
+            try db.execute(sql: "INSERT INTO turns_fts(turns_fts) VALUES ('rebuild')")
             try db.execute(sql: "DELETE FROM meetings_fts")
             try db.execute(
                 sql: """
@@ -339,6 +382,8 @@ public extension DatabaseManager {
                 arguments: [validated.misspelling, validated.replacement]
             ) {
                 var updated = existing
+                updated.misspelling = validated.misspelling
+                updated.replacement = validated.replacement
                 updated.updatedAt = now
                 try updated.update(db)
                 return updated
@@ -518,6 +563,7 @@ public extension DatabaseManager {
     /// Removes every row from user-content tables (used by Uninstall / Wipe All Data).
     func wipeAllContent() throws {
         try dbPool.write { db in
+            try db.execute(sql: "DELETE FROM chat_messages")
             try db.execute(sql: "DELETE FROM meeting_levels")
             try db.execute(sql: "DELETE FROM meetings")
             try db.execute(sql: "DELETE FROM turns")

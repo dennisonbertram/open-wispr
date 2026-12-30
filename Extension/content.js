@@ -33,7 +33,7 @@
       if (!speaking && !SILENT.test(classes)) continue;
       const tile = target.closest(TILE);
       if (!tile || self.has(idOf(tile))) continue;
-      if (speaking) tracker.speaking(idOf(tile), tracker.isSpeaking(idOf(tile)) ? '' : nameOf(tile), now);
+      if (speaking) tracker.speaking(idOf(tile), tracker.hasName(idOf(tile)) ? '' : nameOf(tile), now);
       else tracker.silent(idOf(tile), now);
     }
   });
@@ -77,4 +77,6 @@
   }
 
   timer = setInterval(report, 2000);
+  // At once, so that the extension does not reload under this page before its first report.
+  connect();
 })();

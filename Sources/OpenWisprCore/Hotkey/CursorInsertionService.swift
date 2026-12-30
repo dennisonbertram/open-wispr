@@ -23,7 +23,7 @@ public enum CursorInsertionDefaults {
     public static func waitForModifierRelease(maxWaitMs: Int = 600) async {
         let trackedKeys: [CGKeyCode] = [63, 54, 61]
         let deadline = Date().addingTimeInterval(Double(maxWaitMs) / 1000.0)
-        while Date() < deadline {
+        while Date() < deadline, !Task.isCancelled {
             let anyDown = trackedKeys.contains { key in
                 CGEventSource.keyState(.combinedSessionState, key: key)
             }
@@ -32,22 +32,37 @@ public enum CursorInsertionDefaults {
         }
     }
 
+    /// Set on every key press the app sends, so its own event tap can tell them from typing.
+    public static let eventMark: Int64 = 0x4F57_5350
+
     /// Posts a clean `Cmd+V` via `CGEvent`. Returns false if it could not be sent.
     @MainActor
-    public static func postCommandV() -> Bool {
+    public static func postCommandV() -> Bool { post(key: 9, flags: .maskCommand, ownAction: "paste:") }
+
+    /// Takes back what the app in front did last.
+    @MainActor
+    public static func postCommandZ() -> Bool { post(key: 6, flags: .maskCommand, ownAction: "undo:") }
+
+    @MainActor
+    public static func postBackspace() -> Bool { post(key: 51, flags: [], ownAction: "deleteBackward:") }
+
+    @MainActor
+    private static func post(key: CGKeyCode, flags: CGEventFlags, ownAction: String) -> Bool {
         // Dictating into OpenWispr itself (e.g. onboarding practice field or
-        // Settings): paste in-process so we never depend on synthetic event
+        // Settings): act in-process so we never depend on synthetic event
         // posting and never steal focus.
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
-            return NSApp.sendAction(Selector(("paste:")), to: nil, from: nil)
+            return NSApp.sendAction(Selector((ownAction)), to: nil, from: nil)
         }
         let source = CGEventSource(stateID: .combinedSessionState)
-        guard let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else {
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else {
             return false
         }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
+        for event in [down, up] {
+            event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: eventMark)
+        }
         // On macOS 27.3+ an app granted only "Choose Apps" cannot post global
         // events, but it may post directly to an allowed target process.
         if ControlPermission.requiresScopedPosting,
@@ -90,7 +105,17 @@ public final class CursorInsertionService {
     private let isSecureInputEnabled: @MainActor @Sendable () -> Bool
     private let waitForModifierRelease: @MainActor @Sendable () async -> Void
     private let postPasteKeystroke: @MainActor @Sendable () -> Bool
+    private let postUndoKeystroke: @MainActor @Sendable () -> Bool
+    private let postBackspace: @MainActor @Sendable () -> Bool
     private let sleep: @MainActor @Sendable (Int) async -> Void
+
+    /// Their programs have no undo, so text is deleted letter by letter.
+    static let terminals: Set<String> = [
+        "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
+        "com.github.wez.wezterm", "org.alacritty", "dev.warp.Warp-Stable"
+    ]
+    /// Longer pastes may be shown in a terminal as one placeholder instead of the text.
+    static let terminalDeleteLimit = 500
 
     /// Last completed dictation text kept in memory for `⌃⌘C` / Menu Bar Copy Last Dictation.
     public private(set) var lastDictationText: String?
@@ -111,6 +136,8 @@ public final class CursorInsertionService {
         postPasteKeystroke: @escaping @MainActor @Sendable () -> Bool = {
             CursorInsertionDefaults.postCommandV()
         },
+        postUndoKeystroke: @escaping @MainActor @Sendable () -> Bool = { CursorInsertionDefaults.postCommandZ() },
+        postBackspace: @escaping @MainActor @Sendable () -> Bool = { CursorInsertionDefaults.postBackspace() },
         sleep: @escaping @MainActor @Sendable (Int) async -> Void = { ms in
             await CursorInsertionDefaults.sleep(milliseconds: ms)
         }
@@ -123,6 +150,8 @@ public final class CursorInsertionService {
         self.isSecureInputEnabled = isSecureInputEnabled
         self.waitForModifierRelease = waitForModifierRelease
         self.postPasteKeystroke = postPasteKeystroke
+        self.postUndoKeystroke = postUndoKeystroke
+        self.postBackspace = postBackspace
         self.sleep = sleep
     }
 
@@ -168,6 +197,8 @@ public final class CursorInsertionService {
 
         // 5. Wait for PTT modifiers, write transient text, paste, restore if untouched.
         await waitForModifierRelease()
+        // A newer dictation has taken over. Its recording must not get this text.
+        guard !Task.isCancelled else { return .unfocusedFallback }
         // The cursor may have moved to another app or a password field meanwhile.
         if isSecureInputEnabled() {
             lastFallbackReason = .secureInput
@@ -204,6 +235,23 @@ public final class CursorInsertionService {
             lastRestoreSkippedForChangeCountRace = true
         }
         return .transientPaste
+    }
+
+    public var frontmostBundleID: String? { bundleIDProvider() }
+
+    /// Removes text that was just inserted into the app in front. `isUntouched` says whether the user
+    /// did anything since; it is asked again before each change. Returns false if the text is still there.
+    public func deleteInserted(_ text: String, isUntouched: @MainActor () -> Bool) async -> Bool {
+        await waitForModifierRelease()
+        let app = bundleIDProvider()
+        guard !Task.isCancelled, !isSecureInputEnabled(), isUntouched() else { return false }
+        // Here the text before the cursor can be compared, so nothing is undone blindly.
+        if AXDirectInserter.isAllowlisted(bundleID: app) { return axInserter.tryDelete(text: text) }
+        guard focusedFieldProbe.hasEditableFocusedElement() else { return false }
+        guard let app, Self.terminals.contains(app) else { return postUndoKeystroke() }
+        guard text.count <= Self.terminalDeleteLimit, !text.contains(where: \.isNewline) else { return false }
+        for _ in text { guard isUntouched(), postBackspace() else { return false } }
+        return true
     }
 
     /// Explicit user-facing Copy Last Dictation (Menu Bar / `⌃⌘C`). Returns `false`

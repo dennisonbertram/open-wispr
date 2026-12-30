@@ -451,6 +451,70 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
     }
 
+    @MainActor
+    func testAFailedMeetingDeleteKeepsItsBannerAndSaysSo() throws {
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let meeting = try database.insertMeeting(Meeting(id: "m-1", title: "Crash call", platform: .zoom, startedAt: 1, status: .interrupted))
+        let model = AppModel(database: database)
+        model.recoveryBanners = LaunchRecovery.banners(
+            tcc: TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted), orphanedMeetings: [meeting]
+        )
+        XCTAssertEqual(model.recoveryBanners.map(\.id), ["orphan-m-1"])
+        try database.close() // Every write fails from here on.
+        model.deleteMeeting(id: "m-1")
+        XCTAssertEqual(model.recoveryBanners.map(\.id), ["orphan-m-1"])
+        XCTAssertEqual(model.flowBarState, .error("Couldn't delete that meeting"))
+    }
+
+    @MainActor
+    func testSpeakersCannotBeNamedWhileTheTranscriptIsBeingFinished() throws {
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let delegate = AppDelegate()
+        delegate.model = AppModel(database: database)
+        delegate.model.finishingMeetingIDs = ["m"]
+        delegate.makeActions().applySpeakerRename("m", "Remote", "Alice", false)
+        XCTAssertEqual(delegate.model.flowBarState, .toast("You can name speakers when the transcript is finished"))
+    }
+
+    @MainActor
+    func testALongTranscriptOpensQuickly() throws {
+        struct Pane: View {
+            let model: AppModel, meeting: Meeting, highlighted: String?
+            @State var tab = MeetingDetailTab.transcript
+            var body: some View {
+                MeetingDetailPane(meetingID: meeting.id, initialMeeting: meeting, model: model, actions: AppActions(), highlightedTurnID: highlighted, tab: $tab)
+                    .environmentObject(LandscapeState())
+            }
+        }
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let meeting = try database.insertMeeting(Meeting(id: "m", title: "Planning", platform: .zoom, startedAt: 0, endedAt: 8_000_000, status: .completed))
+        try database.replaceTurns(meetingID: "m", with: (0..<2000).map {
+            Turn(id: "t\($0)", meetingID: "m", channel: .you, speakerName: "You", startMs: Int64($0) * 4000, endMs: Int64($0) * 4000 + 3500,
+                 text: "We should send the budget draft to the team before the review on Friday.")
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let start = ProcessInfo.processInfo.systemUptime
+        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting, highlighted: nil))
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3, "It took over 6 s with every row built at once")
+
+        // A search hit far down is still scrolled to, though its row did not exist yet.
+        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting, highlighted: "t1500"))
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        let scroll = try XCTUnwrap(window.contentView.flatMap { scrollViews(in: $0).max { $0.frame.height < $1.frame.height } })
+        let height = try XCTUnwrap(scroll.documentView?.frame.height)
+        let middle = scroll.contentView.bounds.midY / height
+        print("scrolled to \(middle) of \(height)")
+        XCTAssertEqual(middle, 0.75, accuracy: 0.1)
+    }
+
     /// Wrapping banner text once made the content taller than the window, which
     /// pushed the sidebar and meeting list out of sight and left the window blank.
     @MainActor
@@ -725,5 +789,33 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         await silentModel.verifySystemAudio()
         XCTAssertEqual(silentModel.systemAudioVerification, .silentZero)
         XCTAssertFalse(silentModel.systemAudioVerified)
+    }
+
+    @MainActor
+    func testCancellingADownloadIsNotAnError() async throws {
+        /// Ends a cancelled transfer the way URLSession does.
+        struct Stalled: ModelFileTransport {
+            func download(from url: URL, to partialURL: URL, resumeOffset: Int64, onProgress: @escaping @Sendable (Int64) -> Void) async throws {
+                do { try await Task.sleep(for: .seconds(60)) } catch { throw URLError(.cancelled) }
+            }
+        }
+        let dataRoot = try makeTempDirectory()
+        let fixture = makeFixture()
+        let disk = FakeDiskSpace(bytes: 20_000_000_000)
+        let model = OnboardingFlowModel(
+            manifest: fixture.manifest,
+            permissions: FakePermissions(status: TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted)),
+            diskSpaceProvider: disk,
+            downloader: ModelDownloader(manifest: fixture.manifest, dataRoot: dataRoot, diskGuard: DiskSpaceGuard(provider: disk), transport: Stalled()),
+            launchAtLogin: FakeLaunchAtLogin(),
+            tapVerifier: FakeTapVerifier(result: .success(peakMagnitude: 0.2)),
+            stateStore: makeStateStore(),
+            dataRoot: dataRoot
+        )
+        model.startDownload()
+        try await Task.sleep(for: .milliseconds(200))
+        model.cancelDownload()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(model.downloadPhase, .idle)
     }
 }

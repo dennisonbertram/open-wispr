@@ -9,6 +9,9 @@ public struct SettingsView: View {
     @StateObject private var viewModel: SettingsViewModel
     @State private var permissions = TCCPreflightResult()
     @State private var showsAdvanced = false
+    @State private var connectionsOn = false
+    @State private var connectionDictationsOn = false
+    @State private var copiedSetup = false
     @EnvironmentObject private var landscape: LandscapeState
     private let permissionTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
 
@@ -47,6 +50,8 @@ public struct SettingsView: View {
             if !needsPermissionHelp { permissionsSection }
             audioSection
             meetSection
+            connectionsSection
+            OmiSettingsSection(pendant: model.pendant)
             aiSection
             storageSection
             uninstallSection
@@ -54,9 +59,9 @@ public struct SettingsView: View {
         .hairlineForm()
         .navigationTitle("Settings")
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            WindowTools {
                 Button("Setup & Permissions", systemImage: "checklist") { actions.openOnboarding() }
-                    .labelStyle(.titleAndIcon)
+                    .buttonStyle(ToolButtonStyle())
                     .accessibilityLabel("Open setup and permissions")
             }
         }
@@ -74,6 +79,9 @@ public struct SettingsView: View {
             viewModel.refresh()
             model.privacyStatus = viewModel.privacyStatus
             permissions = SystemPermissionsService().currentStatus()
+            connectionsOn = UserDefaults.standard.bool(forKey: MCPServer.enabledKey)
+            connectionDictationsOn = UserDefaults.standard.bool(forKey: MCPServer.dictationsKey)
+            copiedSetup = false
         }
         .onReceive(permissionTimer) { _ in
             permissions = SystemPermissionsService().currentStatus()
@@ -118,6 +126,7 @@ public struct SettingsView: View {
                         Button("Show App in Finder") { AppRelauncher.revealAppInFinder() }
                             .accessibilityLabel("Show OpenWispr in Finder to add it in System Settings")
                         Button("Restart OpenWispr") { AppRelauncher.restartIfAppBundle() }
+                            .fixedSize()
                             .accessibilityLabel("Restart OpenWispr to apply permissions")
                     }
                 }
@@ -265,7 +274,7 @@ public struct SettingsView: View {
     }
 
     private var shortcutsSection: some View {
-        Section("Shortcuts & Dictation") {
+        Section {
             MenuPicker("Activation mode", value: viewModel.activationMode.title, selection: Binding(
                 get: { viewModel.activationMode },
                 set: { viewModel.setActivationMode($0) }
@@ -313,6 +322,12 @@ public struct SettingsView: View {
                     rowLabel("Restore clipboard after", "Raise this if an app pastes your old clipboard instead of your words.")
                 }
             }
+        } header: {
+            Text("Shortcuts & Dictation")
+        } footer: {
+            footer(viewModel.activationMode == .hold
+                ? "Tap the key twice to keep listening, and once more to finish. Tap it three times right after dictating to delete what you said."
+                : "Tap the key three times right after dictating to delete what you said.")
         }
     }
 
@@ -417,6 +432,43 @@ public struct SettingsView: View {
     private func showMeetFolder() {
         guard let folder = viewModel.setUpMeetNames() else { return }
         NSWorkspace.shared.activateFileViewerSelecting([folder])
+    }
+
+    // MARK: - Connections
+
+    private var connectionsSection: some View {
+        Section {
+            toggle("Let other apps read your meetings", "Claude, Cursor and similar apps can search and read them.", isOn: connectionsOn) {
+                connectionsOn = $0
+                UserDefaults.standard.set($0, forKey: MCPServer.enabledKey)
+            }
+            if connectionsOn {
+                toggle("Include dictation history", "They can also search what you have dictated.", isOn: connectionDictationsOn) {
+                    connectionDictationsOn = $0
+                    UserDefaults.standard.set($0, forKey: MCPServer.dictationsKey)
+                }
+            }
+            LabeledContent {
+                Menu(copiedSetup ? "Copied" : "Copy Setup") {
+                    Button("Command for Claude Code") { copySetup(MCPServer.claudeCodeCommand) }
+                    Button("JSON for Claude Desktop and Cursor") { copySetup(MCPServer.jsonConfiguration) }
+                }
+                .fixedSize()
+            } label: {
+                rowLabel("Add OpenWispr to an app", "Run the command in Terminal, or paste the JSON into the app's MCP settings.")
+            }
+        } header: {
+            Text("Connections")
+        } footer: {
+            footer("A connected app may send what it reads to its own AI service.")
+        }
+    }
+
+    private func copySetup(_ setup: (String) -> String) {
+        guard let executable = Bundle.main.executableURL?.path else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(setup(executable), forType: .string)
+        copiedSetup = true
     }
 
     // MARK: - Storage
@@ -532,5 +584,53 @@ private struct MenuPicker<Value: Hashable, Options: View>: View {
             Text(title)
             if let detail { Text(detail) }
         }
+    }
+}
+
+/// The pendant in Settings, under Accessories.
+struct OmiSettingsSection: View {
+    @ObservedObject var pendant: OmiPendant
+
+    var body: some View {
+        Section("Accessories") {
+            LabeledContent {
+                if pendant.state == .off || pendant.state == .noAnswer {
+                    Button("Connect Omi") { pendant.connect() }
+                } else {
+                    HStack(spacing: 8) {
+                        if pendant.state == .notAllowed {
+                            Button("Open Settings") {
+                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
+                            }
+                        }
+                        Button(pendant.isRemembered ? "Forget" : "Cancel") { pendant.forget() }
+                            .disabled(pendant.isRecording)
+                    }
+                }
+            } label: {
+                Text(pendant.name ?? "Omi pendant")
+                Text(status)
+            }
+        }
+    }
+
+    private var status: String {
+        switch pendant.state {
+        case .off: "Record meetings with the pendant as the microphone."
+        case .bluetoothOff: "Bluetooth is off."
+        case .notAllowed: "OpenWispr is not allowed to use Bluetooth."
+        case .searching: "Searching. Switch the pendant on and keep it close."
+        case .connecting: "Connecting."
+        case .lost: "Disconnected. It reconnects when the pendant is back in range."
+        case .unknownFormat: "This pendant sends audio in a format OpenWispr cannot read."
+        case .noAnswer: "Your Omi pendant did not answer. Switch it off and on, then try again."
+        case .connected: details("Recording")
+        case .idle: details(pendant.nearby ? "Nearby" : "Not nearby")
+        }
+    }
+
+    private func details(_ first: String) -> String {
+        [first, pendant.battery.map { "battery \($0)%" }, pendant.firmware.map { "firmware \($0)" }]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }

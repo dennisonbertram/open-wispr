@@ -345,11 +345,12 @@ public enum SpeakerIdentificationService {
         diarizedSegments: [DiarizedSegment],
         voiceprints: [Voiceprint],
         meetSpeech: [MeetSpeech] = [],
-        threshold: Double = CosineVoiceprintMatcher.matchThreshold
+        threshold: Double = CosineVoiceprintMatcher.matchThreshold,
+        firstSpeaker: Int = 2
     ) -> [Turn] {
         let clusters = orderedClusterIDs(in: diarizedSegments)
         func assign(_ meetNames: [String: String]) -> [SpeakerAssignment] {
-            assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: 2, meetNames: meetNames)
+            assignments(for: clusters, segments: diarizedSegments, voiceprints: voiceprints, threshold: threshold, nameOffset: firstSpeaker, meetNames: meetNames)
         }
         var map = assign([:])
         if !meetSpeech.isEmpty {
@@ -659,8 +660,24 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
     /// any existing turn text intact. Returns `true` when turns changed.
     @discardableResult
     public func processMeeting(meetingID: String, remoteSamples: [Float], youSamples: [Float] = [], meetSpeech: [MeetSpeech] = []) async -> Bool {
-        guard (try? database.meeting(id: meetingID)) != nil else { return false }
-        let existingTurns = (try? database.turns(meetingID: meetingID)) ?? []
+        guard let meeting = try? database.meeting(id: meetingID) else { return false }
+        var existingTurns = (try? database.turns(meetingID: meetingID)) ?? []
+        var remoteSamples = remoteSamples
+        var youSamples = youSamples
+        // A pendant records the whole room on one channel. Nobody in it is known to be the
+        // user, so it is split by speaker the way the far side of a call is.
+        let isRoom = meeting.platformValue == .omi
+        if isRoom, !youSamples.isEmpty {
+            (remoteSamples, youSamples) = (youSamples, [])
+            existingTurns = existingTurns.map { turn in
+                guard turn.channelValue == .you else { return turn }
+                var room = turn
+                room.channel = TurnChannel.remote.rawValue
+                room.speakerName = "Speaker 1"
+                return room
+            }
+        }
+        let firstSpeaker = isRoom ? 1 : 2
         let voiceprints = (try? database.voiceprints()) ?? []
         var changed = false
 
@@ -750,8 +767,19 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                             turns: remoteTurns,
                             diarizedSegments: segments,
                             voiceprints: voiceprints,
-                            meetSpeech: meetSpeech
+                            meetSpeech: meetSpeech,
+                            firstSpeaker: firstSpeaker
                         ))
+                        // Where the audio is damaged there is only silence, and the draft is all there is.
+                        newTurns.append(contentsOf: existingRemote.filter { draft in
+                            !draft.text.isEmpty
+                                && !remoteTurns.contains { $0.startMs < draft.endMs && $0.endMs > draft.startMs }
+                                && slice(remoteSamples, startMs: draft.startMs, endMs: draft.endMs).allSatisfy { $0 == 0 }
+                        }.map { draft in
+                            var kept = draft
+                            if kept.speakerName == "Remote" { kept.speakerName = "Speaker \(firstSpeaker)" }
+                            return kept
+                        })
                         changed = true
                         handledRemote = true
                     }
@@ -761,7 +789,8 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                         turns: existingTurns,
                         diarizedSegments: segments,
                         voiceprints: voiceprints,
-                        meetSpeech: meetSpeech
+                        meetSpeech: meetSpeech,
+                        firstSpeaker: firstSpeaker
                     ).filter { $0.channelValue == .remote }
                     newTurns.append(contentsOf: assigned)
                     changed = true
@@ -775,7 +804,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                         let turn = allRemote.first { $0.clusterID == clusterID }
                         return SpeakerAssignment(
                             clusterID: clusterID,
-                            speakerName: turn?.speakerName ?? "Speaker \(index + 2)",
+                            speakerName: turn?.speakerName ?? "Speaker \(index + firstSpeaker)",
                             voiceprintID: turn?.voiceprintID,
                             matchConfidence: turn?.matchConfidence,
                             embedding: SpeakerIdentificationService.clusterEmbedding(clusterID: clusterID, segments: segments)
@@ -798,7 +827,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                             id: "\(meetingID)-remote-0",
                             meetingID: meetingID,
                             channel: .remote,
-                            speakerName: "Speaker 2",
+                            speakerName: "Speaker \(firstSpeaker)",
                             startMs: 0,
                             endMs: max(1, durationMs(remoteSamples)),
                             text: text
@@ -820,7 +849,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
                         }
                         if updated.speakerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || updated.speakerName == "Remote" {
-                            updated.speakerName = "Speaker 2"
+                            updated.speakerName = "Speaker \(firstSpeaker)"
                         }
                         newTurns.append(updated)
                     }
@@ -852,6 +881,8 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
     @discardableResult
     public func applyRoomDiarization(meetingID: String, micSamples: [Float]) async -> Bool {
         guard let diarizer, !micSamples.isEmpty else { return false }
+        // `processMeeting` has already split a pendant recording, with nobody assumed to be "You".
+        guard (try? database.meeting(id: meetingID))?.platformValue != .omi else { return false }
         let segments: [DiarizedSegment]
         do {
             segments = try await diarizer.diarize(audioSamples: micSamples)
@@ -891,7 +922,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
 extension DatabaseManager {
     /// Links all turns with `speaker_name` in a meeting to a saved voiceprint.
     public func setTurnsVoiceprint(meetingID: String, speakerName: String, voiceprintID: String, confidence: Double?) throws {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             if let confidence {
                 try db.execute(
                     sql: """

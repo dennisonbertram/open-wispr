@@ -13,6 +13,7 @@ public final class FlowBarController {
 
     private var dismissTask: Task<Void, Never>?
     private var menu: NSMenu?
+    private var screenObserver: (any NSObjectProtocol)?
 
     public init(initialState: FlowBarState = .idle) {
         self.currentState = initialState
@@ -21,6 +22,16 @@ public final class FlowBarController {
         hosting.autoresizingMask = [.width, .height]
         panel.contentView = hosting
         panel.setFrame(frame(for: initialState), display: false)
+        // Unplugging a display would leave the pill where that display was.
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.moveToScreen() }
+        }
+    }
+
+    private func moveToScreen() {
+        panel.setFrame(frame(for: currentState), display: true)
     }
 
     /// Renders a new state, resizing and repositioning the panel on the focused display.

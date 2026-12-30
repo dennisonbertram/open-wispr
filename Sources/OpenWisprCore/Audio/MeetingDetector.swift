@@ -82,7 +82,7 @@ public final class MeetingDetector: ObservableObject {
 
     /// One poll cycle: reads CoreAudio processes, optional AppleScript Meet check,
     /// optional Calendar event, then feeds the pure detection engine.
-    public func pollTick(atMs: Int64 = EpochClock.nowMs()) {
+    public func pollTick(atMs: Int64 = Int64(ProcessInfo.processInfo.systemUptime * 1000)) {
         let processes = scanner()
         let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
         let safariIsRunning = processes.contains {
@@ -92,29 +92,24 @@ public final class MeetingDetector: ObservableObject {
         for process in processes {
             guard process.isRunningInput, let bundle = process.bundleID, !bundle.isEmpty else { continue }
             if let root = MeetingCandidateResolver.browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning) {
+                if ignoredBundleIDs.contains(root) || ignoredBundleIDs.contains(bundle) { continue }
                 browserInputs.append((process, root))
             }
         }
-        let browserTab: BrowserTabCheckResult
-        if browserInputs.isEmpty {
-            browserTab = .nonMeeting(url: "", title: nil)
-        } else {
-            var uniqueBrowsers: [(bundleID: String, name: String)] = []
-            for input in browserInputs {
-                let root = input.root
-                if !uniqueBrowsers.contains(where: { $0.bundleID == root }) {
-                    let hostName = processes.first(where: { $0.bundleID == root && $0.name != nil })?.name
-                    uniqueBrowsers.append((bundleID: root, name: hostName ?? input.process.name ?? Self.browserAppName(for: root)))
-                }
-            }
-            browserTab = browserTabProvider?(uniqueBrowsers) ?? browserChecker.check(browsers: uniqueBrowsers)
+        // Ask one browser at a time, so that each answer stays with its browser.
+        var browserTabs: [String: BrowserTabCheckResult] = [:]
+        for input in browserInputs where browserTabs[input.root] == nil {
+            let hostName = processes.first(where: { $0.bundleID == input.root && $0.name != nil })?.name
+            let browser = [(bundleID: input.root, name: hostName ?? input.process.name ?? Self.browserAppName(for: input.root))]
+            browserTabs[input.root] = browserTabProvider?(browser) ?? browserChecker.check(browsers: browser)
         }
         let calendar = calendarProvider.currentEvent()
         let decisions = engine.ingest(
             processes: processes,
             ignoredBundleIDs: ignoredBundleIDs,
             selfPID: getpid(),
-            browserTab: browserTab,
+            browserTab: .nonMeeting(url: "", title: nil),
+            browserTabs: browserTabs,
             calendarTitle: calendar?.title,
             calendarEventID: calendar?.eventID,
             attendees: calendar?.attendees ?? [],
@@ -160,7 +155,8 @@ public final class MeetingDetector: ObservableObject {
                 logger.log(.meetingDetection, detail: "autoStart \(candidate.platform.rawValue)")
                 onStartRequested?(candidate, true)
             case .dismissBanner:
-                dismissBanner()
+                // The engine has already dropped its banner, and may hold the next one.
+                hideBanner()
             case .autoStop:
                 logger.log(.meetingDetection, detail: "autoStop")
                 onAutoStopRequested?()
@@ -203,11 +199,15 @@ public final class MeetingDetector: ObservableObject {
     }
 
     public func dismissBanner() {
+        hideBanner()
+        engine.clearBanner()
+    }
+
+    private func hideBanner() {
         countdownTask?.cancel()
         countdownTask = nil
         pendingCandidate = nil
         countdownRemainingMs = 0
-        engine.clearBanner()
     }
 
     public func copyNoticeToPasteboard(localOnly: Bool) {

@@ -59,11 +59,23 @@ public struct MenuBarPopoverView: View {
                 actions.stopRecording()
             }
             .accessibilityLabel("Stop recording meeting")
+        } else if model.pendant.isStarting {
+            Text("Connecting to Omi")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textPrimary)
+            PaperButton("Cancel", expands: true) {
+                actions.stopRecording()
+            }
         } else {
             PaperButton("Record Meeting", systemImage: "record.circle", role: .primary, expands: true) {
                 actions.startRecording()
             }
             .accessibilityLabel("Start recording a meeting")
+            if model.pendant.nearby {
+                PaperButton("Record with Omi", systemImage: "dot.radiowaves.left.and.right", expands: true) {
+                    actions.startOmiRecording()
+                }
+            }
         }
     }
 

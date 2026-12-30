@@ -154,13 +154,14 @@ public enum MeetingCandidateResolver {
             }
             if let name = candidate.name {
                 let lowered = name.lowercased()
-                if lowered.contains("cpthost") || lowered.contains("zoom") { return zoomRootBundleID }
-                if lowered.contains("slack helper") { return slackRootBundleID }
-                if lowered.contains("google chrome") { return "com.google.Chrome" }
-                if lowered.contains("safari") { return "com.apple.Safari" }
-                if lowered.contains("brave") { return "com.brave.Browser" }
-                if lowered.contains("microsoft edge") { return "com.microsoft.edgemac" }
-                if lowered.contains("dia") { return "company.thebrowser.dia" }
+                // From the start of the name: "Dialpad" is not Dia, and "ZoomIt" is not Zoom.
+                if lowered == "cpthost" || lowered.hasPrefix("zoom.us") { return zoomRootBundleID }
+                if lowered.hasPrefix("slack helper") { return slackRootBundleID }
+                if lowered.hasPrefix("google chrome") { return "com.google.Chrome" }
+                if lowered.hasPrefix("safari") { return "com.apple.Safari" }
+                if lowered.hasPrefix("brave browser") { return "com.brave.Browser" }
+                if lowered.hasPrefix("microsoft edge") { return "com.microsoft.edgemac" }
+                if lowered == "dia" || lowered.hasPrefix("dia helper") { return "company.thebrowser.dia" }
             }
             current = candidate.parentPID.flatMap { allByPID[$0] }
             depth += 1
@@ -186,11 +187,12 @@ public enum MeetingCandidateResolver {
         ignoredBundleIDs: Set<String> = [],
         selfPID: pid_t = getpid(),
         browserTab: BrowserTabCheckResult = .unavailable,
+        browserTabs: [String: BrowserTabCheckResult] = [:],
         calendarTitle: String? = nil,
         calendarEventID: String? = nil,
         attendees: [String] = []
     ) -> MeetingCandidate? {
-        let byPID = Dictionary(uniqueKeysWithValues: processes.map { ($0.pid, $0) })
+        let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
         var zoomMatches: [(AudioProcessSnapshot, String)] = []
         var slackMatches: [(AudioProcessSnapshot, String)] = []
         var browserMatches: [(AudioProcessSnapshot, String)] = []
@@ -236,19 +238,17 @@ public enum MeetingCandidateResolver {
         if !slackMatches.isEmpty {
             return makeCandidate(platform: .slackHuddle, root: slackRootBundleID, matches: slackMatches, defaultTitle: "Slack Huddle")
         }
-        if let browser = browserMatches.first {
-            let root = browser.1
-            switch browserTab {
-            case let .meetURL(_, title):
-                let tabTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let fallback = (tabTitle?.isEmpty == false ? tabTitle! : "Google Meet")
-                return makeCandidate(platform: .googleMeet, root: root, matches: browserMatches, defaultTitle: fallback)
-            case .nonMeeting:
-                return nil
-            case .unavailable:
-                // Automation permission declined: gracefully fall back to mic-input detection.
-                return makeCandidate(platform: .googleMeet, root: root, matches: browserMatches, defaultTitle: "Browser meeting")
-            }
+        // Each browser is judged by its own tab: one showing Meet first, then one that could not be asked.
+        let answers = browserMatches.map { (root: $0.1, tab: browserTabs[$0.1] ?? browserTab) }
+        for answer in answers {
+            guard case let .meetURL(_, title) = answer.tab else { continue }
+            let tabTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallback = (tabTitle?.isEmpty == false ? tabTitle! : "Google Meet")
+            return makeCandidate(platform: .googleMeet, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: fallback)
+        }
+        if let answer = answers.first(where: { $0.tab == .unavailable }) {
+            // Automation permission declined: gracefully fall back to mic-input detection.
+            return makeCandidate(platform: .googleMeet, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: "Browser meeting")
         }
         return nil
     }
@@ -343,8 +343,13 @@ public struct MeetingDetectionEngine: Sendable {
     public var autoStopDelayMs: Int64
     private var debouncer: MeetingDebouncer
     private var autoStopTracker: MeetingAutoStopTracker
+    /// Neither listening nor playing: the app has left the call. One that still plays may only be muted.
+    private var silentStopTracker = MeetingAutoStopTracker(stopDelayMs: 5000)
     public private(set) var bannerCandidate: MeetingCandidate?
     public private(set) var autoStartedCandidate: MeetingCandidate?
+    /// Apps whose current call was already offered or recorded, so it is not offered again.
+    private var offeredApps: Set<String> = []
+    private var offeredReleasedAtMs: [String: Int64] = [:]
 
     public init(debounceMs: Int64 = 2000, autoStopDelayMs: Int64 = 15_000) {
         self.debounceMs = debounceMs
@@ -358,6 +363,7 @@ public struct MeetingDetectionEngine: Sendable {
         ignoredBundleIDs: Set<String> = [],
         selfPID: pid_t = getpid(),
         browserTab: BrowserTabCheckResult = .unavailable,
+        browserTabs: [String: BrowserTabCheckResult] = [:],
         calendarTitle: String? = nil,
         calendarEventID: String? = nil,
         attendees: [String] = [],
@@ -370,6 +376,7 @@ public struct MeetingDetectionEngine: Sendable {
             ignoredBundleIDs: ignoredBundleIDs,
             selfPID: selfPID,
             browserTab: browserTab,
+            browserTabs: browserTabs,
             calendarTitle: calendarTitle,
             calendarEventID: calendarEventID,
             attendees: attendees
@@ -377,41 +384,76 @@ public struct MeetingDetectionEngine: Sendable {
         let emission = debouncer.ingest(candidate: resolved, atMs: atMs)
         var decisions: [MeetingDetectionDecision] = []
 
-        if let candidate = emission.candidateBecameActive, !recordingActive, bannerCandidate == nil, autoStartedCandidate == nil {
-            if instantAutoStart {
-                autoStartedCandidate = candidate
-                autoStopTracker.reset(inputActive: true)
-                decisions.append(.autoStart(candidate))
-            } else {
-                bannerCandidate = candidate
-                decisions.append(.showBanner(candidate))
+        let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
+        let safariIsRunning = processes.contains {
+            $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
+        }
+        func processesOf(_ app: String) -> [AudioProcessSnapshot] {
+            processes.filter {
+                (MeetingCandidateResolver.rootBundleID(for: $0, allByPID: byPID)
+                    ?? MeetingCandidateResolver.browserRoot(for: $0, allByPID: byPID, safariIsRunning: safariIsRunning)) == app
             }
         }
-        if emission.candidateCleared, bannerCandidate != nil {
+
+        // A call ends when its app has been off the microphone for a second. The tab in front says nothing about it.
+        // A call app that still plays sound may only be muted. A browser may be playing anything.
+        for app in offeredApps {
+            if let releasedAtMs = offeredReleasedAtMs[app], atMs - releasedAtMs >= 1000 {
+                offeredApps.remove(app)
+                offeredReleasedAtMs[app] = nil
+            } else if processesOf(app).contains(where: { $0.isRunningInput || ($0.isRunningOutput && !MeetingCandidateResolver.isBrowserBundle(app)) }) {
+                offeredReleasedAtMs[app] = nil
+            } else if offeredReleasedAtMs[app] == nil {
+                offeredReleasedAtMs[app] = atMs
+            }
+        }
+
+        let fresh = emission.candidateBecameActive.flatMap { offeredApps.contains($0.bundleID) ? nil : $0 }
+        // The banner goes when its call ends, its app quits, or another call takes its place.
+        if let banner = bannerCandidate,
+           fresh != nil || !offeredApps.contains(banner.bundleID) || processesOf(banner.bundleID).isEmpty {
             bannerCandidate = nil
             decisions.append(.dismissBanner)
         }
+        if let candidate = fresh {
+            if let active = autoStartedCandidate, active.bundleID != candidate.bundleID {
+                // Another call began before the recording of the last one ended. Offer it after that.
+                debouncer = MeetingDebouncer(debounceMs: debounceMs)
+            } else {
+                offeredApps.insert(candidate.bundleID)
+            }
+            if !recordingActive, bannerCandidate == nil, autoStartedCandidate == nil {
+                if instantAutoStart {
+                    autoStartedCandidate = candidate
+                    autoStopTracker.reset(inputActive: true)
+                    silentStopTracker.reset(inputActive: true)
+                    decisions.append(.autoStart(candidate))
+                } else {
+                    bannerCandidate = candidate
+                    decisions.append(.showBanner(candidate))
+                }
+            }
+        }
 
         if let active = autoStartedCandidate {
-            let byPID = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { _, latest in latest })
-            let safariIsRunning = processes.contains {
-                $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
-            }
-            let stillActive = processes.contains { process in
-                guard process.isRunningInput else { return false }
+            let ofCall = processes.filter { process in
+                guard process.isRunningInput || process.isRunningOutput else { return false }
                 if process.bundleID == active.bundleID { return true }
+                if MeetingCandidateResolver.rootBundleID(for: process, allByPID: byPID) == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
-                if active.platform == .zoom, let name = process.name?.lowercased(), name.contains("cpthost") || name.contains("zoom") { return true }
-                if active.platform == .slackHuddle, let name = process.name?.lowercased(), name.contains("slack") { return true }
                 if active.platform == .googleMeet,
                    MeetingCandidateResolver.browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning) == active.bundleID {
                     return true
                 }
-                if active.platform == .googleMeet, let bundle = process.bundleID, MeetingCandidateResolver.isBrowserBundle(bundle) { return true }
                 return false
             }
-            if autoStopTracker.update(inputActive: stillActive, atMs: atMs) {
+            let released = autoStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
+            let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
+            if released || silent {
                 autoStartedCandidate = nil
+                // Not the user's choice: if the call goes on, it is offered again.
+                offeredApps.remove(active.bundleID)
+                offeredReleasedAtMs[active.bundleID] = nil
                 decisions.append(.autoStop)
             }
         }
@@ -428,6 +470,7 @@ public struct MeetingDetectionEngine: Sendable {
         if autoDetected {
             autoStartedCandidate = candidate
             autoStopTracker.reset(inputActive: true)
+            silentStopTracker.reset(inputActive: true)
         } else {
             autoStartedCandidate = nil
         }
@@ -587,13 +630,17 @@ public final class BrowserTabChecker {
             let lines = output.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
             let url = lines.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let title = lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : nil
-            if url.lowercased().contains("meet.google.com") {
+            if Self.isMeet(url) {
                 return .meetURL(url: url, title: title)
             }
             sawNonMeeting = true
         }
         if sawNonMeeting { return .nonMeeting(url: "", title: nil) }
         return unavailable ? .unavailable : .nonMeeting(url: "", title: nil)
+    }
+
+    static func isMeet(_ url: String) -> Bool {
+        URLComponents(string: url)?.host?.lowercased() == "meet.google.com"
     }
 
     static func script(for bundleID: String, appName: String) -> String? {

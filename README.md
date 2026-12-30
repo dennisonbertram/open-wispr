@@ -16,6 +16,7 @@
 OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 - **Hold `fn` to dictate anywhere.** Speak while holding the key; a Flow Bar appears above your Dock, on-device transcription and cleanup run, and the text is pasted at your cursor without clobbering clipboard history.
+- **Tap twice to go hands-free.** OpenWispr keeps listening until you press the key again. Three quick taps right after a dictation delete it from the text field.
 - **Capture meetings without a bot or Screen Recording permission.** CoreAudio Process Taps capture your microphone and call audio directly. Turns are diarized, speakers can be named, and summaries are generated locally.
 
 **Website:** https://dennisonbertram.github.io/open-wispr/

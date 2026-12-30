@@ -6,7 +6,7 @@ import OpenWisprKit
 
 /// Local `Qwen3-4B` 4-bit dictation cleanup via `mlx-swift-lm` on the Metal GPU
 /// (`D-09`, `REQ-004`). `/no_think` mode, temperature `0.0`, and
-/// `max_tokens = max(32, rawTokens * 2)`.
+/// `max_tokens` = the largest of 32, twice the words and one and a half times the text's tokens.
 public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     public static let modelFolderName = "qwen3-4b-4bit"
     public static let defaultIdleTimeoutMs = ModelResidency.idleTimeoutMs
@@ -128,10 +128,12 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
                     + [.user(prompt)],
                 additionalContext: ["enable_thinking": false]
             ))
+            let source = context.tokenizer.encode(text: rawText, addSpecialTokens: false)
             let tokens = try decoder.generate(
                 prompt: input.text.tokens.reshaped(-1).asArray(Int32.self).map(Int.init),
-                source: context.tokenizer.encode(text: rawText, addSpecialTokens: false),
-                maxTokens: maxTokens,
+                source: source,
+                // Some languages and numbers take more than two tokens a word. Cleanup only takes words out.
+                maxTokens: max(maxTokens, source.count * 3 / 2),
                 context: context
             )
             return context.tokenizer.decode(tokens: tokens, skipSpecialTokens: true)
@@ -153,6 +155,49 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         let parameters = GenerateParameters(maxTokens: maxTokens, temperature: 0)
         let session = ChatSession(model, instructions: systemPrompt, generateParameters: parameters)
         let response = try await session.respond(to: userPrompt)
+        touch()
+        return Self.sanitizeResponse(response)
+    }
+
+    public func load() async throws {
+        _ = try await loadContainerIfNeeded()
+    }
+
+    /// Returns once no model load is in progress.
+    public func waitForLoad() async {
+        _ = try? await loadInFlight?.value
+    }
+
+    public func promptTokens(systemPrompt: String, userPrompt: String, thinking: Bool = false) async throws -> Int {
+        let model = try await loadContainerIfNeeded()
+        return try await Self.chatTokens(systemPrompt, userPrompt, thinking: thinking, model: model).count
+    }
+
+    /// Outside the model's turn and off this actor, so that a dictation does not wait for a long prompt to be read.
+    private nonisolated static func chatTokens(_ systemPrompt: String, _ userPrompt: String, thinking: Bool, model: ModelContainer) async throws -> [Int] {
+        try await model.tokenizer.applyChatTemplate(
+            messages: [["role": "system", "content": systemPrompt], ["role": "user", "content": userPrompt]],
+            tools: nil,
+            additionalContext: ["enable_thinking": thinking]
+        )
+    }
+
+    /// Generation for chat and summaries. It lets go of the model after every short step, and the model serves
+    /// callers in turn, so a dictation waits for one step and never for an answer. Cancelling stops
+    /// at the next step.
+    public func generateInSteps(systemPrompt: String, userPrompt: String, maxTokens: Int, thinking: Bool = false) async throws -> String {
+        try Task.checkCancellation()
+        let model = try await loadContainerIfNeeded()
+        touch()
+        let steps = SteppedDecoder()
+        let prompt = try await Self.chatTokens(systemPrompt, userPrompt, thinking: thinking, model: model)
+        await model.perform { context in steps.start(prompt: prompt, context: context) }
+        var finished = false
+        while !finished {
+            try Task.checkCancellation()
+            finished = await model.perform { context in steps.step(maxTokens: maxTokens, context: context) }
+        }
+        let response = await model.tokenizer.decode(tokens: steps.output, skipSpecialTokens: true)
         touch()
         return Self.sanitizeResponse(response)
     }
@@ -191,6 +236,8 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         if let end = text.range(of: "</think>") {
             text = String(text[end.upperBound...])
         }
+        // The reply was cut off before the thinking ended.
+        if let start = text.range(of: "<think>") { text = String(text[..<start.lowerBound]) }
         text = text.replacingOccurrences(of: "/no_think", with: "")
         return stripPromptWrapperTags(text)
     }
@@ -232,5 +279,25 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
             guard !Task.isCancelled else { return }
             await self?.unloadIfIdle()
         }
+    }
+}
+
+/// `generateInSteps` where an `LLMTextGenerating` is wanted.
+public struct SteppedGenerator: PromptMeasuring {
+    private let cleaner: MLXQwenCleaner
+    private let thinking: Bool
+
+    /// With `thinking` the model reasons before it answers: slower, and better at judging what was said.
+    public init(_ cleaner: MLXQwenCleaner, thinking: Bool = false) {
+        self.cleaner = cleaner
+        self.thinking = thinking
+    }
+
+    public func generate(systemPrompt: String, userPrompt: String, maxTokens: Int) async throws -> String {
+        try await cleaner.generateInSteps(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens, thinking: thinking)
+    }
+
+    public func promptTokens(systemPrompt: String, userPrompt: String) async throws -> Int {
+        try await cleaner.promptTokens(systemPrompt: systemPrompt, userPrompt: userPrompt, thinking: thinking)
     }
 }

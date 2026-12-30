@@ -10,8 +10,9 @@
     #open = new Map(); // participant id -> { name, start, seen }
     #done = [];
 
-    isSpeaking(id) {
-      return this.#open.has(id);
+    /** Whether the turn going on already has a name, so the page need not read it again. */
+    hasName(id) {
+      return Boolean(this.#open.get(id)?.name);
     }
 
     speaking(id, name, now) {

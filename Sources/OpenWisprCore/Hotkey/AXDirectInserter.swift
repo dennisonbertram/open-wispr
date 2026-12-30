@@ -6,6 +6,12 @@ import Foundation
 public protocol AXInserting: AnyObject {
     /// Attempts a direct `kAXSelectedTextAttribute` write + value-length read-back.
     func tryDirectInsert(text: String) -> Bool
+    /// Deletes `text` if it stands right before the cursor.
+    func tryDelete(text: String) -> Bool
+}
+
+public extension AXInserting {
+    func tryDelete(text: String) -> Bool { false }
 }
 
 @MainActor
@@ -62,8 +68,8 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
 
         var valueBefore: CFTypeRef?
         let beforeStatus = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueBefore)
-        let beforeString = (beforeStatus == .success ? valueBefore as? String : nil) ?? ""
-        let beforeLength = beforeString.utf16.count
+        // An empty field may answer "no value".
+        let beforeString = beforeStatus == .noValue ? "" : beforeStatus == .success ? valueBefore as? String : nil
 
         // If a selection is being replaced, the value grows by inserted - selected.
         var selectedLength = 0
@@ -89,9 +95,40 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
             // The write itself succeeded; do not risk a duplicate paste fallback.
             return true
         }
-        let delta = afterString.utf16.count - beforeLength
-        let expectedDelta = text.utf16.count - selectedLength
-        return delta == expectedDelta
+        return Self.didInsert(before: beforeString, after: afterString, inserted: text, selectedLength: selectedLength)
+    }
+
+    /// False only when the write demonstrably did nothing, which some apps report as success.
+    /// Anything else must not be pasted as well, or the text could appear twice.
+    static func didInsert(before: String?, after: String, inserted: String, selectedLength: Int) -> Bool {
+        guard let before else { return true }
+        // Unchanged is right only when the selection was replaced by as much text.
+        return after != before || inserted.utf16.count == selectedLength
+    }
+
+    public func tryDelete(text: String) -> Bool {
+        var valueRef: CFTypeRef?, rangeRef: CFTypeRef?
+        var cursor = CFRange()
+        guard let element = focusedElement(),
+              AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
+              let value = valueRef as? NSString,
+              AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+              let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID(),
+              AXValueGetValue(rangeRef as! AXValue, .cfRange, &cursor), cursor.length == 0 else { return false }
+        let length = (text as NSString).length
+        let start = cursor.location - length
+        guard length > 0, start >= 0, cursor.location <= value.length,
+              value.substring(with: NSRange(location: start, length: length)) == text else { return false }
+        var range = CFRange(location: start, length: length)
+        guard let selection = AXValueCreate(.cfRange, &range),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, selection) == .success
+        else { return false }
+        if AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, "" as CFString) == .success { return true }
+        // Put the cursor back, or the next key would replace the selection.
+        if let old = AXValueCreate(.cfRange, &cursor) {
+            AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, old)
+        }
+        return false
     }
 
     public func hasEditableFocusedElement() -> Bool {

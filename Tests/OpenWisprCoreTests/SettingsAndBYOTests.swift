@@ -1,3 +1,5 @@
+import AppKit
+import Network
 import XCTest
 import os
 @testable import OpenWisprCore
@@ -557,57 +559,39 @@ final class SettingsAndBYOTests: XCTestCase {
         }
     }
 
-    func testSummaryRoutingGeneratorUsesBYOForMapReduceAndFallsBackLocally() async throws {
+    func testSummaryRoutingGeneratorUsesBYOForEveryCallAndFallsBackLocally() async throws {
         let keychain = InMemoryKeychainStore()
         let config = BYOProviderConfig(provider: .anthropic, endpoint: "https://api.anthropic.com/v1", modelName: "claude-sonnet-4-6", apiKey: "sk-ant-test")
-        let meeting = Meeting(id: "m-1", title: "Long call", platform: .zoom, startedAt: 0, endedAt: 2_520_000, status: .completed)
-        let sentence = Array(repeating: "word", count: 1000).joined(separator: " ")
-        var turns: [Turn] = []
-        for index in 0..<12 {
-            let channel: TurnChannel = index % 2 == 0 ? .you : .remote
-            let speaker: String = index % 2 == 0 ? "You" : "Priya Patel"
-            let start: Int64 = Int64(index) * 60_000
-            turns.append(Turn(id: "turn-\(index)", meetingID: "m-1", channel: channel, speakerName: speaker, startMs: start, endMs: start + 50_000, text: "Turn \(index) \(sentence)"))
-        }
-        let expectedChunks = SummaryPromptBuilder.chunkTurns(turns, maxTokens: 5000, overlapTokens: 200)
-        XCTAssertGreaterThan(expectedChunks.count, 1)
+        let meeting = Meeting(id: "m-1", title: "Call", platform: .zoom, startedAt: 0, endedAt: 60_000, status: .completed)
+        let turns = [Turn(id: "t1", meetingID: "m-1", channel: .you, speakerName: "You", startMs: 5_000, endMs: 9_000, text: "I'll ring the printer tomorrow.")]
+        let notes = "SUBJECTS | Printer\nTASK | 00:05 | You | Ring the printer tomorrow"
+        let expected = MeetingSummary(topics: ["Printer"], decisions: [], actions: ["You: Ring the printer tomorrow"])
 
-        // BYO success for every map + reduce call.
-        var responses: [MockBYOTransport.Kind] = Array(repeating: .http(status: 200, body: sampleAnthropicBody("- byo note")), count: expectedChunks.count)
-        responses.append(.http(status: 200, body: sampleAnthropicBody("{\"topics\":[\"BYO Topic\"],\"decisions\":[\"BYO Decision\"],\"actions\":[\"BYO Action\"]}")))
-        let transport = MockBYOTransport(responses: responses)
-        let sleeper = SleepRecorder()
-        let client = OptionalBYOClient(transport: transport, keychain: keychain, sleep: sleeper.sleep)
-        let local = CountingGenerator(response: "{\"topics\":[\"LOCAL\"],\"decisions\":[],\"actions\":[]}")
+        let transport = MockBYOTransport(responses: [
+            .http(status: 200, body: sampleAnthropicBody(notes)), .http(status: 200, body: sampleAnthropicBody("1 | KEEP"))
+        ])
+        let client = OptionalBYOClient(transport: transport, keychain: keychain, sleep: SleepRecorder().sleep)
+        let local = CountingGenerator(response: "SUBJECTS | LOCAL")
         let routing = SummaryRoutingGenerator(client: client, config: config, local: local)
         let result = try await MeetingSummarizer(generator: routing).summarize(meeting: meeting, turns: turns)
-
-        XCTAssertTrue(result.usedMapReduce)
-        XCTAssertEqual(result.chunkCount, expectedChunks.count)
-        XCTAssertEqual(transport.calls.count, expectedChunks.count + 1, "Every map and reduce call routes through BYO")
+        XCTAssertEqual(result.summary, expected)
+        XCTAssertEqual(transport.calls.count, 2, "The notes and their check both go to the provider")
         XCTAssertFalse(routing.usedFallback)
         let localCalls = await local.calls
         XCTAssertEqual(localCalls, 0)
-        XCTAssertEqual(result.summary, MeetingSummary(topics: ["BYO Topic"], decisions: ["BYO Decision"], actions: ["BYO Action"]))
-        let mapBody = try XCTUnwrap(try JSONSerialization.jsonObject(with: try XCTUnwrap(transport.calls.first?.request.httpBody)) as? [String: Any])
-        XCTAssertEqual(mapBody["max_tokens"] as? Int, 400, "Map calls keep the 400-token cap")
-        let reduceBody = try XCTUnwrap(try JSONSerialization.jsonObject(with: try XCTUnwrap(transport.calls.last?.request.httpBody)) as? [String: Any])
-        XCTAssertEqual(reduceBody["max_tokens"] as? Int, 900, "Reduce call keeps the 900-token cap")
         XCTAssertTrue(transport.calls.allSatisfy { $0.request.url?.absoluteString == "https://api.anthropic.com/v1/messages" })
 
-        // BYO failure on every call falls back locally per chunk, still producing a summary.
-        let failingTransport = MockBYOTransport(responses: Array(repeating: .http(status: 401, body: "{}"), count: 20))
+        // A provider that refuses every call: this Mac answers each one instead.
+        let failingTransport = MockBYOTransport(responses: Array(repeating: .http(status: 401, body: "{}"), count: 4))
         let failingClient = OptionalBYOClient(transport: failingTransport, keychain: keychain, sleep: { _ in })
-        let localJSON = "{\"topics\":[\"LOCAL FALLBACK\"],\"decisions\":[],\"actions\":[]}"
-        let localFallback = CountingGenerator(response: localJSON)
+        let localFallback = CountingGenerator(response: notes)
         let failingRouting = SummaryRoutingGenerator(client: failingClient, config: config, local: localFallback)
         let fallbackResult = try await MeetingSummarizer(generator: failingRouting).summarize(meeting: meeting, turns: turns)
-
         XCTAssertTrue(failingRouting.usedFallback)
-        XCTAssertEqual(failingTransport.calls.count, expectedChunks.count + 1, "401 is not retried")
+        XCTAssertEqual(failingTransport.calls.count, 2, "401 is not retried")
         let fallbackLocalCalls = await localFallback.calls
-        XCTAssertEqual(fallbackLocalCalls, expectedChunks.count + 1, "Every failing BYO call falls back to local Qwen3-4B")
-        XCTAssertEqual(fallbackResult.summary.topics, ["LOCAL FALLBACK"])
+        XCTAssertEqual(fallbackLocalCalls, 2)
+        XCTAssertEqual(fallbackResult.summary, expected)
     }
 
     func testBYODictationCleanerRoutesAndFallsBackToLocal() async throws {
@@ -1141,5 +1125,113 @@ final class SettingsAndBYOTests: XCTestCase {
         XCTAssertTrue(entitlements.contains("com.apple.security.app-sandbox"))
         XCTAssertTrue(entitlements.contains("com.apple.security.device.audio-input"))
         XCTAssertTrue(entitlements.contains("com.apple.security.automation.apple-events"))
+    }
+
+    func testAnEndpointWithOnlyAPasswordIsRejected() {
+        for endpoint in ["https://:SECRET@host", "https://user:SECRET@host", "http://:SECRET@localhost:11434"] {
+            XCTAssertFalse(BYOEndpointValidator.validate(endpoint).isValid, endpoint)
+        }
+        XCTAssertTrue(BYOEndpointValidator.validate("https://host").isValid)
+    }
+
+    func testAReplyThatWasCutOffIsNotTypedIntoADictation() async throws {
+        let keychain = InMemoryKeychainStore()
+        let settings = BYOSettingsStore(defaults: makeDefaults())
+        let transport = MockBYOTransport()
+        let client = OptionalBYOClient(transport: transport, keychain: keychain, sleep: { _ in })
+        let cleaner = BYODictationCleaner(client: client, settings: settings, keychain: keychain, localFallback: FakeLocalCleaner(text: "local text"))
+        let raw = "please send the report to Anna before Friday 2026-12-30, 14:00"
+        let bodies: [(BYOProvider, String)] = [
+            (.ollama, #"{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"please send the report to Anna before"}}]}"#),
+            (.anthropic, #"{"stop_reason":"max_tokens","content":[{"type":"text","text":"please send the report to Anna before"}]}"#)
+        ]
+        for (provider, body) in bodies {
+            try client.saveAPIKey("k", for: provider)
+            settings.setValidated(provider: provider, endpoint: provider.defaultEndpoint, modelName: provider.defaultModelName)
+            settings.dictationSelection = BYOProviderSelection(provider: provider)
+            transport.enqueue(.http(status: 200, body: body))
+            let text = try await cleaner.clean(rawText: raw, dictionary: [])
+            XCTAssertEqual(text, "local text", provider.title)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(transport.calls.last?.request.httpBody)) as? [String: Any])
+            XCTAssertGreaterThanOrEqual(sent["max_tokens"] as? Int ?? 0, raw.utf8.count)
+        }
+        // A cut answer in Ask or a summary is still worth showing.
+        transport.enqueue(.http(status: 200, body: bodies[0].1))
+        let config = BYOProviderConfig(provider: .ollama, endpoint: BYOProvider.ollama.defaultEndpoint, modelName: "m", apiKey: "")
+        let routing = SummaryRoutingGenerator(client: client, config: config, local: CountingGenerator(response: "LOCAL"))
+        let answer = try await routing.generate(systemPrompt: "s", userPrompt: "u", maxTokens: 32)
+        XCTAssertEqual(answer, "please send the report to Anna before")
+        XCTAssertEqual(transport.calls.last?.timeout, OptionalBYOClient.longRequestTimeout)
+    }
+
+    func testAServerThatTricklesBytesStillTimesOut() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let ready = expectation(description: "listening")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.send(content: Data("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n".utf8), completion: .idempotent)
+            for step in 1...20 {
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.3 * Double(step)) {
+                    connection.send(content: Data(" ".utf8), completion: .idempotent)
+                }
+            }
+        }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(listener.port).rawValue
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/"))
+        let start = Date()
+        do {
+            _ = try await URLSessionBYOTransport().send(URLRequest(url: url), timeout: 1)
+            XCTFail("The reply never ends")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
+
+    func testAThinkBlockFromAProviderIsRemoved() async throws {
+        let transport = MockBYOTransport()
+        let client = OptionalBYOClient(transport: transport, keychain: InMemoryKeychainStore(), sleep: { _ in })
+        let config = BYOProviderConfig(provider: .ollama, endpoint: "http://localhost:11434/v1", modelName: "qwen3:4b", apiKey: "")
+        transport.enqueue(.http(status: 200, body: sampleOpenAIBody("<think>\n\n</think>\n\nPlease send the report.")))
+        let outcome = try await client.completeOrFallback(systemPrompt: nil, userPrompt: "x", maxTokens: 64, config: config) { "local" }
+        XCTAssertEqual(outcome.text, "Please send the report.")
+        XCTAssertFalse(outcome.usedFallback)
+    }
+
+    func testAPastedModelNameIsSentWithoutItsSpaces() throws {
+        let config = BYOProviderConfig(provider: .ollama, endpoint: "http://localhost:11434/v1", modelName: " qwen3:4b \n", apiKey: "")
+        let request = try BYORequestBuilder.build(config: config, systemPrompt: nil, messages: [BYOChatMessage(role: "user", content: "hi")], maxTokens: 1)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["model"] as? String, "qwen3:4b", "The check uses this name too")
+    }
+
+    func testAWebPageIsNotAWorkingProvider() async throws {
+        let transport = MockBYOTransport()
+        let client = OptionalBYOClient(transport: transport, keychain: InMemoryKeychainStore(), sleep: { _ in })
+        try client.saveAPIKey("sk-old", for: .openAICompatible)
+        transport.enqueue(.http(status: 200, body: "<html>ok</html>"))
+        let page = await client.validateAndSave(provider: .openAICompatible, endpoint: "https://example.com/v1", modelName: "m", apiKey: "sk-new")
+        XCTAssertFalse(page.isSuccess)
+        XCTAssertEqual(client.loadAPIKey(for: .openAICompatible), "sk-old")
+        // One token can be too few for any text.
+        transport.enqueue(.http(status: 200, body: #"{"choices":[{"message":{"role":"assistant","content":null}}]}"#))
+        let empty = await client.validateAndSave(provider: .openAICompatible, endpoint: "https://example.com/v1", modelName: "m", apiKey: "sk-new")
+        XCTAssertTrue(empty.isSuccess)
+    }
+
+    @MainActor
+    func testTheNoSystemAudioMessageFitsThePill() {
+        let message = DualChannelAudioEngine.noSystemAudio
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let width = FlowBarMetrics.size(for: .toast(message)).width - 28
+        let box = (message as NSString).boundingRect(
+            with: NSSize(width: width, height: 1000), options: [.usesLineFragmentOrigin], attributes: [.font: font]
+        )
+        let lines = (box.height / NSLayoutManager().defaultLineHeight(for: font)).rounded()
+        XCTAssertLessThanOrEqual(lines, 2, "The pill shows two lines")
     }
 }

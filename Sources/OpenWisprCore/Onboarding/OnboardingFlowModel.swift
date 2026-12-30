@@ -238,15 +238,18 @@ public final class OnboardingFlowModel: ObservableObject {
 
     /// Starts a download in a cancellable background task (used by the view).
     public func startDownload() {
-        downloadTask?.cancel()
+        let previous = downloadTask
+        previous?.cancel()
         downloadTask = Task { [weak self] in
+            // A cancelled download removes its files last, and the new one uses the same folder.
+            await previous?.value
+            guard !Task.isCancelled else { return }
             await self?.performDownload()
         }
     }
 
     public func cancelDownload() {
         downloadTask?.cancel()
-        downloadTask = nil
         downloader?.purgeTempFiles()
         if isDownloading {
             downloadPhase = .idle
@@ -296,7 +299,9 @@ public final class OnboardingFlowModel: ObservableObject {
             }
             downloadPhase = .complete
             logger.log(.modelDownload, detail: "tier complete=\(selectedTier.rawValue)")
-        } catch is CancellationError {
+        } catch where error is CancellationError || Task.isCancelled {
+            // A cancelled transfer reports a URLError. Leave a download that was started since then alone.
+            guard downloadTask == nil || !Task.isCancelled else { return }
             downloader.purgeTempFiles()
             downloadPhase = .idle
         } catch {

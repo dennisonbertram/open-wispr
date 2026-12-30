@@ -20,7 +20,7 @@ public enum FTS5Query {
         guard !tokens.isEmpty else { return nil }
         return tokens
             .map { token in
-                let escaped = token.replacingOccurrences(of: "\"", with: "\"\"")
+                let escaped = token.replacingOccurrences(of: "\"", with: "\"\"", options: .literal)
                 return "\"\(escaped)\""
             }
             .joined(separator: " ")

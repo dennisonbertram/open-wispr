@@ -139,13 +139,8 @@ public final class CAFWriter {
                 let sampleStart = bodyStart + 4 // skip edit count
                 guard sampleStart <= bytes.count else { break }
                 let available = bytes.count - sampleStart
-                let declared: Int
-                if size < 0 {
-                    declared = available
-                } else {
-                    declared = min(available, max(0, Int(size - 4)))
-                }
-                let sampleCount = declared / 2
+                // The audio is always last. After a crash the header can say that there is less than was saved.
+                let sampleCount = available / 2
                 samples.reserveCapacity(samples.count + sampleCount)
                 var index = 0
                 while index < sampleCount {
@@ -156,7 +151,8 @@ public final class CAFWriter {
                 }
                 break
             } else {
-                guard size >= 0 else { break }
+                // Nothing can follow a chunk that says it is longer than the file.
+                guard size >= 0, size <= Int64(bytes.count - bodyStart) else { break }
                 offset = bodyStart + Int(size)
             }
         }

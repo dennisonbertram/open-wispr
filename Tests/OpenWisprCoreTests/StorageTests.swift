@@ -418,4 +418,115 @@ final class StorageTests: XCTestCase {
         }
         XCTAssertEqual(DatabaseManager.defaultDatabaseURL().lastPathComponent, "openwispr.sqlite")
     }
+
+    func testABulkRenameRebuildsTheSearchRowOnce() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        _ = try manager.insertMeeting(Meeting(id: "m", title: "Long", platform: .zoom, startedAt: 0))
+        let words = Array(repeating: "word", count: 15).joined(separator: " ")
+        let turns = (0..<2000).map {
+            Turn(id: "t\($0)", meetingID: "m", channel: .remote, speakerName: "Alpha", startMs: Int64($0), endMs: Int64($0) + 1, text: words)
+        }
+        let start = Date()
+        try manager.replaceTurns(meetingID: "m", with: turns)
+        XCTAssertEqual(try manager.renameSpeaker(meetingID: "m", from: "Alpha", to: "Bravo"), 2000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3, "one rebuild for each operation, not one for each turn")
+        XCTAssertEqual(try manager.searchMeetings(query: "Bravo").count, 1)
+        XCTAssertTrue(try manager.searchMeetings(query: "Alpha").isEmpty)
+        // The triggers are back.
+        try manager.insertTurn(Turn(id: "last", meetingID: "m", channel: .you, speakerName: "You", startMs: 9000, endMs: 9001, text: "zebra"))
+        XCTAssertEqual(try manager.searchMeetings(query: "zebra").count, 1)
+    }
+
+    func testAddingATermAgainChangesItsCapitals() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        _ = try manager.addDictionaryEntry(misspelling: "open whisper", replacement: "Openwispr", now: 1)
+        _ = try manager.addDictionaryEntry(misspelling: "open whisper", replacement: "OpenWispr", now: 2)
+        XCTAssertEqual(try manager.dictionaryEntries().map(\.replacement), ["OpenWispr"])
+    }
+
+    func testWipeRemovesDataBehindASymbolicLink() throws {
+        let outside = try makeTempDirectory().appendingPathComponent("OpenWispr", isDirectory: true)
+        let audio = outside.appendingPathComponent("audio/m", isDirectory: true)
+        try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 1000).write(to: audio.appendingPathComponent("you.caf"))
+        let link = try makeTempDirectory().appendingPathComponent("OpenWispr")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let suite = "openwispr-wipe-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func service(_ root: URL) -> UninstallService {
+            UninstallService(dataRoot: root, keychain: InMemoryKeychainStore(), defaults: defaults, launchAtLogin: nil)
+        }
+        XCTAssertEqual(service(link).computeFootprintBytes(), 1000)
+        XCTAssertTrue(try service(link).wipe().removedDataDirectory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path), "The recordings themselves must be gone")
+        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+
+        // A folder that also holds other things is left alone, and Uninstall says so.
+        try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        try Data([1]).write(to: outside.appendingPathComponent("taxes.pdf"))
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        XCTAssertThrowsError(try service(link).wipe())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path).sorted(), ["audio", "taxes.pdf"])
+        try FileManager.default.removeItem(at: link)
+
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: "/"))
+        XCTAssertThrowsError(try service(link).wipe())
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+    }
+
+    func testAMeetingStaysListedWhenItsAudioCannotBeDeleted() throws {
+        let root = try makeTempDirectory()
+        let manager = try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
+        defer { try? manager.close() }
+        let audioRoot = root.appendingPathComponent("audio", isDirectory: true)
+        let directory = audioRoot.appendingPathComponent("m-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data([1]).write(to: directory.appendingPathComponent("you-00001.caf"))
+        _ = try manager.insertMeeting(Meeting(id: "m-1", title: "Call", platform: .zoom, startedAt: 1, endedAt: 2, status: .completed, audioDir: directory.path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        XCTAssertThrowsError(try manager.deleteMeeting(id: "m-1", audioRootDirectory: audioRoot))
+        XCTAssertNotNil(try manager.meeting(id: "m-1"), "Otherwise nothing points to the audio any more")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        try manager.deleteMeeting(id: "m-1", audioRootDirectory: audioRoot)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+
+        // A folder that is already gone does not stop the delete.
+        _ = try manager.insertMeeting(Meeting(id: "m-2", title: "Call", platform: .zoom, startedAt: 1, audioDir: directory.path))
+        try manager.deleteMeeting(id: "m-2", audioRootDirectory: audioRoot)
+        XCTAssertNil(try manager.meeting(id: "m-2"))
+    }
+
+    func testALateDraftDoesNotUndoARename() async throws {
+        struct Slow: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                return "draft"
+            }
+        }
+        let root = try makeTempDirectory()
+        let manager = try DatabaseManager(url: root.appendingPathComponent("openwispr.sqlite"))
+        let controller = MeetingCaptureController(database: manager, dataRoot: root, clock: { 0 }, diskProvider: FakeDiskSpace(bytes: 20_000_000_000))
+        controller.setDraftTranscriber(Slow())
+        let meeting = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0)
+        controller.appendRemote([0.2, 0.2], atMs: 1000)
+        controller.appendRemote([0.1], atMs: 6500) // Writes the first turn and starts its draft.
+        XCTAssertEqual(try manager.renameSpeaker(meetingID: meeting.id, from: "Remote", to: "Alice"), 1)
+        for _ in 0..<200 where try manager.turns(meetingID: meeting.id).first?.text.isEmpty != false {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let turn = try XCTUnwrap(manager.turns(meetingID: meeting.id).first)
+        XCTAssertEqual(turn.text, "draft")
+        XCTAssertEqual(turn.speakerName, "Alice")
+    }
+
+    func testTheLengthLimitCountsLikeTheDatabase() throws {
+        let manager = try makeManager()
+        defer { try? manager.close() }
+        XCTAssertThrowsError(try manager.addDictionaryEntry(misspelling: "term", replacement: String(repeating: "❤️", count: 40))) { error in
+            XCTAssertEqual(error as? StorageError, .invalidDictionaryEntry(.tooLong(field: .replacement)))
+        }
+    }
 }

@@ -6,6 +6,7 @@ enum OpenWisprAppMain {
     @MainActor
     static func main() {
         if MeetBridge.runIfStartedByChrome() { return }
+        if MCPServer.runIfRequested() { return }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

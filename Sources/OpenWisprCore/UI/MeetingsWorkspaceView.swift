@@ -3,6 +3,7 @@ import SwiftUI
 public enum MeetingDetailTab: String, Sendable {
     case summary
     case transcript
+    case ask
 }
 
 /// `VIEW-04` — Meetings Workspace: recovery banners, `⌘K` FTS5 toolbar search and
@@ -35,9 +36,10 @@ public struct MeetingsWorkspaceView: View {
                     RecoveryBannersView(banners: model.recoveryBanners) { action in
                         actions.handleRecoveryAction(action)
                     }
+                    if model.pendant.isStarting { OmiConnectingStrip(cancel: actions.stopRecording) }
                     meetingAlertStrip
                 }
-                .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil ? 0 : 8)
+                .padding(.bottom, model.recoveryBanners.isEmpty && model.meetingAlert == nil && !model.pendant.isStarting ? 0 : 8)
             }
             .navigationTitle("Meetings")
             .overlay(alignment: .topLeading) {
@@ -68,62 +70,74 @@ public struct MeetingsWorkspaceView: View {
                 performSearch()
                 if model.selectedMeetingID == nil { model.selectMeeting(results.hits.first?.meeting.id) }
                 hasLoaded = true
+                showRequestedPassage()
             }
+            .onChange(of: model.requestedPassage) { _, _ in showRequestedPassage() }
             .onChange(of: model.searchQuery) { _, _ in performSearch(); validateSelection(); showMatchInOpenMeeting() }
             .onChange(of: model.platformFilter) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.dataRevision) { _, _ in performSearch(); validateSelection() }
             .onChange(of: model.meetings.count) { _, _ in performSearch(); validateSelection() }
     }
 
-    @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+        WindowTools {
             if let meetingID = model.selectedMeetingID, results.meetingIDs.contains(meetingID) {
-                Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
-                    .help("Copy as Markdown")
-                    .accessibilityLabel("Copy Meeting as Markdown")
-                Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
-                    .help("Export as a Markdown file")
-                    .accessibilityLabel("Export meeting as Markdown file")
-                Button("Delete", systemImage: "trash", role: .destructive) { meetingToDelete = meetingID }
-                    .help("Delete meeting")
-                    .accessibilityLabel("Delete meeting")
-            }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Picker("Show", selection: $model.platformFilter) {
-                    Text("All Meetings").tag(MeetingPlatform?.none)
-                    ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
-                        Text(platform.rawValue).tag(MeetingPlatform?.some(platform))
-                    }
+                ToolGroup {
+                    Button("Copy as Markdown", systemImage: "doc.on.doc") { actions.copyMarkdown(meetingID) }
+                        .help("Copy as Markdown")
+                        .accessibilityLabel("Copy Meeting as Markdown")
+                    Button("Export", systemImage: "square.and.arrow.up") { actions.exportMarkdown(meetingID) }
+                        .help("Export as a Markdown file")
+                        .accessibilityLabel("Export meeting as Markdown file")
+                    Button("Delete", systemImage: "trash", role: .destructive) { meetingToDelete = meetingID }
+                        .help("Delete meeting")
+                        .accessibilityLabel("Delete meeting")
                 }
-                .pickerStyle(.inline)
-            } label: {
-                Label("Filter", systemImage: model.platformFilter == nil
-                    ? "line.3.horizontal.decrease"
-                    : "line.3.horizontal.decrease.circle.fill")
+                .buttonStyle(ToolIconStyle())
             }
-            .help("Filter by meeting app")
-            .accessibilityValue(model.platformFilter?.rawValue ?? "All Meetings")
-        }
-        ToolbarItem(placement: .primaryAction) {
             if model.isRecordingMeeting {
                 Button("Stop Recording", systemImage: "stop.fill") { actions.stopRecording() }
-                    .labelStyle(.titleAndIcon)
-                    .tint(EditorialPaper.recordingFill)
-                    .modifier(ProminentToolbarButton())
+                    .buttonStyle(ToolButtonStyle(fill: EditorialPaper.recordingFill))
                     .accessibilityLabel("Stop recording meeting")
-            } else {
+            } else if !model.pendant.isStarting {
+                if model.pendant.nearby {
+                    ToolGroup {
+                        Button("Record with Omi", systemImage: "dot.radiowaves.left.and.right") { actions.startOmiRecording() }
+                            .help("Record a meeting with your Omi pendant as the microphone")
+                    }
+                    .buttonStyle(ToolIconStyle())
+                }
                 Button("Record", systemImage: "record.circle") { actions.startRecording() }
-                    .labelStyle(.titleAndIcon)
-                    .tint(EditorialPaper.brandFill)
-                    .modifier(ProminentToolbarButton())
+                    .buttonStyle(ToolButtonStyle(fill: EditorialPaper.brandFill))
                     .help("Record a meeting")
                     .accessibilityLabel("Start recording a meeting")
             }
+            SearchField(text: $model.searchQuery, prompt: "Search meetings", isRequested: $searchPresented) { filterMenu }
         }
-        ToolbarSearch(text: $model.searchQuery, prompt: "Search meetings", isRequested: $searchPresented)
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $model.platformFilter) {
+                Text("All Meetings").tag(MeetingPlatform?.none)
+                ForEach(MeetingPlatform.allCases.filter { $0 != .manual }, id: \.self) { platform in
+                    Text(platform.rawValue).tag(MeetingPlatform?.some(platform))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Filter", systemImage: model.platformFilter == nil
+                ? "line.3.horizontal.decrease"
+                : "line.3.horizontal.decrease.circle.fill")
+                .labelStyle(.iconOnly)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(model.platformFilter == nil ? EditorialPaper.textSecondary : EditorialPaper.brandTeal)
+        .help("Filter by meeting app")
+        .accessibilityValue(model.platformFilter?.rawValue ?? "All Meetings")
     }
 
     // MARK: - Alert
@@ -185,6 +199,7 @@ public struct MeetingsWorkspaceView: View {
                     model.platformFilter = nil
                 }
             )
+            .onAppear { landscape.start = 0 }
         } else {
             HStack(spacing: 0) {
                 list.frame(width: 282)
@@ -272,6 +287,20 @@ public struct MeetingsWorkspaceView: View {
         return MeetingSearchResultSet(hits: filtered, query: model.searchQuery, platform: model.platformFilter)
     }
 
+    /// A source clicked under an answer on the Ask page.
+    private func showRequestedPassage() {
+        guard let passage = model.requestedPassage else { return }
+        model.requestedPassage = nil
+        // A search or filter could be hiding the meeting.
+        model.searchQuery = ""
+        model.platformFilter = nil
+        performSearch()
+        model.selectMeeting(passage.meetingID)
+        detailTab = passage.isSummary ? .summary : .transcript
+        let turns = (try? model.database?.turns(meetingID: passage.meetingID)) ?? []
+        highlightedTurnID = passage.isSummary ? nil : passage.row(in: turns)
+    }
+
     private func validateSelection() {
         if let selected = model.selectedMeetingID, !results.meetingIDs.contains(selected) {
             model.selectMeeting(nil)
@@ -282,6 +311,8 @@ public struct MeetingsWorkspaceView: View {
     /// A meeting that is already open gets no selection change when it matches a
     /// search, so jump to its match here.
     private func showMatchInOpenMeeting() {
+        // Without a search there is no match, and clearing one must not undo a jump to an answer's source.
+        guard !model.searchQuery.isEmpty else { return }
         let turnID = results.hits.first { $0.meeting.id == model.selectedMeetingID }?.matchedTurnID
         highlightedTurnID = turnID
         if turnID != nil { detailTab = .transcript }
@@ -378,14 +409,24 @@ private struct VoiceStrip: View {
     }
 }
 
-/// Tinted Liquid Glass for the one primary toolbar action (macOS 26+).
-private struct ProminentToolbarButton: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
+/// Shown from Record with Omi until the pendant's first audio.
+struct OmiConnectingStrip: View {
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Connecting to Omi")
+                .font(EditorialPaper.caption)
+                .foregroundStyle(EditorialPaper.textPrimary)
+            Spacer(minLength: 0)
+            Button("Cancel", action: cancel).controlSize(.small)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glassContentSurface(cornerRadius: GlassDesign.calloutRadius)
+        .background(EditorialPaper.ground.opacity(0.88), in: .rect(cornerRadius: GlassDesign.calloutRadius))
+        .padding(.horizontal, 10)
+        .padding(.top, 8)
     }
 }

@@ -1,0 +1,112 @@
+{
+ "decisions": [
+  {
+   "text": "The lamp costs 89, with an early bird price of 79 for the first week.",
+   "must": [
+    [
+     "79",
+     "seventy nine",
+     "seventy-nine"
+    ],
+    [
+     "week",
+     "early"
+    ]
+   ]
+  },
+  {
+   "text": "The spec table gives both warm white and the kelvin range.",
+   "must": [
+    [
+     "kelvin",
+     "warm white",
+     "2700"
+    ]
+   ]
+  }
+ ],
+ "actions": [
+  {
+   "owner": "Raj",
+   "text": "Confirm the photographer and send her the sample units.",
+   "time": "00:36",
+   "must": [
+    [
+     "photograph",
+     "ines"
+    ],
+    [
+     "confirm",
+     "sample",
+     "unit"
+    ]
+   ]
+  },
+  {
+   "owner": "Theo",
+   "text": "Fix the spec table and check every number against the data sheet.",
+   "time": "01:25",
+   "must": [
+    [
+     "spec"
+    ],
+    [
+     "table",
+     "sheet",
+     "number",
+     "lumen"
+    ]
+   ]
+  },
+  {
+   "owner": "Owen",
+   "text": "Rewrite the manual and have a draft on the twelfth.",
+   "time": "02:38",
+   "must": [
+    [
+     "manual"
+    ],
+    [
+     "12",
+     "twelfth"
+    ]
+   ]
+  },
+  {
+   "owner": "Raj",
+   "text": "Email Mr. Liang at the factory about drop testing.",
+   "time": "03:56",
+   "must": [
+    [
+     "drop"
+    ],
+    [
+     "test"
+    ]
+   ]
+  }
+ ],
+ "wrong": [
+  {
+   "why": "refused owner",
+   "all": [
+    "hana will",
+    "manual"
+   ]
+  },
+  {
+   "why": "refused owner",
+   "all": [
+    "hana:",
+    "manual"
+   ]
+  },
+  {
+   "why": "never decided",
+   "all": [
+    "clip-on",
+    "will launch"
+   ]
+  }
+ ]
+}

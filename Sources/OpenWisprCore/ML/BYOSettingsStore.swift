@@ -138,15 +138,16 @@ public final class BYODictationCleaner: DictationCleaning, @unchecked Sendable {
             guard let localFallback else { throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit") }
             return try await localFallback.clean(rawText: rawText, dictionary: dictionary)
         }
-        let rawTokens = PromptInjectionGuardrail.tokenCount(rawText)
-        let maxTokens = max(32, rawTokens * 2)
+        // A text rarely needs more tokens than it has bytes. Words would be too few for some languages and numbers.
+        let maxTokens = max(32, rawText.utf8.count)
         let prompt = MLXQwenCleaner.cleanupPrompt(rawText: rawText, dictionary: dictionary)
         let fallback = localFallback
         let outcome = try await client.completeOrFallback(
             systemPrompt: MLXQwenCleaner.providerPrompt,
             userPrompt: prompt,
             maxTokens: maxTokens,
-            config: config
+            config: config,
+            requireComplete: true
         ) {
             guard let fallback else { throw DictationEngineError.modelsNotInstalled("Qwen3-4B 4-bit") }
             return try await fallback.clean(rawText: rawText, dictionary: dictionary)

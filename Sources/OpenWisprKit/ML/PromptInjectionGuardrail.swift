@@ -75,9 +75,12 @@ public enum PromptInjectionGuardrail {
         func words(_ text: String) -> [String] {
             text.lowercased().filter { !"'’".contains($0) }.split { !($0.isLetter || $0.isNumber) }.map(String.init)
         }
-        let known = Set(words(raw) + dictionary.flatMap { words($0.replacement) })
+        let spoken = words(raw)
+        let known = Set(spoken + dictionary.flatMap { words($0.replacement) })
         let written = words(cleaned)
         let new = written.filter { !known.contains($0) }.count
+        // "Yes, I can." in place of a long question is an answer, not an edit.
+        if new > 0, written.count * 2 < spoken.count { return new }
         return new > max(2, written.count / 3) ? new : nil
     }
 

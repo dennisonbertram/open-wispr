@@ -268,6 +268,7 @@ final class DictationPipelineTests: XCTestCase {
             "Ship it."
         )
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictionary>\n\n</dictionary>"), "")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Done. <think>The budget was approved [1]"), "Done.", "Cut off while thinking")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictation>\nShip it.\n</dictation>"), "")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship it. <dictionary>hint</dictionary>"), "Ship it.")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship </dictation> it."), "Ship  it.")
@@ -515,6 +516,18 @@ final class DictationPipelineTests: XCTestCase {
         }
     }
 
+    func testWaveDoesNotShrinkDuringALongSentence() {
+        var meter = VoiceMeter()
+        for _ in 0..<30 { meter.hear(meanSquare: 1e-5) }
+        // 20 seconds of speech with a short pause every 4 seconds.
+        for step in 0..<600 { meter.hear(meanSquare: step % 120 < 6 ? 1e-5 : step % 6 < 4 ? 1e-3 : 1e-4) }
+        XCTAssertGreaterThan(meter.height(meanSquare: 1e-3), 0.7)
+        XCTAssertGreaterThan(meter.height(meanSquare: 1e-4), 0.1)
+        // A room that gets louder is flat again after 15 seconds.
+        for _ in 0..<450 { meter.hear(meanSquare: 1e-3) }
+        XCTAssertLessThan(meter.height(meanSquare: 1e-3), 0.1)
+    }
+
     func testWaveRecoversFromBrokenSound() {
         var meter = VoiceMeter()
         for power in [Float.infinity, .nan, 0, 1e30] { meter.hear(meanSquare: power) }
@@ -619,5 +632,35 @@ final class DictationPipelineTests: XCTestCase {
         let result = try await pipeline.process(samples: [0], rawOnly: false)
         XCTAssertEqual(result.cleanedText, raw)
         XCTAssertTrue(result.guardrailFallback)
+    }
+
+    func testATermThatIsAlreadyWholeIsNotDoubled() {
+        let entries = [entry("Wispr", "Open Wispr"), entry("Smith", "Smith Jones")]
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "I use Open Wispr every day.", entries: entries), "I use Open Wispr every day.")
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "Ask Smith Jones.", entries: entries), "Ask Smith Jones.")
+        XCTAssertEqual(PersonalDictionaryEngine.apply(to: "I use wispr.", entries: entries), "I use Open Wispr.")
+    }
+
+    func testAShortAnswerIsNotAnEdit() async throws {
+        for (raw, reply) in [
+            ("Can you send me the report, I mean the invoice, by Friday?", "Yes, I can."),
+            ("what time does the shop close", "Sure.")
+        ] {
+            let pipeline = DictationPipeline(transcriber: FixedTranscriber(text: raw), cleaner: FakeCleaner(response: reply))
+            let result = try await pipeline.process(samples: [0], rawOnly: false)
+            XCTAssertEqual(result.cleanedText, raw)
+            XCTAssertTrue(result.guardrailFallback)
+        }
+        // Dropping most of the words is fine when nothing new is said.
+        XCTAssertNil(PromptInjectionGuardrail.newWords(raw: "send it to Karen and the whole team today, scratch that, send it later", cleaned: "Send it later.", dictionary: []))
+    }
+
+    func testAPhraseSaidManyTimesIsLeftOnce() {
+        for (raw, expected) in [
+            ("Well, can you can you can you send it?", "Well, can you send it?"),
+            ("I think we send we send we send we send it.", "I think we send it.")
+        ] {
+            XCTAssertEqual(DictationTidier.tidy(raw).text, expected)
+        }
     }
 }

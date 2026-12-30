@@ -125,14 +125,14 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertEqual(store.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf"])
         try store.append([0.7], channel: .remote, atMs: 120)
         XCTAssertEqual(store.chunkFiles(for: .remote).map(\.lastPathComponent), ["remote-00001.caf"])
-        XCTAssertEqual(try store.readSamples(channel: .you).count, 6)
+        XCTAssertEqual(store.readSamples(channel: .you).count, 6)
         XCTAssertEqual(try store.totalFrames(for: .you), 6)
         try store.closeAll()
 
         let resumed = try AudioChunkStore(directory: chunkDir, rotationMs: 100)
         try resumed.append([0.9], channel: .you, atMs: 200)
         XCTAssertEqual(resumed.chunkFiles(for: .you).map(\.lastPathComponent), ["you-00001.caf", "you-00002.caf", "you-00003.caf"])
-        XCTAssertEqual(try resumed.readSamples(channel: .you).count, 7)
+        XCTAssertEqual(resumed.readSamples(channel: .you).count, 7)
         try resumed.closeAll()
     }
 
@@ -284,47 +284,68 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertTrue(lowController.diskWarning?.contains("transcript is intact") == true)
     }
 
-    // MARK: - Silent-zero TCC detection (REQ-008)
+    // MARK: - Silent microphone
 
-    func testSilentZeroTCCDetectionPreservesYouChannelAndClearsOnAudio() throws {
+    func testSilentMicrophoneIsReportedButSilentCallIsNot() throws {
         let root = try makeTempDirectory()
         let db = try makeDatabase(in: root)
         let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
         let recorder = EventRecorder()
         controller.setEventHandler(recorder.handler)
+        _ = try controller.startMeeting(platform: .googleMeet, title: "Call", atMs: 0)
 
-        let meeting = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0)
-        controller.setTargetProcessRunningOutput(true)
+        for second in 0...30 {
+            controller.appendRemote([0, 0], atMs: Int64(second) * 1000)
+            controller.appendYou([0.001], atMs: Int64(second) * 1000)
+        }
+        XCTAssertFalse(controller.microphoneIsSilent, "Nobody else speaking is normal")
 
-        controller.appendRemote([0, 0, 0], atMs: 0)
-        XCTAssertFalse(controller.silentZeroWarning)
-        controller.appendRemote([0, 0], atMs: 9000)
-        XCTAssertFalse(controller.silentZeroWarning, "Under 10 s of bit-exact zeros must not raise the warning")
-        controller.appendYou([0.5], atMs: 9500)
-        controller.appendRemote([0, 0], atMs: 10_000)
-        XCTAssertTrue(controller.silentZeroWarning)
-        XCTAssertTrue(recorder.contains(.silentZeroDetected))
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 1, "You capture must be preserved")
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 7)
+        controller.appendYou([0, 0], atMs: 31_000)
+        controller.appendYou([0, 0], atMs: 40_999)
+        XCTAssertFalse(controller.microphoneIsSilent)
+        controller.appendYou([0, 0], atMs: 41_000)
+        XCTAssertTrue(controller.microphoneIsSilent)
+        XCTAssertTrue(recorder.contains(.microphoneSilent))
+        controller.appendYou([0.1], atMs: 42_000)
+        XCTAssertFalse(controller.microphoneIsSilent)
+        XCTAssertTrue(recorder.contains(.microphoneHeard))
 
-        // Non-zero remote audio clears the warning and resets the timer.
-        controller.appendRemote([0.1], atMs: 11_000)
-        XCTAssertFalse(controller.silentZeroWarning)
-        XCTAssertTrue(recorder.contains(.silentZeroCleared))
-        controller.appendRemote([0], atMs: 12_000)
-        controller.appendRemote([0], atMs: 21_999)
-        XCTAssertFalse(controller.silentZeroWarning)
-        controller.appendRemote([0], atMs: 22_000)
-        XCTAssertTrue(controller.silentZeroWarning)
+        // Private dictation takes the microphone away for a while.
+        controller.appendYou([0, 0], atMs: 43_000)
+        controller.beginPrivateDictation(atMs: 43_100)
+        controller.endPrivateDictation(atMs: 60_000)
+        controller.appendYou([0, 0], atMs: 60_100)
+        XCTAssertFalse(controller.microphoneIsSilent)
+    }
 
-        // Without RunningOutput == 1, zeros never trigger the silent-zero warning.
-        let root2 = try makeTempDirectory()
-        let db2 = try makeDatabase(in: root2)
-        let controller2 = makeController(database: db2, root: root2, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
-        _ = try controller2.startMeeting(platform: .zoom, title: "Output off", atMs: 0)
-        controller2.appendRemote([0], atMs: 0)
-        controller2.appendRemote([0], atMs: 20_000)
-        XCTAssertFalse(controller2.silentZeroWarning)
+    func testMicrophoneWithManyChannelsIsNotSilent() throws {
+        let mono = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false))
+        for channels in [1, 2, 3, 9] as [AVAudioChannelCount] {
+            let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels))
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, interleaved: false, channelLayout: layout)
+            let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+            input.frameLength = 4800
+            // Only on the last channel, like a microphone in the last socket of an audio interface.
+            for channel in 0..<Int(channels) {
+                for frame in 0..<4800 { input.floatChannelData![channel][frame] = channel == Int(channels) - 1 ? sin(Float(frame) / 20) * 0.5 : 0 }
+            }
+            let output = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: 4800))
+            let converter = try XCTUnwrap(AVAudioConverter(from: format.oneChannel, to: mono))
+            nonisolated(unsafe) var next: AVAudioPCMBuffer? = input.oneChannel(voiceProcessed: false)
+            converter.convert(to: output, error: nil) { _, status in
+                defer { next = nil }
+                status.pointee = next == nil ? .noDataNow : .haveData
+                return next
+            }
+            let peak = (0..<Int(output.frameLength)).map { abs(output.floatChannelData![0][$0]) }.max() ?? 0
+            XCTAssertGreaterThan(peak, 0.4 / Float(channels), "\(channels) channels")
+            if channels > 1 {
+                let first = input.oneChannel(voiceProcessed: true)
+                withExtendedLifetime(first) {
+                    XCTAssertEqual(first.floatChannelData![0][100], 0, "Voice processing: only the first")
+                }
+            }
+        }
     }
 
     // MARK: - Mid-meeting private fn dictation (REQ-010 / D-06)
@@ -379,7 +400,7 @@ final class MeetingCaptureTests: XCTestCase {
         // Mic resumes feeding the You channel afterwards.
         controller.appendYou([0.6], atMs: 11_000)
         let youAfterResume = try controller.readAudio(meetingID: meeting.id, channel: .you)
-        XCTAssertEqual(youAfterResume.count, 7)
+        XCTAssertEqual(youAfterResume.count, 2 + 6_000 * 16, "Silence fills the time since the first dictation began")
         XCTAssertEqual(youAfterResume.last ?? 0, 0.6, accuracy: 0.01)
 
         // 2.4 s pause rounds to 2 s in the marker text.
@@ -418,8 +439,15 @@ final class MeetingCaptureTests: XCTestCase {
         let finished = try XCTUnwrap(controller.stopMeeting(reason: .userStopped, atMs: 26_000))
         XCTAssertEqual(finished.statusValue, .completed)
         XCTAssertEqual(finished.endedAt, 26_000)
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .you).count, 4, "Both pre-sleep and post-wake audio are kept")
-        XCTAssertEqual(try controller.readAudio(meetingID: meeting.id, channel: .remote).count, 2)
+        // The passages before the sleep end at 6 s, so the audio after it begins there.
+        let you = try controller.readAudio(meetingID: meeting.id, channel: .you)
+        XCTAssertEqual(you.count, 6 * 16_000 + 2)
+        for (index, value) in [(0, 0.1), (1, 0.2), (96_000, 0.4), (96_001, 0.5)] as [(Int, Float)] {
+            XCTAssertEqual(you[index], value, accuracy: 0.001, "Both pre-sleep and post-wake audio are kept")
+        }
+        let remote = try controller.readAudio(meetingID: meeting.id, channel: .remote)
+        XCTAssertEqual(remote.count, 6 * 16_000 + 1)
+        XCTAssertEqual(remote[96_000], 0.6, accuracy: 0.001)
         let youFiles = AudioChunkStore.chunkFiles(in: root.appendingPathComponent("audio/\(meeting.id)"), channel: .you)
         XCTAssertGreaterThanOrEqual(youFiles.count, 2, "Resume must continue chunk numbering without overwriting")
         let uniqueNames = Set(youFiles.map(\.lastPathComponent))
@@ -569,10 +597,26 @@ final class MeetingCaptureTests: XCTestCase {
 
         // Still in call: no auto-stop.
         XCTAssertTrue(autoEngine.ingest(processes: zoomInput, atMs: 30_000, instantAutoStart: true).isEmpty)
-        // Call process releases mic input: auto-stop only after 15 s.
+        // Muted, but the call still plays: 15 s. Neither: the call is over after 5 s.
+        let zoomOutput = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        var mutedEngine = autoEngine
+        XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(mutedEngine.ingest(processes: zoomOutput, atMs: 54_999, instantAutoStart: true).isEmpty)
+        XCTAssertEqual(mutedEngine.ingest(processes: zoomOutput, atMs: 55_000, instantAutoStart: true), [.autoStop])
+        // Muted for a while, then a moment without sound, as when the headset is switched: the call goes on.
+        var switchingEngine = autoEngine
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: [], atMs: 48_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(switchingEngine.ingest(processes: zoomOutput, atMs: 48_500, instantAutoStart: true).isEmpty)
+        // A helper that is only known through its parent still holds the microphone.
+        let helper = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us"),
+                      AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "", name: "capture", isRunningInput: true, parentPID: 300)]
+        var helperEngine = autoEngine
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 40_000, instantAutoStart: true).isEmpty)
+        XCTAssertTrue(helperEngine.ingest(processes: helper, atMs: 60_000, instantAutoStart: true).isEmpty)
         XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 40_000, instantAutoStart: true).isEmpty)
-        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 54_999, instantAutoStart: true).isEmpty)
-        XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 55_000, instantAutoStart: true), [.autoStop])
+        XCTAssertTrue(autoEngine.ingest(processes: [], atMs: 44_999, instantAutoStart: true).isEmpty)
+        XCTAssertEqual(autoEngine.ingest(processes: [], atMs: 45_000, instantAutoStart: true), [.autoStop])
         XCTAssertNil(autoEngine.autoStartedCandidate)
 
         // Manual recording start clears auto-stop tracking permanently.
@@ -670,6 +714,155 @@ final class MeetingCaptureTests: XCTestCase {
         nonBrowserDetector.pollTick(atMs: 2000)
         XCTAssertEqual(nonBrowserQueries, 0)
         XCTAssertNil(nonBrowserDetector.pendingCandidate)
+    }
+
+    // MARK: - One offer per call
+
+    private static let chromeOnMic = AudioProcessSnapshot(pid: 400, audioObjectID: 6, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningInput: true)
+    private static let safariOnMic = AudioProcessSnapshot(pid: 500, audioObjectID: 8, bundleID: "com.apple.Safari", name: "Safari", isRunningInput: true)
+    private static let zoomOnMic = AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)
+    private static let slackOnMic = AudioProcessSnapshot(pid: 301, audioObjectID: 5, bundleID: "com.tinyspeck.slackmacgap", name: "Slack", isRunningInput: true)
+    private static let meetTab = BrowserTabCheckResult.meetURL(url: "https://meet.google.com/abc-defg-hij", title: "Weekly sync")
+    private static let otherTab = BrowserTabCheckResult.nonMeeting(url: "https://example.com", title: nil)
+
+    func testAnotherTabDuringACallDoesNotBringTheBannerBack() {
+        let chrome = [Self.chromeOnMic]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 0)
+        XCTAssertEqual(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 2000).count, 1)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.otherTab, atMs: 2500).isEmpty, "The banner stays up")
+        engine.clearBanner() // The user closes it.
+        _ = engine.ingest(processes: chrome, browserTab: Self.otherTab, atMs: 3000)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 3500).isEmpty)
+        XCTAssertTrue(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 6000).isEmpty, "It is still the same call")
+        // A second without the microphone: the next call is offered again.
+        _ = engine.ingest(processes: [], atMs: 6500)
+        _ = engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 7500)
+        XCTAssertEqual(engine.ingest(processes: chrome, browserTab: Self.meetTab, atMs: 9500).count, 1)
+    }
+
+    func testAStoppedRecordingDoesNotStartAgainInTheSameCall() {
+        let zoom = [Self.zoomOnMic]
+        let quiet = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us")]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: zoom, atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoom, atMs: 2000, instantAutoStart: true).count, 1)
+        engine.markRecordingStopped()
+        _ = engine.ingest(processes: quiet, atMs: 2500, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 3000, instantAutoStart: true)
+        XCTAssertTrue(engine.ingest(processes: zoom, atMs: 5000, instantAutoStart: true).isEmpty)
+        _ = engine.ingest(processes: quiet, atMs: 5500, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 6500, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoom, atMs: 8500, instantAutoStart: true).count, 1, "A new call")
+        // Muted: Zoom gives up the microphone but still plays the call.
+        engine.markRecordingStopped()
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 9000, instantAutoStart: true)
+        _ = engine.ingest(processes: muted, atMs: 12_000, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 12_500, instantAutoStart: true)
+        XCTAssertTrue(engine.ingest(processes: zoom, atMs: 15_000, instantAutoStart: true).isEmpty)
+    }
+
+    func testACallThatGoesOnAfterAnAutomaticStopIsOfferedAgain() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 3000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: muted, atMs: 18_000, instantAutoStart: true), [.autoStop])
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 20_000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 22_000, instantAutoStart: true).count, 1)
+    }
+
+    func testACallThatBeginsBeforeTheLastRecordingEndsIsOffered() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let next = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true), Self.chromeOnMic]
+        var decisions: [MeetingDetectionDecision] = []
+        for atMs in stride(from: Int64(2500), through: 22_500, by: 500) {
+            let isRecording = !decisions.contains(.autoStop)
+            decisions += engine.ingest(processes: next, browserTab: Self.meetTab, atMs: atMs, instantAutoStart: true, recordingActive: isRecording)
+        }
+        XCTAssertEqual(decisions.first, .autoStop)
+        guard decisions.count == 2, case let .autoStart(candidate) = decisions[1] else { return XCTFail("\(decisions)") }
+        XCTAssertEqual(candidate.bundleID, "com.google.Chrome")
+    }
+
+    func testAppsWhoseNamesOnlyContainACallAppAreNotCalls() {
+        let dialpad = [AudioProcessSnapshot(pid: 700, audioObjectID: 1, bundleID: "com.electron.dialpad", name: "Dialpad", isRunningInput: true)]
+        XCTAssertNil(MeetingCandidateResolver.resolve(processes: dialpad))
+        let zoomIt = [AudioProcessSnapshot(pid: 302, audioObjectID: 2, bundleID: "com.example.zoomit", name: "ZoomIt", isRunningInput: true)]
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        _ = engine.ingest(processes: zoomIt, atMs: 2500, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: zoomIt, atMs: 17_500, instantAutoStart: true), [.autoStop])
+    }
+
+    @MainActor
+    func testTheMeetTabIsCreditedToItsOwnBrowser() {
+        let both = [Self.chromeOnMic, Self.safariOnMic]
+        let detector = MeetingDetector(database: nil, scanner: { both }, browserTabProvider: { browsers in
+            browsers.contains { $0.bundleID == "com.apple.Safari" } ? Self.meetTab : Self.otherTab
+        })
+        detector.instantAutoStart = false
+        detector.pollTick(atMs: 0)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.bundleID, "com.apple.Safari")
+        XCTAssertEqual(detector.pendingCandidate?.processIDs, [500])
+    }
+
+    func testAnotherBrowserDoesNotKeepAMeetRecordingGoing() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.chromeOnMic], browserTab: Self.meetTab, atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.chromeOnMic], browserTab: Self.meetTab, atMs: 2000, instantAutoStart: true).count, 1)
+        let after = [AudioProcessSnapshot(pid: 400, audioObjectID: 6, bundleID: "com.google.Chrome", name: "Google Chrome", isRunningOutput: true), Self.safariOnMic]
+        _ = engine.ingest(processes: after, browserTab: Self.otherTab, atMs: 20_000, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: after, browserTab: Self.otherTab, atMs: 35_000, instantAutoStart: true), [.autoStop])
+    }
+
+    @MainActor
+    func testOnlyMeetsOwnAddressIsAMeetCall() {
+        XCTAssertTrue(BrowserTabChecker.isMeet("https://meet.google.com/abc-defg-hij"))
+        XCTAssertTrue(BrowserTabChecker.isMeet("https://MEET.google.com/abc-defg-hij?authuser=1"))
+        for url in ["https://meet.google.com.evil.com/x", "https://notmeet.google.com/", "https://evil.com/?q=meet.google.com", ""] {
+            XCTAssertFalse(BrowserTabChecker.isMeet(url), url)
+        }
+    }
+
+    @MainActor
+    func testABannerGivesWayToTheNextCallApp() {
+        var current = [Self.slackOnMic]
+        let detector = MeetingDetector(database: nil, scanner: { current })
+        detector.instantAutoStart = false
+        detector.pollTick(atMs: 0)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .slackHuddle)
+        // Zoom joins while Slack still holds the microphone.
+        current = [Self.slackOnMic, Self.zoomOnMic]
+        detector.pollTick(atMs: 2500)
+        detector.pollTick(atMs: 4500)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .zoom)
+        // And the new banner still goes when its own call ends.
+        current = []
+        detector.pollTick(atMs: 5000)
+        XCTAssertNil(detector.pendingCandidate)
+    }
+
+    func testMeetingDetectionDoesNotUseTheWallClock() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let detector = try String(contentsOf: root.appendingPathComponent("Sources/OpenWisprCore/Audio/MeetingDetector.swift"), encoding: .utf8)
+        XCTAssertFalse(detector.contains("EpochClock.nowMs()"), "A clock that is set back must not delay the end of a recording")
+        XCTAssertTrue(detector.contains("systemUptime"))
+    }
+
+    func testTwoAudioObjectsOfOneProcessDoNotCrash() {
+        let twice = [
+            AudioProcessSnapshot(pid: 42, audioObjectID: 1, bundleID: "us.zoom.xos", name: "zoom.us"),
+            AudioProcessSnapshot(pid: 42, audioObjectID: 2, bundleID: "us.zoom.xos", name: "zoom.us", isRunningInput: true)
+        ]
+        XCTAssertEqual(MeetingCandidateResolver.resolve(processes: twice)?.platform, .zoom)
     }
 
     // MARK: - Process tap stereo downmix & route-change loop guard (Opus 5.6 review)
@@ -779,5 +972,154 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertGreaterThan(resampled.map { abs($0) }.max() ?? 0, 0.05)
         XCTAssertEqual(ProcessTapCapture.resampleTo16k([0.1, 0.2], inputRate: 16_000), [0.1, 0.2])
         XCTAssertTrue(ProcessTapCapture.resampleTo16k([], inputRate: 48_000).isEmpty)
+    }
+
+    func testAChunkSizeBeyondTheFileDoesNotCrash() throws {
+        let size: [UInt8] = [0x7f] + [UInt8](repeating: 0xff, count: 7)
+        let data = Data(Array("caff".utf8) + [0, 1, 0, 0] + Array("desc".utf8) + size)
+        XCTAssertEqual(try CAFWriter.parseSamples(from: data), [])
+    }
+
+    func testWordsAfterAPrivateDictationAndASleepKeepTheirTime() async throws {
+        struct Names: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String {
+                Set(samples.map { Int(($0 * 10).rounded()) }).subtracting([0]).sorted().map(String.init).joined(separator: " ")
+            }
+        }
+        func said(_ word: Int) -> [Float] { [Float](repeating: Float(word) / 10, count: 80_000) }
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        func youTexts(_ id: String) async throws -> [String] {
+            _ = await PostMeetingDiarizer(database: db, diarizer: nil, transcriber: Names()).processMeeting(
+                meetingID: id, remoteSamples: [], youSamples: try controller.readAudio(meetingID: id, channel: .you)
+            )
+            return try db.turns(meetingID: id).filter { $0.channelValue == .you }.map(\.text)
+        }
+
+        // The microphone is off during the dictation, so nothing arrives.
+        let dictated = try controller.startMeeting(platform: .zoom, title: "Dictation", atMs: 0)
+        controller.appendYou(said(1), atMs: 5_000)
+        controller.beginPrivateDictation(atMs: 5_000)
+        controller.endPrivateDictation(atMs: 10_000)
+        controller.appendYou(said(2), atMs: 15_000)
+        controller.appendYou(said(3), atMs: 20_000)
+        controller.stopMeeting(atMs: 20_000)
+        let afterDictation = try await youTexts(dictated.id)
+        XCTAssertEqual(afterDictation, ["1", "2", "3"])
+
+        let slept = try controller.startMeeting(platform: .zoom, title: "Sleep", atMs: 0)
+        controller.appendYou(said(1), atMs: 5_000)
+        controller.handleWillSleep(atMs: 5_000)
+        _ = try controller.resumeInterruptedMeeting(meetingID: slept.id, atMs: 3_600_000)
+        controller.appendYou(said(2), atMs: 3_605_000)
+        controller.stopMeeting(atMs: 3_605_000)
+        let afterSleep = try await youTexts(slept.id)
+        XCTAssertEqual(afterSleep, ["1", "2"])
+    }
+
+    func testRecoveryCoversTheAudioAfterTheLastDraft() async throws {
+        struct Names: DictationTranscribing {
+            func transcribe(samples: [Float]) async throws -> String {
+                Set(samples.map { Int(($0 * 10).rounded()) }).sorted().map(String.init).joined(separator: " ")
+            }
+        }
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let crashed = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        let id = try crashed.startMeeting(platform: .zoom, title: "Crash", atMs: 0).id
+        for second in 1...9 {
+            crashed.appendYou([Float](repeating: Float(second) / 10, count: 16_000), atMs: Int64(second) * 1000)
+        }
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: 60_000), disk: disk)
+        _ = try relaunched.recoverOrphanedMeeting(meetingID: id)
+        _ = await PostMeetingDiarizer(database: db, diarizer: nil, transcriber: Names()).processMeeting(
+            meetingID: id, remoteSamples: [], youSamples: try relaunched.readAudio(meetingID: id, channel: .you)
+        )
+        XCTAssertEqual(try db.turns(meetingID: id).map(\.text).joined(separator: " "), "1 2 3 4 5 6 7 8 9")
+    }
+
+    func testOthersAreKeptUntilTheEndOfAPrivateDictation() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Call", atMs: 0).id
+        controller.appendRemote(tone(16_000), atMs: 2_000)
+        controller.beginPrivateDictation(atMs: 2_500)
+        controller.appendRemote(tone(16_000), atMs: 4_000)
+        controller.endPrivateDictation(atMs: 4_000)
+        controller.appendRemote(tone(16_000), atMs: 5_000)
+        controller.stopMeeting(atMs: 5_000)
+        let remote = try db.turns(meetingID: id).filter { $0.channelValue == .remote }
+        XCTAssertEqual(remote.map { [$0.startMs, $0.endMs] }, [[0, 2_500], [2_500, 4_000], [4_000, 5_000]])
+    }
+
+    func testAMeetingStoppedByAFullDiskIsStillFinished() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 500_000_000)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        controller.setPostMeetingFinalizationRequired(true)
+        let id = try controller.startMeeting(platform: .zoom, title: "Full disk", atMs: 0).id
+        disk.bytes = 50_000_000
+        controller.appendYou([0.5], atMs: 31_000)
+        XCTAssertFalse(controller.isRecording)
+        XCTAssertEqual(try controller.pendingFinalizationMeetingIDs(), [id])
+    }
+
+    func testOneBadChunkDoesNotCostTheOthers() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Damaged", atMs: 0).id
+        controller.appendYou([Float](repeating: 0.5, count: 1600), atMs: 1_000)
+        controller.stopMeeting(atMs: 2_000)
+        // A chunk of 100 samples that was left empty by a power loss.
+        try Data(count: 268).write(to: root.appendingPathComponent("audio/\(id)/you-00000.caf"))
+        let samples = try controller.readAudio(meetingID: id, channel: .you)
+        XCTAssertEqual(samples.count, 1700)
+        XCTAssertTrue(samples.prefix(100).allSatisfy { $0 == 0 })
+        XCTAssertEqual(samples[100], 0.5, accuracy: 0.001)
+    }
+
+    func testOthersWhoAreFirstHeardAfterASleepKeepTheirTime() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let controller = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: MutableDiskSpace(bytes: 20_000_000_000))
+        let id = try controller.startMeeting(platform: .zoom, title: "Late", atMs: 0).id
+        controller.appendYou(tone(160_000), atMs: 10_000)
+        controller.handleWillSleep(atMs: 10_000)
+        _ = try controller.resumeInterruptedMeeting(meetingID: id, atMs: 900_000)
+        controller.appendRemote([Float](repeating: 0.5, count: 16_000), atMs: 901_000)
+        controller.stopMeeting(atMs: 901_000)
+        let remote = try controller.readAudio(meetingID: id, channel: .remote)
+        XCTAssertEqual(remote.firstIndex { $0 != 0 }, 160_000)
+        XCTAssertEqual(remote.count, 176_000)
+    }
+
+    func testAShortWordBeforeACrashIsCovered() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        let disk = MutableDiskSpace(bytes: 20_000_000_000)
+        let crashed = makeController(database: db, root: root, clock: ClockBox(now: 0), disk: disk)
+        let id = try crashed.startMeeting(platform: .zoom, title: "Yes", atMs: 0).id
+        crashed.appendYou(tone(80_000), atMs: 5_000)
+        crashed.appendYou(tone(7_200), atMs: 5_450)
+        let relaunched = makeController(database: db, root: root, clock: ClockBox(now: 60_000), disk: disk)
+        _ = try relaunched.recoverOrphanedMeeting(meetingID: id)
+        XCTAssertEqual(try db.turns(meetingID: id).map(\.endMs).max(), 5_450)
+    }
+
+    func testAudioThatTheHeaderDoesNotCountYetIsRead() throws {
+        let url = try makeTempDirectory().appendingPathComponent("you-00001.caf")
+        let writer = try CAFWriter(url: url)
+        try writer.append([0.5, 0.5])
+        try writer.close()
+        let file = try FileHandle(forWritingTo: url)
+        try file.seekToEnd()
+        try file.write(contentsOf: Data([0, 64, 0, 64]))
+        try file.close()
+        XCTAssertEqual(try CAFWriter.readSamples(from: url).count, 4)
     }
 }

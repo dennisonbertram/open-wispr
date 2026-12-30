@@ -61,7 +61,8 @@ public enum DictionaryValidator {
         if value.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) {
             throw DictionaryValidationError.controlCharacter(field: field)
         }
-        if value.count > maxLength {
+        // As SQLite counts, which checks the same limit.
+        if value.unicodeScalars.count > maxLength {
             throw DictionaryValidationError.tooLong(field: field)
         }
     }

@@ -60,4 +60,10 @@ final class VoiceLevelsTests: XCTestCase {
         try database.deleteMeeting(id: "m")
         XCTAssertNil(try database.voiceLevels(meetingID: "m"))
     }
+
+    func testAPendantMeetingHasAVoiceMap() {
+        let turn = Turn(meetingID: "m", channel: .remote, speakerName: "Speaker 1", startMs: 0, endMs: 60_000, text: "Hello")
+        let map = VoiceMap(turns: [turn], levels: VoiceLevels(you: [UInt8](repeating: 200, count: 600), remote: []))
+        XCTAssertGreaterThan(map.voices.map { $0.max() }.max() ?? 0, 0.5)
+    }
 }
