@@ -479,10 +479,10 @@ final class OnboardingAndRecoveryTests: XCTestCase {
     @MainActor
     func testALongTranscriptOpensQuickly() throws {
         struct Pane: View {
-            let model: AppModel, meeting: Meeting
+            let model: AppModel, meeting: Meeting, highlighted: String?
             @State var tab = MeetingDetailTab.transcript
             var body: some View {
-                MeetingDetailPane(meetingID: meeting.id, initialMeeting: meeting, model: model, actions: AppActions(), highlightedTurnID: nil, tab: $tab)
+                MeetingDetailPane(meetingID: meeting.id, initialMeeting: meeting, model: model, actions: AppActions(), highlightedTurnID: highlighted, tab: $tab)
                     .environmentObject(LandscapeState())
             }
         }
@@ -495,11 +495,24 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let start = ProcessInfo.processInfo.systemUptime
-        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting))
+        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting, highlighted: nil))
         window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3, "It took over 6 s with every row built at once")
+
+        // A search hit far down is still scrolled to, though its row did not exist yet.
+        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting, highlighted: "t1500"))
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        let scroll = try XCTUnwrap(window.contentView.flatMap { scrollViews(in: $0).max { $0.frame.height < $1.frame.height } })
+        let height = try XCTUnwrap(scroll.documentView?.frame.height)
+        let middle = scroll.contentView.bounds.midY / height
+        print("scrolled to \(middle) of \(height)")
+        XCTAssertEqual(middle, 0.75, accuracy: 0.1)
     }
 
     /// Wrapping banner text once made the content taller than the window, which

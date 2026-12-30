@@ -171,20 +171,9 @@ public final class UninstallService: @unchecked Sendable {
         (try? FileManager.default.destinationOfSymbolicLink(atPath: dataRoot.path)) != nil
     }
 
-    /// What Uninstall removes. A linked data folder can lead to a folder that holds other things too,
-    /// such as a whole disk, so only what OpenWispr itself writes there is taken from it.
-    private var dataItems: [URL] {
-        guard dataRootIsLink else { return [dataRoot] }
-        let target = dataRoot.resolvingSymlinksInPath()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: target.path)) ?? []
-        return names.filter {
-            ["audio", "models"].contains($0) || $0.hasPrefix("MeetExtension") || $0.hasPrefix("openwispr.sqlite")
-        }.map { target.appendingPathComponent($0) }
-    }
-
     /// Exact on-disk footprint (models + audio + SQLite + WAL) shown in the confirmation modal.
     public func computeFootprintBytes() -> Int64 {
-        var total = dataItems.reduce(0) { $0 + directorySize($1) }
+        var total = directorySize(dataRoot.resolvingSymlinksInPath())
         if let dbURL = database?.databaseURL, !dbURL.path.hasPrefix(dataRoot.path) {
             total += directorySize(dbURL)
             total += directorySize(URL(fileURLWithPath: dbURL.path + "-wal"))
@@ -203,6 +192,21 @@ public final class UninstallService: @unchecked Sendable {
         let home = fileManager.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path.lowercased()
         if "\(home)/".hasPrefix(target == "/" ? target : "\(target)/") {
             throw UninstallError.failed("The data folder leads to your home folder or the whole disk. Nothing was removed.")
+        }
+        // A linked folder can hold other things too, such as a whole disk.
+        if dataRootIsLink, fileManager.fileExists(atPath: dataRoot.path) {
+            let folder = dataRoot.resolvingSymlinksInPath().path
+            let isOnlyOurs: Bool
+            do {
+                isOnlyOurs = try fileManager.contentsOfDirectory(atPath: folder).allSatisfy {
+                    ["audio", "models", ".DS_Store"].contains($0) || $0.hasPrefix("MeetExtension") || $0.hasPrefix("openwispr.sqlite")
+                }
+            } catch {
+                throw UninstallError.failed(error.localizedDescription)
+            }
+            guard isOnlyOurs else {
+                throw UninstallError.failed("Your data folder is a link to \(folder), which also holds other files. Nothing was removed. Move those files, then try again.")
+            }
         }
         let footprint = computeFootprintBytes()
 
@@ -224,17 +228,10 @@ public final class UninstallService: @unchecked Sendable {
         var removedDataDirectory = false
         if fileManager.fileExists(atPath: dataRoot.path) {
             do {
+                // Removing a link leaves the folder behind it, so that goes first.
                 let isLink = dataRootIsLink
-                let folder = dataRoot.resolvingSymlinksInPath()
-                for item in dataItems { try fileManager.removeItem(at: item) }
-                if isLink {
-                    // The folder goes too if nothing else is in it, then the link.
-                    // Throws, and keeps the link, if the folder can't be read and so nothing in it was removed.
-                    if try fileManager.contentsOfDirectory(atPath: folder.path).allSatisfy({ $0 == ".DS_Store" }) {
-                        try? fileManager.removeItem(at: folder)
-                    }
-                    try fileManager.removeItem(at: dataRoot)
-                }
+                try fileManager.removeItem(at: dataRoot.resolvingSymlinksInPath())
+                if isLink { try fileManager.removeItem(at: dataRoot) }
                 removedDataDirectory = true
             } catch {
                 throw UninstallError.failed(error.localizedDescription)

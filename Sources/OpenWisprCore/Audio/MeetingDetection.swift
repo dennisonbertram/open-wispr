@@ -396,11 +396,12 @@ public struct MeetingDetectionEngine: Sendable {
         }
 
         // A call ends when its app has been off the microphone for a second. The tab in front says nothing about it.
+        // A call app that still plays sound may only be muted. A browser may be playing anything.
         for app in offeredApps {
             if let releasedAtMs = offeredReleasedAtMs[app], atMs - releasedAtMs >= 1000 {
                 offeredApps.remove(app)
                 offeredReleasedAtMs[app] = nil
-            } else if processesOf(app).contains(where: \.isRunningInput) {
+            } else if processesOf(app).contains(where: { $0.isRunningInput || ($0.isRunningOutput && !MeetingCandidateResolver.isBrowserBundle(app)) }) {
                 offeredReleasedAtMs[app] = nil
             } else if offeredReleasedAtMs[app] == nil {
                 offeredReleasedAtMs[app] = atMs
@@ -415,10 +416,13 @@ public struct MeetingDetectionEngine: Sendable {
             decisions.append(.dismissBanner)
         }
         if let candidate = fresh {
-            if recordingActive {
+            if let active = autoStartedCandidate, active.bundleID != candidate.bundleID {
+                // Another call began before the recording of the last one ended. Offer it after that.
+                debouncer = MeetingDebouncer(debounceMs: debounceMs)
+            } else {
                 offeredApps.insert(candidate.bundleID)
-            } else if bannerCandidate == nil, autoStartedCandidate == nil {
-                offeredApps.insert(candidate.bundleID)
+            }
+            if !recordingActive, bannerCandidate == nil, autoStartedCandidate == nil {
                 if instantAutoStart {
                     autoStartedCandidate = candidate
                     autoStopTracker.reset(inputActive: true)

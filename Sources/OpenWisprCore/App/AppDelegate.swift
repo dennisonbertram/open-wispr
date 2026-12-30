@@ -538,9 +538,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
             }
             let rawOnly = UserDefaults.standard.bool(forKey: "com.openwispr.rawASROnly")
             if await !transcriber.isModelLoaded() {
-                if !Task.isCancelled { self.model.flowBarState = .warming }
+                // The key may be down again by now. That press owns the pill.
+                if self.model.flowBarState == .processing { self.model.flowBarState = .warming }
                 await transcriber.prepare()
-                if !Task.isCancelled { self.model.flowBarState = .processing }
+                if self.model.flowBarState == .warming { self.model.flowBarState = .processing }
             }
             do {
                 let result = try await pipeline.process(samples: samples, rawOnly: rawOnly)

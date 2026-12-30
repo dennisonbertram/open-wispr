@@ -236,6 +236,8 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
         if let end = text.range(of: "</think>") {
             text = String(text[end.upperBound...])
         }
+        // The reply was cut off before the thinking ended.
+        if let start = text.range(of: "<think>") { text = String(text[..<start.lowerBound]) }
         text = text.replacingOccurrences(of: "/no_think", with: "")
         return stripPromptWrapperTags(text)
     }

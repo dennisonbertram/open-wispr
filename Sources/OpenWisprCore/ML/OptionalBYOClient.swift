@@ -36,7 +36,7 @@ public enum BYOValidationResult: Equatable, Sendable {
 ///
 /// * Disabled by default (`0 bytes` outbound unless locally validated + enabled).
 /// * Validates via a 1-token `"ping"` probe before saving the key to Keychain.
-/// * Timeout 20 s in total (Ask and summaries: 20 s of silence, 5 minutes in total), 0 retries
+/// * Timeout 20 s for each try (Ask and summaries: 20 s of silence, 5 minutes for each try), 0 retries
 ///   on 401/403, 1 backoff (1 s) retry on 429/5xx, and any terminal error
 ///   falls back to the local `Qwen3-4B` generator.
 public final class OptionalBYOClient: @unchecked Sendable {

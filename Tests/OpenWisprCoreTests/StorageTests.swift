@@ -464,14 +464,13 @@ final class StorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outside.path), "The recordings themselves must be gone")
         XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
 
-        // A folder that also holds other things keeps them.
+        // A folder that also holds other things is left alone, and Uninstall says so.
         try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
-        let other = outside.appendingPathComponent("taxes.pdf")
-        try Data([1]).write(to: other)
+        try Data([1]).write(to: outside.appendingPathComponent("taxes.pdf"))
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
-        _ = try service(link).wipe()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.appendingPathComponent("audio").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertThrowsError(try service(link).wipe())
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path).sorted(), ["audio", "taxes.pdf"])
+        try FileManager.default.removeItem(at: link)
 
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: "/"))
         XCTAssertThrowsError(try service(link).wipe())

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "OpenWispr Meet Names",
   "description": "Puts the names from your Google Meet calls into your OpenWispr transcripts.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtFxQn5lV+RjbeeE8VOoJ9Q2DdLRJOsp5xh/or2ryAdPAUygvG2vIfQvneUuvOaRQItaO/rh8VNuSJng9b3Q/oa1lTfuUMCgGeqS0g+cJLsOkZXEJbWYRFjDJeeyzoYPiwAAEuC4630MUb/vestD3TSZjyxYJ0p3JOMvyQLDSoQQ0Jl5Ikbip7tqV5XWEs3aJummtVvRteNMcq1WfUBuJJLlb/Yk8n9zi/G5urmeS4JoiZ2CxQJXblYD+lx0JTtEcN15t4y8rctag4urLZ1Q/B5Z8JavKh1Yc5iT1HcrJqGkQnq9J2/uRheFHAuNc5h5K8sBJDrhP6QACGosS0MkNGQIDAQAB",
   "permissions": ["nativeMessaging"],

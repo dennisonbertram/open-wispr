@@ -23,7 +23,7 @@ public enum CursorInsertionDefaults {
     public static func waitForModifierRelease(maxWaitMs: Int = 600) async {
         let trackedKeys: [CGKeyCode] = [63, 54, 61]
         let deadline = Date().addingTimeInterval(Double(maxWaitMs) / 1000.0)
-        while Date() < deadline {
+        while Date() < deadline, !Task.isCancelled {
             let anyDown = trackedKeys.contains { key in
                 CGEventSource.keyState(.combinedSessionState, key: key)
             }
@@ -197,6 +197,8 @@ public final class CursorInsertionService {
 
         // 5. Wait for PTT modifiers, write transient text, paste, restore if untouched.
         await waitForModifierRelease()
+        // A newer dictation has taken over. Its recording must not get this text.
+        guard !Task.isCancelled else { return .unfocusedFallback }
         // The cursor may have moved to another app or a password field meanwhile.
         if isSecureInputEnabled() {
             lastFallbackReason = .secureInput
@@ -242,7 +244,7 @@ public final class CursorInsertionService {
     public func deleteInserted(_ text: String, isUntouched: @MainActor () -> Bool) async -> Bool {
         await waitForModifierRelease()
         let app = bundleIDProvider()
-        guard !isSecureInputEnabled(), isUntouched() else { return false }
+        guard !Task.isCancelled, !isSecureInputEnabled(), isUntouched() else { return false }
         // Here the text before the cursor can be compared, so nothing is undone blindly.
         if AXDirectInserter.isAllowlisted(bundleID: app) { return axInserter.tryDelete(text: text) }
         guard focusedFieldProbe.hasEditableFocusedElement() else { return false }

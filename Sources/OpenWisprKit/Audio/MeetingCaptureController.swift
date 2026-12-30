@@ -663,6 +663,12 @@ public final class MeetingCaptureController: @unchecked Sendable {
             }
             try coverTail(of: meeting, store: store)
             let (recordedMs, owed) = owedSilence(of: meeting, store: store)
+            if meeting.audioDir != directory.path {
+                // The Chrome connection finds the recording by this path.
+                var moved = meeting
+                moved.audioDir = directory.path
+                try database.updateMeeting(moved)
+            }
             try database.setMeetingStatus(id: meetingID, status: .recording, endedAt: nil)
             let result = (try? database.meeting(id: meetingID)) ?? meeting
             state.state = .recording(meetingID: meetingID)

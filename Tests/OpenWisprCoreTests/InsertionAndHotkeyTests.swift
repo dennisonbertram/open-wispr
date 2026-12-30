@@ -866,13 +866,15 @@ final class InsertionAndHotkeyTests: XCTestCase {
 
     /// A dictation that takes 300 ms to write, and a press of the key meanwhile.
     @MainActor
-    private func pressWhileWriting(model: AppModel) async throws -> HotkeyCoordinator {
+    private func pressWhileWriting(model: AppModel, tapMs: Int64 = 5000) async throws -> HotkeyCoordinator {
         let service = CursorInsertionService(
             pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
             bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, waitForModifierRelease: {},
             postPasteKeystroke: { true }, sleep: { _ in }
         )
-        let coordinator = HotkeyCoordinator(model: model, insertionService: service) { _ in
+        // A long limit for a tap, so that a slow test machine doesn't turn one into a real press.
+        let configuration = HotkeyConfiguration(shortTapThresholdMs: tapMs)
+        let coordinator = HotkeyCoordinator(model: model, configuration: configuration, insertionService: service) { _ in
             try? await Task.sleep(nanoseconds: 300_000_000)
             return ("Paste me", "paste me")
         }
@@ -899,12 +901,12 @@ final class InsertionAndHotkeyTests: XCTestCase {
     func testADictationThatIsReadyDuringAPressWaitsForTheTapToEnd() async throws {
         let model = AppModel(database: nil)
         let coordinator = try await pressWhileWriting(model: model)
-        // Ready after 300 ms, while the key has been down for less than a tap takes.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // It is ready while the key is still down.
+        try await Task.sleep(nanoseconds: 800_000_000)
         XCTAssertEqual(model.dictations.first?.wasInserted, false, "Not while the key is down")
         XCTAssertEqual(model.flowBarState, .listening)
         coordinator.watchdog.onAction?(.shortTapIgnored(heldMs: 350))
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(model.dictations.first?.wasInserted, true)
         XCTAssertFalse(coordinator.isDictating)
     }
@@ -912,14 +914,29 @@ final class InsertionAndHotkeyTests: XCTestCase {
     @MainActor
     func testALongPressReplacesTheDictationBeingWritten() async throws {
         let model = AppModel(database: nil)
-        let coordinator = try await pressWhileWriting(model: model)
-        try await Task.sleep(nanoseconds: 700_000_000)
+        let coordinator = try await pressWhileWriting(model: model, tapMs: 100)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertEqual(model.dictations.first?.wasInserted, false)
         XCTAssertEqual(model.flowBarState, .listening)
         XCTAssertTrue(coordinator.isDictating)
         coordinator.watchdog.onAction?(.cancelDictation(reason: .userCancel))
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertFalse(coordinator.isDictating)
+    }
+
+    @MainActor
+    func testADictationReplacedWhileItWaitsForTheKeyIsNotPasted() async {
+        let pasteboard = MockPasteboard()
+        var pastes = 0
+        let service = CursorInsertionService(
+            pasteboard: pasteboard, axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false },
+            waitForModifierRelease: { withUnsafeCurrentTask { $0?.cancel() } }, // A newer dictation cancels it here.
+            postPasteKeystroke: { pastes += 1; return true }, sleep: { _ in }
+        )
+        let task = Task { @MainActor in await service.insertAtCursor(text: "older", restoreDelayMs: 0) }
+        _ = await task.value
+        XCTAssertEqual(pastes, 0)
     }
 
     @MainActor

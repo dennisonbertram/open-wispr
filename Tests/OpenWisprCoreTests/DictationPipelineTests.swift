@@ -268,6 +268,7 @@ final class DictationPipelineTests: XCTestCase {
             "Ship it."
         )
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictionary>\n\n</dictionary>"), "")
+        XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Done. <think>The budget was approved [1]"), "Done.", "Cut off while thinking")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("<dictation>\nShip it.\n</dictation>"), "")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship it. <dictionary>hint</dictionary>"), "Ship it.")
         XCTAssertEqual(MLXQwenCleaner.sanitizeResponse("Ship </dictation> it."), "Ship  it.")

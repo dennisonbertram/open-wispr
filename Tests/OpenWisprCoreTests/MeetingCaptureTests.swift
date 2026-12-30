@@ -754,6 +754,28 @@ final class MeetingCaptureTests: XCTestCase {
         _ = engine.ingest(processes: quiet, atMs: 5500, instantAutoStart: true)
         _ = engine.ingest(processes: zoom, atMs: 6500, instantAutoStart: true)
         XCTAssertEqual(engine.ingest(processes: zoom, atMs: 8500, instantAutoStart: true).count, 1, "A new call")
+        // Muted: Zoom gives up the microphone but still plays the call.
+        engine.markRecordingStopped()
+        let muted = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true)]
+        _ = engine.ingest(processes: muted, atMs: 9000, instantAutoStart: true)
+        _ = engine.ingest(processes: muted, atMs: 12_000, instantAutoStart: true)
+        _ = engine.ingest(processes: zoom, atMs: 12_500, instantAutoStart: true)
+        XCTAssertTrue(engine.ingest(processes: zoom, atMs: 15_000, instantAutoStart: true).isEmpty)
+    }
+
+    func testACallThatBeginsBeforeTheLastRecordingEndsIsOffered() {
+        var engine = MeetingDetectionEngine()
+        _ = engine.ingest(processes: [Self.zoomOnMic], atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: [Self.zoomOnMic], atMs: 2000, instantAutoStart: true).count, 1)
+        let next = [AudioProcessSnapshot(pid: 300, audioObjectID: 4, bundleID: "us.zoom.xos", name: "zoom.us", isRunningOutput: true), Self.chromeOnMic]
+        var decisions: [MeetingDetectionDecision] = []
+        for atMs in stride(from: Int64(2500), through: 22_500, by: 500) {
+            let isRecording = !decisions.contains(.autoStop)
+            decisions += engine.ingest(processes: next, browserTab: Self.meetTab, atMs: atMs, instantAutoStart: true, recordingActive: isRecording)
+        }
+        XCTAssertEqual(decisions.first, .autoStop)
+        guard decisions.count == 2, case let .autoStart(candidate) = decisions[1] else { return XCTFail("\(decisions)") }
+        XCTAssertEqual(candidate.bundleID, "com.google.Chrome")
     }
 
     func testAppsWhoseNamesOnlyContainACallAppAreNotCalls() {
@@ -773,6 +795,7 @@ final class MeetingCaptureTests: XCTestCase {
         let detector = MeetingDetector(database: nil, scanner: { both }, browserTabProvider: { browsers in
             browsers.contains { $0.bundleID == "com.apple.Safari" } ? Self.meetTab : Self.otherTab
         })
+        detector.instantAutoStart = false
         detector.pollTick(atMs: 0)
         detector.pollTick(atMs: 2000)
         XCTAssertEqual(detector.pendingCandidate?.bundleID, "com.apple.Safari")
@@ -801,6 +824,7 @@ final class MeetingCaptureTests: XCTestCase {
     func testABannerGivesWayToTheNextCallApp() {
         var current = [Self.slackOnMic]
         let detector = MeetingDetector(database: nil, scanner: { current })
+        detector.instantAutoStart = false
         detector.pollTick(atMs: 0)
         detector.pollTick(atMs: 2000)
         XCTAssertEqual(detector.pendingCandidate?.platform, .slackHuddle)
