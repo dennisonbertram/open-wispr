@@ -182,4 +182,24 @@ final class MeetSpeakerNamesTests: XCTestCase {
         XCTAssertFalse(moved.isSetUp)
         XCTAssertFalse(MeetBridge.runIfStartedByChrome(arguments: ["OpenWispr"]))
     }
+
+    func testNamesKeepTheirJoiners() {
+        for name in ["می\u{200c}شود", "Ana 👩\u{200d}💻"] {
+            XCTAssertEqual(MeetSpeakerNames.cleaned(name), name)
+        }
+        for name in ["You\u{200d}", "\u{200c}", "Spea\u{200d}ker 2"] {
+            XCTAssertNil(MeetSpeakerNames.cleaned(name), name)
+        }
+    }
+
+    func testABadByteCostsOnlyItsLine() throws {
+        let writer = try CAFWriter(url: root.appendingPathComponent("remote-00001.caf"))
+        try writer.append([Float](repeating: 0.1, count: 160_000))
+        try writer.close()
+        let created = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: writer.url.path)[.creationDate] as? Date)
+        let start = Int64(created.timeIntervalSince1970 * 1000)
+        let line = try JSONEncoder().encode(said("1", "Ana", start + 1_000, start + 4_000))
+        try (line + Data([0x0A, 0xC3, 0x0A]) + line).write(to: root.appendingPathComponent(MeetSpeakerNames.fileName))
+        XCTAssertEqual(MeetSpeakerNames.speech(inAudioDirectory: root).count, 2)
+    }
 }

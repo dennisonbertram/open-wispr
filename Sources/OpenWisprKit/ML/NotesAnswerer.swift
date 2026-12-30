@@ -280,7 +280,7 @@ public struct NotesAnswerer: Sendable {
         var used: [Int] = []
         var result = ""
         var rest = text[...]
-        while let match = rest.range(of: "\\[\\s*\\d+(\\s*[,;]\\s*\\d+)*\\s*\\]", options: .regularExpression) {
+        while let match = rest.range(of: "(?i)\\[\\s*(?:sources?\\s*)?\\d+(?:\\s*(?:[,;–-]|and)\\s*(?:sources?\\s*)?\\d+)*\\s*\\]", options: .regularExpression) {
             result += rest[..<match.lowerBound]
             var numbers = rest[match].split { !$0.isNumber }.compactMap { Int($0) }.filter { sources.indices.contains($0 - 1) }
             // What this citation stands behind: the words since the sentence before it.

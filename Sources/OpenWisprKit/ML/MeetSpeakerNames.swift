@@ -33,9 +33,9 @@ public enum MeetSpeakerNames {
 
     /// Speech in meeting-audio time (0 = first saved sample), or nothing if it can't be placed.
     public static func speech(inAudioDirectory directory: URL) -> [MeetSpeech] {
-        guard let text = try? String(contentsOf: directory.appendingPathComponent(fileName), encoding: .utf8) else { return [] }
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent(fileName)) else { return [] }
         let decoder = JSONDecoder()
-        let entries = text.split(separator: "\n").compactMap { try? decoder.decode(MeetSpeech.self, from: Data($0.utf8)) }
+        let entries = data.split(separator: 0x0A).compactMap { try? decoder.decode(MeetSpeech.self, from: Data($0)) }
         guard !entries.isEmpty else { return [] }
         return place(entries, on: chunks(in: directory))
     }
@@ -166,13 +166,16 @@ public enum MeetSpeakerNames {
 
     /// A participant chooses their own Meet name, so it can't be one of OpenWispr's own labels.
     static func cleaned(_ name: String) -> String? {
+        // Persian and Indic names and some emoji are written with these.
+        let joiners = CharacterSet(charactersIn: "\u{200C}\u{200D}")
         let words = name
-            .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.controlCharacters))
+            .components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.controlCharacters).subtracting(joiners))
             .filter { !$0.isEmpty }
         let trimmed = String(words.joined(separator: " ").prefix(80))
-        guard !trimmed.isEmpty else { return nil }
+        let visible = trimmed.components(separatedBy: joiners).joined()
+        guard !visible.isEmpty else { return nil }
         let reserved = #"^(you|me|remote|(room )?speaker \d+)$"#
-        guard trimmed.range(of: reserved, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        guard visible.range(of: reserved, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
         return trimmed
     }
 }

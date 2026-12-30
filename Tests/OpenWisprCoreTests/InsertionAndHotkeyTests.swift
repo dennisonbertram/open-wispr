@@ -831,4 +831,31 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(model.flowBarState, .toast("No last dictation yet"))
         try database.close()
     }
+
+    func testAClockSetBackNeverDiscardsADictation() {
+        var held = HotkeyStateMachine()
+        _ = held.handleKeyDown(.fn, atMs: 100_000)
+        guard case .stopDictation? = held.handleKeyUp(.fn, atMs: 90_000).first else { return XCTFail("the dictation was thrown away") }
+
+        var handsFree = HotkeyStateMachine()
+        for at in [Int64(100_000), 100_200] {
+            _ = handsFree.handleKeyDown(.fn, atMs: at)
+            _ = handsFree.handleKeyUp(.fn, atMs: at + 80)
+        }
+        guard case .stopDictation? = handsFree.handleKeyDown(.fn, atMs: 50_000).first else { return XCTFail("the press must stop") }
+        XCTAssertEqual(handsFree.handleKeyUp(.fn, atMs: 50_080), [])
+    }
+
+    func testALostThirdReleaseDoesNotStopTheNextDictation() {
+        var machine = HotkeyStateMachine(configuration: HotkeyConfiguration(activationMode: .toggle))
+        for at in [Int64(1000), 1200] {
+            _ = machine.handleKeyDown(.fn, atMs: at)
+            _ = machine.handleKeyUp(.fn, atMs: at + 50)
+        }
+        _ = machine.handleKeyDown(.fn, atMs: 1400)
+        _ = machine.cancel(reason: .tapDisabled, atMs: 1420)
+        XCTAssertEqual(machine.handleKeyDown(.fn, atMs: 60_000), [.startDictation(trigger: .fn)])
+        XCTAssertEqual(machine.handleKeyUp(.fn, atMs: 60_080), [])
+        XCTAssertTrue(machine.isCapturing)
+    }
 }

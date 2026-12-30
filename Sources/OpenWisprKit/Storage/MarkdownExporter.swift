@@ -21,7 +21,8 @@ public enum MarkdownSanitizer {
         options: [.caseInsensitive]
     )
     private static let unsafeScheme = try! NSRegularExpression(
-        pattern: "(?i)\\b(?:javascript|vbscript|data):",
+        // "data:" is also an ordinary word: "Here's the data: we grew". An address goes on with a type or a comma.
+        pattern: "(?i)\\b(?:(?:javascript|vbscript):|data:(?=[\\w.+-]*[/,;]))",
         options: []
     )
     private static let leftoverTagStart = try! NSRegularExpression(
@@ -194,6 +195,8 @@ public enum MarkdownExporter {
         title = title.components(separatedBy: forbidden).joined(separator: " ")
         title = title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         if title.count > 80 { title = String(title.prefix(80)).trimmingCharacters(in: .whitespaces) }
+        // A file name holds 255 UTF-16 units; the date, the ending and the temporary name take 65.
+        while title.utf16.count > 180 { title.removeLast() }
         if title.isEmpty { title = "Meeting" }
         let suffix = String(meeting.id.replacingOccurrences(of: "-", with: "").prefix(6))
         return "\(datePrefix) \(title) (\(suffix)).md"

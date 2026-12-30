@@ -132,7 +132,7 @@ public enum BYOEndpointValidator {
               let url = components.url else {
             return .invalid(reason: "Enter a valid URL such as https://api.anthropic.com/v1.")
         }
-        if let user = components.user, !user.isEmpty {
+        if components.user?.isEmpty == false || components.password != nil {
             return .invalid(reason: "Remove credentials from the endpoint URL; API keys go in the Keychain field.")
         }
         let loopback = isStrictLoopbackHost(host)

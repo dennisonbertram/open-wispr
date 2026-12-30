@@ -488,4 +488,38 @@ final class SummarySearchExportTests: XCTestCase {
         XCTAssertEqual(first.flattenedText, "Key Topics\n- Roadmap\n\nDecisions\n- Ship it\n\nAction Items\n- Priya writes docs")
         XCTAssertFalse(first.isEmpty)
     }
+
+    func testTheListShowsEveryMeeting() throws {
+        let db = try makeDatabase(in: makeTempDirectory())
+        for index in 0..<51 {
+            _ = try db.insertMeeting(makeMeeting(id: "m-\(index)", startedAt: Int64(index)))
+        }
+        let ids = try MeetingSearchService(database: db).search(query: "").meetingIDs
+        XCTAssertEqual(ids.count, 51)
+        XCTAssertTrue(ids.contains("m-0"), "the oldest one")
+    }
+
+    func testTheWordDataIsNotAURI() {
+        for text in ["Here's the data: we grew", "Customer data: review"] {
+            XCTAssertEqual(MarkdownSanitizer.sanitize(text), text)
+        }
+        for uri in ["data:text/html,x", "data:,x", "data:;base64,xx"] {
+            XCTAssertFalse(MarkdownSanitizer.sanitize(uri).contains("data:"), uri)
+        }
+    }
+
+    func testALongTitleOfJoinedCharactersStillExports() throws {
+        let root = try makeTempDirectory()
+        let db = try makeDatabase(in: root)
+        _ = try db.insertMeeting(makeMeeting(title: String(repeating: "👩‍💻", count: 80)))
+        let url = try MeetingExportService(database: db).autoExport(meetingID: "m-1", folder: root)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testTasksForDifferentPeopleBothStay() {
+        let notes = MeetingNote.parse("TASK | 01:00 | Leo | Send the report to Anna\nTASK | 02:00 | Leo | Send the report to Ben")
+        XCTAssertEqual(MeetingNote.withoutRepeats(notes).map(\.text), ["Send the report to Anna", "Send the report to Ben"])
+        let same = MeetingNote.parse("TASK | 01:00 | Leo | Send the report to Anna\nTASK | 02:00 | Leo | Send the new report to Anna")
+        XCTAssertEqual(MeetingNote.withoutRepeats(same).count, 1)
+    }
 }

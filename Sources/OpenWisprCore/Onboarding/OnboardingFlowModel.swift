@@ -296,7 +296,9 @@ public final class OnboardingFlowModel: ObservableObject {
             }
             downloadPhase = .complete
             logger.log(.modelDownload, detail: "tier complete=\(selectedTier.rawValue)")
-        } catch is CancellationError {
+        } catch where error is CancellationError || Task.isCancelled {
+            // A cancelled transfer reports a URLError. Leave a download that was started since then alone.
+            guard downloadTask == nil || !Task.isCancelled else { return }
             downloader.purgeTempFiles()
             downloadPhase = .idle
         } catch {

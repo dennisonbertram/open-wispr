@@ -156,7 +156,8 @@ public final class CAFWriter {
                 }
                 break
             } else {
-                guard size >= 0 else { break }
+                // Nothing can follow a chunk that says it is longer than the file.
+                guard size >= 0, size <= Int64(bytes.count - bodyStart) else { break }
                 offset = bodyStart + Int(size)
             }
         }
@@ -296,10 +297,20 @@ public final class AudioChunkStore: @unchecked Sendable {
         Self.chunkFiles(in: directory, channel: channel)
     }
 
-    public func readSamples(channel: TurnChannel) throws -> [Float] {
+    public func readSamples(channel: TurnChannel) -> [Float] {
+        Self.readSamples(in: directory, channel: channel)
+    }
+
+    /// A damaged file becomes silence of its length, so that the rest stays readable and in its place.
+    public static func readSamples(in directory: URL, channel: TurnChannel) -> [Float] {
         var samples: [Float] = []
-        for file in chunkFiles(for: channel) {
-            samples.append(contentsOf: try CAFWriter.readSamples(from: file))
+        for file in chunkFiles(in: directory, channel: channel) {
+            if let read = try? CAFWriter.readSamples(from: file) {
+                samples += read
+            } else {
+                let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                samples += [Float](repeating: 0, count: max(0, bytes - 68) / 2)
+            }
         }
         return samples
     }

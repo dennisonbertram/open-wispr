@@ -912,7 +912,7 @@ public final class PostMeetingDiarizer: @unchecked Sendable {
 extension DatabaseManager {
     /// Links all turns with `speaker_name` in a meeting to a saved voiceprint.
     public func setTurnsVoiceprint(meetingID: String, speakerName: String, voiceprintID: String, confidence: Double?) throws {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             if let confidence {
                 try db.execute(
                     sql: """

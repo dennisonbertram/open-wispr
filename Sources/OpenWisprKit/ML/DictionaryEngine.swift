@@ -25,6 +25,11 @@ public enum PersonalDictionaryEngine {
                 }
             }
         }
+        // "Wispr" becomes "Open Wispr", but "Open Wispr" must not become "Open Open Wispr".
+        for entry in entries.prefix(maxActiveEntries) where !entry.misspelling.isEmpty
+            && entry.replacement.range(of: entry.misspelling, options: .caseInsensitive) != nil {
+            addPattern(entry.replacement, replacement: entry.replacement, into: &replacements)
+        }
         guard !replacements.isEmpty else { return text }
 
         let sortedPatterns = replacements.keys.sorted { left, right in

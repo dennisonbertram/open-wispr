@@ -153,7 +153,7 @@ public extension DatabaseManager {
     /// Older meetings are never rewritten. Returns the number of turns updated.
     @discardableResult
     func renameSpeaker(meetingID: String, from oldName: String, to newName: String) throws -> Int {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             try db.execute(
                 sql: """
                 UPDATE turns SET speaker_name = ?
@@ -192,6 +192,21 @@ public extension DatabaseManager {
 
 // MARK: - Turns
 
+extension DatabaseManager {
+    /// Changes many turns of one meeting. Its search entry holds the whole transcript, and the triggers
+    /// write it again for every turn, which takes seconds in a long meeting. Here it is written once.
+    func changeTurns<T>(meetingID: String, _ change: (Database) throws -> T) throws -> T {
+        try dbPool.write { db in
+            for name in ["turns_ai", "turns_au", "turns_ad"] { try db.execute(sql: "DROP TRIGGER IF EXISTS \(name)") }
+            let result = try change(db)
+            try db.execute(sql: SchemaV1.rebuildFTSRowSQL(meetingIDExpression: ":id"), arguments: ["id": meetingID])
+            // The transaction brings them back if anything fails before this.
+            for sql in SchemaV1.triggerStatements { try db.execute(sql: sql) }
+            return result
+        }
+    }
+}
+
 public extension DatabaseManager {
     func insertTurn(_ turn: Turn) throws {
         try dbPool.write { db in
@@ -227,7 +242,7 @@ public extension DatabaseManager {
 
     /// Replaces all turns for a meeting atomically (used after post-meeting diarization).
     func replaceTurns(meetingID: String, with newTurns: [Turn]) throws {
-        try dbPool.write { db in
+        try changeTurns(meetingID: meetingID) { db in
             try db.execute(sql: "DELETE FROM turns WHERE meeting_id = ?", arguments: [meetingID])
             for turn in newTurns {
                 var copy = Turn(
@@ -359,6 +374,8 @@ public extension DatabaseManager {
                 arguments: [validated.misspelling, validated.replacement]
             ) {
                 var updated = existing
+                updated.misspelling = validated.misspelling
+                updated.replacement = validated.replacement
                 updated.updatedAt = now
                 try updated.update(db)
                 return updated

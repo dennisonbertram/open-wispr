@@ -356,11 +356,16 @@ public final class MCPServer {
             let local = DateFormatter()
             local.locale = Locale(identifier: "en_US_POSIX")
             local.isLenient = false
-            for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd"] where date == nil {
+            for format in ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"] where date == nil {
                 local.dateFormat = format
                 // The formatter accepts some shorter and longer text than its format says.
                 guard let parsed = local.date(from: text), local.string(from: parsed) == text else { continue }
-                date = end && format == "yyyy-MM-dd" ? Calendar.current.date(byAdding: .day, value: 1, to: parsed) : parsed
+                date = parsed
+            }
+            // Read at noon: where the clocks change at midnight, a day can begin at 1:00.
+            if date == nil, let noon = local.date(from: text + "T12:00"), local.string(from: noon) == text + "T12:00",
+               let day = Calendar.current.date(byAdding: .day, value: end ? 1 : 0, to: noon) {
+                date = Calendar.current.startOfDay(for: day)
             }
             guard let date else { throw ToolError(message: "\(key) is not an ISO 8601 date: \(dateHelp)") }
             return Int64((date.timeIntervalSince1970 * 1000).rounded())

@@ -116,7 +116,7 @@ public enum SchemaV1 {
     /// Rebuilds the FTS row for a meeting from `meetings` + aggregated `turns`.
     /// The `speaker_names` / `transcript_text` subqueries intentionally use
     /// deterministic ordering so snippets remain stable.
-    private static func rebuildFTSRowSQL(meetingIDExpression: String) -> String {
+    static func rebuildFTSRowSQL(meetingIDExpression: String) -> String {
         """
         DELETE FROM meetings_fts WHERE meeting_id = \(meetingIDExpression);
         INSERT INTO meetings_fts(meeting_id, title, summary_text, speaker_names, transcript_text)

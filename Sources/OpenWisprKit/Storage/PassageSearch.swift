@@ -85,7 +85,9 @@ public extension DatabaseManager {
             .replacingOccurrences(of: "'s\\b", with: "", options: .regularExpression)
             .split { !($0.isLetter || $0.isNumber || $0 == "'") }
             .filter { !emptyWords.contains(String($0)) }
-            .flatMap { $0.split(separator: "'") }.map(String.init)
+            .flatMap { $0.split(separator: "'") }
+            // A quote mark can hide inside a letter: some scripts have marks that join what follows.
+            .map { String(String.UnicodeScalarView($0.unicodeScalars.filter { $0 != "\"" })) }
         var seen = Set<String>()
         return Array(words.filter { seen.insert($0).inserted }.prefix(24))
     }

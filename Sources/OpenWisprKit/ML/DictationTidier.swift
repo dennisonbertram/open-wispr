@@ -45,7 +45,7 @@ enum DictationTidier {
         var result = text
         // "I want to I want to book" and "can you, can you send". Starting with one of these words
         // keeps "over and over and over" whole.
-        result = replace("\\b((?:I|we|you|he|she|they|it|the|a|my|our|can|should|is|are|let's)(?:\\s+[\\p{L}']+){1,3}),?\\s+\\1\\b", in: result) { $0[1] }
+        result = replace("\\b((?:I|we|you|he|she|they|it|the|a|my|our|can|should|is|are|let's)(?:\\s+[\\p{L}']+){1,3}?)(?:,?\\s+\\1\\b)+", in: result) { $0[1] }
         // "the the". Words that people double on purpose, such as "very very" and "had had", stay.
         result = replace("\\b(\(single))(?:,?\\s+\\1\\b)+(?!-)", in: result) { $0[1] }
         // "that that" is right in "I think that that is fine" but not before these.

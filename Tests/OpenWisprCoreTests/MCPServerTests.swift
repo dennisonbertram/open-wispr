@@ -382,4 +382,22 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual(server["command"] as? String, path)
         XCTAssertEqual(server["args"] as? [String], ["mcp"])
     }
+
+    func testADayWhoseMidnightIsSkippedIsAccepted() throws {
+        try fill()
+        let zone = NSTimeZone.default
+        defer { NSTimeZone.default = zone }
+        NSTimeZone.default = TimeZone(identifier: "America/Santiago")!
+        for key in ["from", "to"] {
+            let reply = try call("list_meetings", [key: "2026-09-06"])
+            XCTAssertFalse(reply.isError, reply.text)
+        }
+    }
+
+    func testAQuoteJoinedToALetterCannotBreakTheSearch() throws {
+        let database = try DatabaseManager(url: folder.appendingPathComponent("quote.sqlite"))
+        defer { try? database.close() }
+        XCTAssertFalse(DatabaseManager.searchWords(in: "\u{0D4E}\" hello").contains { $0.unicodeScalars.contains("\"") })
+        XCTAssertNoThrow(try database.searchPassages("\u{0D4E}\" hello"))
+    }
 }
