@@ -106,7 +106,7 @@ final class PanelModel {
 
     /// Some apps count the underlined words as text before the cursor.
     private var isElsewhere: Bool {
-        guard let proxy, proxy.documentIdentifier == document else { return true }
+        guard let proxy, proxy.documentID == document else { return true }
         let before = proxy.documentContextBeforeInput ?? ""
         let all = String(origin.suffix(20)) + live
         return !live.isEmpty && before != origin && !before.hasSuffix(all) && !isLastSentence(before, of: all)
@@ -171,12 +171,12 @@ final class PanelModel {
             levels = shared.levels
             // The keyboard that asked for this dictation is gone. The text belongs where the person is now.
             if request == nil, let id = info.commandID, let command = shared.command, command.action != .cancel, command.id == id, let proxy {
-                request = (id, proxy.documentIdentifier)
+                request = (id, proxy.documentID)
             }
         }
         if let request, let result = shared.result(for: request.id) {
             self.request = nil
-            if proxy?.documentIdentifier == request.document {
+            if proxy?.documentID == request.document {
                 insert(result.text)
                 finishReturn()
                 shared.clearResult()
@@ -258,11 +258,11 @@ final class PanelModel {
     }
 
     private var place: Place? {
-        proxy.map { ($0.documentIdentifier, String(($0.documentContextBeforeInput ?? "").suffix(20))) }
+        proxy.map { ($0.documentID, String(($0.documentContextBeforeInput ?? "").suffix(20))) }
     }
 
     private func isAt(_ remembered: Place?) -> Bool {
-        guard let remembered, let proxy, proxy.documentIdentifier == remembered.document else { return false }
+        guard let remembered, let proxy, proxy.documentID == remembered.document else { return false }
         return (proxy.documentContextBeforeInput ?? "").hasSuffix(remembered.before)
     }
 
@@ -291,7 +291,7 @@ final class PanelModel {
         note = nil
         // While the app records or writes, it has the microphone.
         if here?.stage == .ready, ![.listening, .meeting, .working].contains(info.state) {
-            document = proxy.documentIdentifier
+            document = proxy.documentID
             hasMoved = false
             isPlaced = false
             hadText = false
@@ -303,7 +303,7 @@ final class PanelModel {
             try? shared?.send(SessionCommand(id: id, action: .stop))
         } else if info.state == .ready {
             let command = SessionCommand(action: .start)
-            request = (command.id, proxy.documentIdentifier)
+            request = (command.id, proxy.documentID)
             try? shared?.send(command)
         }
     }
@@ -343,12 +343,12 @@ final class PanelModel {
     private func finishReturn() {
         guard returns else { return }
         returns = false
-        let document = proxy?.documentIdentifier
+        let document = proxy?.documentID
         returning = Task { // Without a pause the field takes the words and Return as one text, and sends nothing.
             try? await Task.sleep(for: .milliseconds(100))
             guard !Task.isCancelled else { return }
             returning = nil
-            guard proxy?.documentIdentifier == document else { return }
+            guard proxy?.documentID == document else { return }
             proxy?.insertText("\n")
             suggest()
             typed()
@@ -375,7 +375,7 @@ final class PanelModel {
 
     /// The same field had words in it, and now it has none.
     private var isEmptied: Bool {
-        !live.isEmpty && hadText && proxy?.documentIdentifier == document && isEmpty
+        !live.isEmpty && hadText && proxy?.documentID == document && isEmpty
     }
 
     /// Many fields hide the underlined words, but say that they have text.
@@ -400,5 +400,13 @@ final class PanelModel {
     private func spaced(_ text: String) -> String {
         let before = live.isEmpty ? proxy?.documentContextBeforeInput : origin
         return before?.last.map { $0.isWhitespace } ?? true ? text : " " + text
+    }
+}
+
+private extension UITextDocumentProxy {
+    /// iOS gives no identifier while the text field goes away, although `documentIdentifier` is not optional,
+    /// and reading that crashes the keyboard. A new identifier equals no other: the person is elsewhere.
+    var documentID: UUID {
+        perform(#selector(getter: UITextDocumentProxy.documentIdentifier))?.takeUnretainedValue() as? UUID ?? UUID()
     }
 }
