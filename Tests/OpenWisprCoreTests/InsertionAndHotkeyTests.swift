@@ -863,4 +863,93 @@ final class InsertionAndHotkeyTests: XCTestCase {
         XCTAssertEqual(machine.handleKeyUp(.fn, atMs: 60_080), [])
         XCTAssertTrue(machine.isCapturing)
     }
+
+    /// A dictation that takes 300 ms to write, and a press of the key meanwhile.
+    @MainActor
+    private func pressWhileWriting(model: AppModel) async throws -> HotkeyCoordinator {
+        let service = CursorInsertionService(
+            pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, waitForModifierRelease: {},
+            postPasteKeystroke: { true }, sleep: { _ in }
+        )
+        let coordinator = HotkeyCoordinator(model: model, insertionService: service) { _ in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return ("Paste me", "paste me")
+        }
+        coordinator.watchdog.onAction?(.stopDictation(heldMs: 1500))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        coordinator.watchdog.onAction?(.startDictation(trigger: .fn))
+        return coordinator
+    }
+
+    @MainActor
+    func testAShortTapDoesNotDropTheDictationBeingWritten() async throws {
+        let model = AppModel(database: nil)
+        let coordinator = try await pressWhileWriting(model: model)
+        coordinator.watchdog.onAction?(.shortTapIgnored(heldMs: 70))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(model.flowBarState, .processing)
+        XCTAssertTrue(coordinator.isDictating)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(model.dictations.first?.wasInserted, true)
+        XCTAssertFalse(coordinator.isDictating)
+    }
+
+    @MainActor
+    func testADictationThatIsReadyDuringAPressWaitsForTheTapToEnd() async throws {
+        let model = AppModel(database: nil)
+        let coordinator = try await pressWhileWriting(model: model)
+        // Ready after 300 ms, while the key has been down for less than a tap takes.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(model.dictations.first?.wasInserted, false, "Not while the key is down")
+        XCTAssertEqual(model.flowBarState, .listening)
+        coordinator.watchdog.onAction?(.shortTapIgnored(heldMs: 350))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(model.dictations.first?.wasInserted, true)
+        XCTAssertFalse(coordinator.isDictating)
+    }
+
+    @MainActor
+    func testALongPressReplacesTheDictationBeingWritten() async throws {
+        let model = AppModel(database: nil)
+        let coordinator = try await pressWhileWriting(model: model)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(model.dictations.first?.wasInserted, false)
+        XCTAssertEqual(model.flowBarState, .listening)
+        XCTAssertTrue(coordinator.isDictating)
+        coordinator.watchdog.onAction?(.cancelDictation(reason: .userCancel))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(coordinator.isDictating)
+    }
+
+    @MainActor
+    func testACopyWhileTheClipboardIsReadIsNoticed() {
+        final class CopiesMeanwhile: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+            let board: NSPasteboard
+            init(_ board: NSPasteboard) { self.board = board }
+            func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+                item.setString("old", forType: type)
+                board.clearContents()
+                board.setString("new", forType: .string)
+            }
+        }
+        let board = NSPasteboard(name: .init("com.openwispr.test.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let provider = CopiesMeanwhile(board)
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        guard case let .ok(snapshot) = SystemPasteboardClient(pasteboard: board).snapshot() else { return XCTFail("No snapshot") }
+        let text = snapshot.items.first?.types.first { $0.type == NSPasteboard.PasteboardType.string.rawValue }
+        XCTAssertEqual(text?.data, Data("new".utf8), "Otherwise the older items are put back over the newer copy")
+        XCTAssertEqual(snapshot.changeCount, board.changeCount)
+    }
+
+    @MainActor
+    func testAWriteThatChangedTheFieldIsNotPastedAgain() {
+        XCTAssertTrue(AXDirectInserter.didInsert(before: nil, after: "é café", inserted: "é café", selectedLength: 0))
+        XCTAssertTrue(AXDirectInserter.didInsert(before: "", after: "left\nright", inserted: "left\r\nright", selectedLength: 0))
+        XCTAssertFalse(AXDirectInserter.didInsert(before: "abc", after: "abc", inserted: "hello", selectedLength: 0), "Nothing was written")
+    }
 }

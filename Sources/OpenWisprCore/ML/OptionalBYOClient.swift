@@ -36,11 +36,14 @@ public enum BYOValidationResult: Equatable, Sendable {
 ///
 /// * Disabled by default (`0 bytes` outbound unless locally validated + enabled).
 /// * Validates via a 1-token `"ping"` probe before saving the key to Keychain.
-/// * Timeout 20 s, 0 retries on 401/403, 1 backoff (1 s) retry on 429/5xx, and any
-///   terminal error falls back to the local `Qwen3-4B` generator.
+/// * Timeout 20 s in total (Ask and summaries: 20 s of silence, 5 minutes in total), 0 retries
+///   on 401/403, 1 backoff (1 s) retry on 429/5xx, and any terminal error
+///   falls back to the local `Qwen3-4B` generator.
 public final class OptionalBYOClient: @unchecked Sendable {
     public static let probeTimeout: TimeInterval = 10
     public static let requestTimeout: TimeInterval = 20
+    /// A long answer or summary arrives in one piece and can take minutes while the server keeps the connection open.
+    public static let longRequestTimeout: TimeInterval = 300
     public static let retryBackoff: TimeInterval = 1.0
     public static let keychainAccount = "apiKey"
 
@@ -128,9 +131,12 @@ public final class OptionalBYOClient: @unchecked Sendable {
                 maxTokens: 1
             )
             logger.log(.byoRequest, detail: "probe \(provider.rawValue)")
-            let (_, response) = try await transport.send(request, timeout: Self.probeTimeout)
+            let (data, response) = try await transport.send(request, timeout: Self.probeTimeout)
             switch response.statusCode {
             case 200...299:
+                guard BYORequestBuilder.isReply(provider: provider, data: data) else {
+                    return .failure(message: "The endpoint answered, but not like \(provider.title). Check the URL.")
+                }
                 do {
                     try saveAPIKey(trimmedKey, for: provider)
                 } catch {
@@ -165,16 +171,22 @@ public final class OptionalBYOClient: @unchecked Sendable {
     }
 
     /// Sends a chat completion; on any terminal failure falls back to the local model.
+    /// With `requireComplete`, a reply cut off at `maxTokens` is a failure too.
     public func completeOrFallback(
         systemPrompt: String?,
         userPrompt: String,
         maxTokens: Int,
         config: BYOProviderConfig,
+        timeout: TimeInterval = OptionalBYOClient.requestTimeout,
+        requireComplete: Bool = false,
         localFallback: @Sendable () async throws -> String
     ) async throws -> BYOFallbackOutcome {
         let label = config.provider.title
         do {
-            let text = try await chat(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens, config: config)
+            let text = try await chat(
+                systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens, config: config,
+                timeout: timeout, requireComplete: requireComplete
+            )
             logger.log(.byoRequest, detail: "ok \(config.provider.rawValue)")
             return BYOFallbackOutcome(text: text, usedFallback: false, fallbackReason: nil, providerLabel: label)
         } catch {
@@ -185,29 +197,35 @@ public final class OptionalBYOClient: @unchecked Sendable {
         }
     }
 
-    private func chat(systemPrompt: String?, userPrompt: String, maxTokens: Int, config: BYOProviderConfig) async throws -> String {
+    private func chat(
+        systemPrompt: String?, userPrompt: String, maxTokens: Int, config: BYOProviderConfig,
+        timeout: TimeInterval, requireComplete: Bool
+    ) async throws -> String {
         let request = try BYORequestBuilder.build(
             config: config,
             systemPrompt: systemPrompt,
             messages: [BYOChatMessage(role: "user", content: userPrompt)],
             maxTokens: maxTokens
         )
-        let (data, response) = try await sendWithRetry(request)
+        let (data, response) = try await sendWithRetry(request, timeout: timeout)
         guard (200...299).contains(response.statusCode) else {
             throw Self.error(forStatus: response.statusCode)
         }
-        guard let content = BYORequestBuilder.parseContent(provider: config.provider, data: data), !content.isEmpty else {
+        // Providers can leave a <think> block in the reply, as the local model does.
+        guard let content = BYORequestBuilder.parseContent(provider: config.provider, data: data)
+            .map({ MLXQwenCleaner.sanitizeResponse($0) }), !content.isEmpty,
+            !(requireComplete && BYORequestBuilder.isCutOff(provider: config.provider, data: data)) else {
             throw BYOClientError.malformedResponse
         }
         return content
     }
 
-    private func sendWithRetry(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func sendWithRetry(_ request: URLRequest, timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
         var attempt = 0
         while true {
             attempt += 1
             do {
-                let result = try await transport.send(request, timeout: Self.requestTimeout)
+                let result = try await transport.send(request, timeout: timeout)
                 let status = result.1.statusCode
                 if status == 429 || (500...599).contains(status) {
                     if attempt == 1 {
@@ -266,7 +284,8 @@ public final class SummaryRoutingGenerator: LLMTextGenerating, @unchecked Sendab
             systemPrompt: systemPrompt,
             userPrompt: userPrompt,
             maxTokens: maxTokens,
-            config: config
+            config: config,
+            timeout: OptionalBYOClient.longRequestTimeout
         ) {
             try await localGenerator.generate(systemPrompt: systemPrompt, userPrompt: userPrompt, maxTokens: maxTokens)
         }

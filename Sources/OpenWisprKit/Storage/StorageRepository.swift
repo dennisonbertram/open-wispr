@@ -139,13 +139,13 @@ public extension DatabaseManager {
             """, arguments: [id])
             try db.execute(sql: "DELETE FROM chat_messages AS a WHERE \(used)", arguments: [id])
             try db.execute(sql: "DELETE FROM meetings WHERE id = ?", arguments: [id])
-        }
-        if let meeting, let audioDir = meeting.audioDir, !audioDir.isEmpty {
-            let url = URL(fileURLWithPath: audioDir, isDirectory: true)
-            try? FileManager.default.removeItem(at: url)
-        } else if let audioRootDirectory {
-            let url = audioRootDirectory.appendingPathComponent(id, isDirectory: true)
-            try? FileManager.default.removeItem(at: url)
+            // Last, and inside the transaction: if the audio can't be removed, or the app dies here,
+            // the meeting stays listed and can be deleted again.
+            let directory = audioRootDirectory.flatMap { meeting?.audioDirectory(in: $0) }
+                ?? meeting?.audioDir.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+            if let directory, FileManager.default.fileExists(atPath: directory.path) {
+                try FileManager.default.removeItem(at: directory)
+            }
         }
     }
 
@@ -227,6 +227,14 @@ public extension DatabaseManager {
     func updateTurn(_ turn: Turn) throws {
         try dbPool.write { db in
             try turn.update(db)
+        }
+    }
+
+    /// A live draft arrives late, so it only fills a turn that still has no text. Returns true if it did.
+    func setDraftText(turnID: String, text: String) throws -> Bool {
+        try dbPool.write { db in
+            try db.execute(sql: "UPDATE turns SET text = ? WHERE id = ? AND text = ''", arguments: [text, turnID])
+            return db.changesCount > 0
         }
     }
 

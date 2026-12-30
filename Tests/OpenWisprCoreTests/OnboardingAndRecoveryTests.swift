@@ -451,6 +451,57 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         XCTAssertEqual(both[0].tccutilHint, "tccutil reset Microphone com.openwispr.app")
     }
 
+    @MainActor
+    func testAFailedMeetingDeleteKeepsItsBannerAndSaysSo() throws {
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let meeting = try database.insertMeeting(Meeting(id: "m-1", title: "Crash call", platform: .zoom, startedAt: 1, status: .interrupted))
+        let model = AppModel(database: database)
+        model.recoveryBanners = LaunchRecovery.banners(
+            tcc: TCCPreflightResult(microphone: .granted, inputMonitoring: .granted, accessibility: .granted), orphanedMeetings: [meeting]
+        )
+        XCTAssertEqual(model.recoveryBanners.map(\.id), ["orphan-m-1"])
+        try database.close() // Every write fails from here on.
+        model.deleteMeeting(id: "m-1")
+        XCTAssertEqual(model.recoveryBanners.map(\.id), ["orphan-m-1"])
+        XCTAssertEqual(model.flowBarState, .error("Couldn't delete that meeting"))
+    }
+
+    @MainActor
+    func testSpeakersCannotBeNamedWhileTheTranscriptIsBeingFinished() throws {
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let delegate = AppDelegate()
+        delegate.model = AppModel(database: database)
+        delegate.model.finishingMeetingIDs = ["m"]
+        delegate.makeActions().applySpeakerRename("m", "Remote", "Alice", false)
+        XCTAssertEqual(delegate.model.flowBarState, .toast("You can name speakers when the transcript is finished"))
+    }
+
+    @MainActor
+    func testALongTranscriptOpensQuickly() throws {
+        struct Pane: View {
+            let model: AppModel, meeting: Meeting
+            @State var tab = MeetingDetailTab.transcript
+            var body: some View {
+                MeetingDetailPane(meetingID: meeting.id, initialMeeting: meeting, model: model, actions: AppActions(), highlightedTurnID: nil, tab: $tab)
+                    .environmentObject(LandscapeState())
+            }
+        }
+        let database = try DatabaseManager(url: makeTempDirectory().appendingPathComponent("openwispr.sqlite"))
+        let meeting = try database.insertMeeting(Meeting(id: "m", title: "Planning", platform: .zoom, startedAt: 0, endedAt: 8_000_000, status: .completed))
+        try database.replaceTurns(meetingID: "m", with: (0..<2000).map {
+            Turn(id: "t\($0)", meetingID: "m", channel: .you, speakerName: "You", startMs: Int64($0) * 4000, endMs: Int64($0) * 4000 + 3500,
+                 text: "We should send the budget draft to the team before the review on Friday.")
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let start = ProcessInfo.processInfo.systemUptime
+        window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting))
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 3, "It took over 6 s with every row built at once")
+    }
+
     /// Wrapping banner text once made the content taller than the window, which
     /// pushed the sidebar and meeting list out of sight and left the window blank.
     @MainActor

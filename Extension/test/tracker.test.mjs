@@ -40,3 +40,27 @@ test('speech without a readable name is dropped', () => {
   tracker.silent('a', 2490);
   assert.deepEqual(tracker.take(2500), []);
 });
+
+test('a name that appears late still counts for the whole turn', () => {
+  const tracker = new SpeechTracker();
+  tracker.speaking('a', '', 1390);
+  assert.equal(tracker.hasName('a'), false, 'the page must look for the name again');
+  speak(tracker, 'a', 'Ana', 1590, 3190);
+  assert.equal(tracker.hasName('a'), true);
+  tracker.silent('a', 3290);
+  assert.deepEqual(tracker.take(3300), [{ id: 'a', name: 'Ana', start: 1000, end: 3000 }]);
+});
+
+test('a Meet page makes itself known as soon as it loads', async () => {
+  let connected = 0;
+  const interval = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
+  globalThis.MutationObserver = class { observe() {} };
+  globalThis.document = { documentElement: {} };
+  globalThis.chrome = {
+    runtime: { connect: () => { connected += 1; return { onDisconnect: { addListener() {} } }; } },
+  };
+  await import('../content.js');
+  globalThis.setInterval = interval;
+  assert.equal(connected, 1);
+});

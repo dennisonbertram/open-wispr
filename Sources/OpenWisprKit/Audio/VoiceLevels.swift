@@ -63,8 +63,10 @@ public struct VoiceLevels: Equatable, Sendable {
 
     /// Measures and saves one meeting while its audio still exists. Slow for long meetings, so call it off the main thread.
     package static func save(meetingID: String, database: DatabaseManager) {
-        guard let meeting = try? database.meeting(id: meetingID), let path = meeting.audioDir else { return }
-        let levels = measure(directory: URL(fileURLWithPath: path, isDirectory: true))
+        let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
+        guard let meeting = try? database.meeting(id: meetingID),
+              let directory = meeting.audioDirectory(in: audioRoot) else { return }
+        let levels = measure(directory: directory)
         guard !levels.isEmpty else { return }
         try? database.saveVoiceLevels(levels, meetingID: meetingID)
     }

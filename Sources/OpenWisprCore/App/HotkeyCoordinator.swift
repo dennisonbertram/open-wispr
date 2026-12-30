@@ -39,6 +39,11 @@ public final class HotkeyCoordinator {
     /// Stops a recording before the buffer is full, which would lose its first words.
     private var limit: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
+    /// The key is down and may still turn out to be a mere tap. When it lasts longer than a tap,
+    /// this cancels what was running before it.
+    private var press: Task<Void, Never>?
+    /// The dictation whose text is not in place yet.
+    private var writing: Task<Void, Never>?
     /// The last task that pasted. It ends when the clipboard is back.
     private var inserting: Task<Void, Never>?
     private let logger = PrivacyLogger(category: .hotkey)
@@ -103,9 +108,21 @@ public final class HotkeyCoordinator {
         processingTask = Task { await insert(dictation, saved: true) }
     }
 
+    /// Nothing is pasted or shown while a new press is open.
+    private func waitOutPress() async {
+        while !Task.isCancelled, let press { await press.value }
+    }
+
+    /// The press proved to be more than a tap.
+    private func closePress() {
+        press?.cancel()
+        press = nil
+    }
+
     private func insert(_ dictation: Dictation, saved: Bool) async {
         // One at a time: this must not take the text of the paste before it for the user's clipboard.
         await inserting?.value
+        await waitOutPress()
         guard !Task.isCancelled, let model else { return }
         inserting = processingTask // Each new task cancels the one before, so this is the running one.
         // The shortcut copies the last dictation only.
@@ -115,8 +132,11 @@ public final class HotkeyCoordinator {
             // The text is in place. Restoring the clipboard afterwards needs no "Cleaning".
             model.markDictationInserted(id: dictation.id)
             self.remember(dictation.text)
-            if !Task.isCancelled { model.flowBarState = .idle }
+            guard !Task.isCancelled else { return }
+            self.writing = nil
+            if self.press == nil { model.flowBarState = .idle }
         }
+        await waitOutPress()
         guard !Task.isCancelled else { return }
         switch outcome {
         case .directAX, .transientPaste:
@@ -146,6 +166,7 @@ public final class HotkeyCoordinator {
     /// Three quick taps: takes the last dictation out of the text field. It stays in the history.
     private func deleteLast() async {
         await inserting?.value // The clipboard must be back first.
+        await waitOutPress()
         guard !Task.isCancelled, let model else { return }
         // The one before it is not what the user means.
         guard landed || deletable.isEmpty else {
@@ -163,6 +184,7 @@ public final class HotkeyCoordinator {
         }
         let deleted = await insertionService.deleteInserted(last.text) { isUntouched(last) }
         if !deleted { deletable = [] }
+        await waitOutPress()
         guard !Task.isCancelled else { return }
         model.flowBarState = .toast(deleted ? "Deleted. It is still in History." : "Couldn’t delete it here")
     }
@@ -176,7 +198,13 @@ public final class HotkeyCoordinator {
         switch action {
         case let .startDictation(trigger):
             isDictating = true
-            processingTask?.cancel()
+            closePress()
+            let older = processingTask
+            let tapMs = watchdog.configuration.shortTapThresholdMs
+            press = Task {
+                try? await Task.sleep(for: .milliseconds(tapMs))
+                if !Task.isCancelled { older?.cancel() }
+            }
             limit?.cancel()
             limit = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(DictationAudioCapture.bufferCapacitySeconds - 10))
@@ -189,6 +217,7 @@ public final class HotkeyCoordinator {
             model.flowBarState = privateDuringMeeting ? .midMeetingPaused : .listening
 
         case let .stopDictation(heldMs):
+            closePress()
             limit?.cancel()
             landed = false
             // Before the task below: a quick second press must find the microphone free.
@@ -201,7 +230,12 @@ public final class HotkeyCoordinator {
             processingTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 // A cancelled task was replaced by a newer dictation, which owns the flag now.
-                defer { if !Task.isCancelled { self.isDictating = false } }
+                defer {
+                    if !Task.isCancelled {
+                        self.isDictating = false
+                        self.writing = nil
+                    }
+                }
                 let transcript = await self.dictationProvider(heldMs)
                 // Save before the cancellation check: starting another dictation
                 // cancels this one, and its text would otherwise be lost.
@@ -213,6 +247,7 @@ public final class HotkeyCoordinator {
                     )
                 }
                 if let dictation { saved = model.recordDictation(dictation) }
+                await self.waitOutPress()
                 guard !Task.isCancelled else { return }
                 guard let dictation else {
                     model.flowBarState = .toast("Didn’t catch that. Try again.")
@@ -221,14 +256,18 @@ public final class HotkeyCoordinator {
                 }
                 await self.insert(dictation, saved: saved)
             }
+            writing = processingTask
 
         case let .shortTapIgnored(heldMs):
-            isDictating = false
+            closePress()
+            // A tap leaves the dictation before it to be written.
+            let stillWriting = writing?.isCancelled == false
+            isDictating = stillWriting
             limit?.cancel()
             endMeetingPrivateDictation()
             cancelAudioCapture()
             logger.log(.hotkeyState, detail: "shortTap heldMs=\(heldMs)")
-            model.flowBarState = .toast("Hold the key to speak, or tap it twice")
+            model.flowBarState = stillWriting ? .processing : .toast("Hold the key to speak, or tap it twice")
 
         case .blockedBySecureInput:
             // Not over a dictation that is still being written, and not at every press while a password is typed.
@@ -240,6 +279,7 @@ public final class HotkeyCoordinator {
 
         case let .cancelDictation(reason):
             isDictating = false
+            closePress()
             limit?.cancel()
             processingTask?.cancel()
             cancelAudioCapture()
@@ -252,6 +292,7 @@ public final class HotkeyCoordinator {
 
         case .deleteLastDictation:
             isDictating = false
+            closePress()
             limit?.cancel()
             cancelAudioCapture()
             endMeetingPrivateDictation()

@@ -682,10 +682,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 let remoteSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .remote)) ?? []
                 let micSamples = (try? controller?.readAudio(meetingID: meetingID, channel: .you)) ?? []
                 var meetSpeech: [MeetSpeech] = []
-                if let meeting = try? database?.meeting(id: meetingID), let audioDir = meeting.audioDir,
+                let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
+                if let meeting = try? database?.meeting(id: meetingID), let directory = meeting.audioDirectory(in: audioRoot),
                    ![MeetingPlatform.zoom, .slackHuddle].map(\.rawValue).contains(meeting.platform) {
                     meetSpeech = await Task.detached {
-                        MeetSpeakerNames.speech(inAudioDirectory: URL(fileURLWithPath: audioDir, isDirectory: true))
+                        MeetSpeakerNames.speech(inAudioDirectory: directory)
                     }.value
                 }
                 if !remoteSamples.isEmpty || !micSamples.isEmpty {
@@ -1019,6 +1020,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
     }
 
     private func applySpeakerChange(meetingID: String, from: String, to: String, merge: Bool, rememberVoice: Bool) {
+        // Finishing replaces every turn from the copy it read at its start, which would undo the name.
+        guard !model.finishingMeetingIDs.contains(meetingID) else {
+            showFlowBarToast("You can name speakers when the transcript is finished")
+            return
+        }
         guard let database else { return }
         let embedding = postMeetingDiarizer?.cachedEmbedding(meetingID: meetingID, speakerName: from)
             ?? postMeetingDiarizer?.cachedEmbedding(meetingID: meetingID, speakerName: to)

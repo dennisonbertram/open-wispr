@@ -157,6 +157,16 @@ public struct Meeting: Codable, FetchableRecord, MutablePersistableRecord, Ident
         self.audioDeletedAt = audioDeletedAt
     }
 
+    /// Where this meeting's recordings are. The stored path is absolute, so it goes stale when the home
+    /// folder is renamed or moved; a folder with the meeting's name under `audioRoot` comes first.
+    public func audioDirectory(in audioRoot: URL) -> URL? {
+        // The id must name one folder directly inside `audioRoot`.
+        let own = ["", ".", ".."].contains(id) || id.contains("/") ? nil : audioRoot.appendingPathComponent(id, isDirectory: true)
+        if let own, FileManager.default.fileExists(atPath: own.path) { return own }
+        if let audioDir, !audioDir.isEmpty { return URL(fileURLWithPath: audioDir, isDirectory: true) }
+        return own
+    }
+
     public var platformValue: MeetingPlatform {
         MeetingPlatform(rawValue: platform) ?? .manual
     }

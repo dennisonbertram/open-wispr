@@ -68,8 +68,8 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
 
         var valueBefore: CFTypeRef?
         let beforeStatus = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueBefore)
-        let beforeString = (beforeStatus == .success ? valueBefore as? String : nil) ?? ""
-        let beforeLength = beforeString.utf16.count
+        // An empty field may answer "no value".
+        let beforeString = beforeStatus == .noValue ? "" : beforeStatus == .success ? valueBefore as? String : nil
 
         // If a selection is being replaced, the value grows by inserted - selected.
         var selectedLength = 0
@@ -95,9 +95,15 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
             // The write itself succeeded; do not risk a duplicate paste fallback.
             return true
         }
-        let delta = afterString.utf16.count - beforeLength
-        let expectedDelta = text.utf16.count - selectedLength
-        return delta == expectedDelta
+        return Self.didInsert(before: beforeString, after: afterString, inserted: text, selectedLength: selectedLength)
+    }
+
+    /// False only when the write demonstrably did nothing, which some apps report as success.
+    /// Anything else must not be pasted as well, or the text could appear twice.
+    static func didInsert(before: String?, after: String, inserted: String, selectedLength: Int) -> Bool {
+        guard let before else { return true }
+        // Unchanged is right only when the selection was replaced by as much text.
+        return after != before || inserted.utf16.count == selectedLength
     }
 
     public func tryDelete(text: String) -> Bool {

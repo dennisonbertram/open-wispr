@@ -79,6 +79,18 @@ public final class SystemPasteboardClient: PasteboardClient {
     }
 
     public func snapshot() -> PasteboardSnapshotResult {
+        var result = readContents()
+        // A copy made while the data was fetched leaves old or empty items. Read again.
+        for _ in 0..<2 {
+            guard case let .ok(saved) = result, saved.changeCount != pasteboard.changeCount else { break }
+            result = readContents()
+        }
+        return result
+    }
+
+    private func readContents() -> PasteboardSnapshotResult {
+        // Read first: a copy made while the data is fetched must not pass for part of this snapshot.
+        let changeCount = pasteboard.changeCount
         let nsItems = pasteboard.pasteboardItems ?? []
         var totalBytes = 0
         var hasPromisedFile = false
@@ -106,7 +118,7 @@ public final class SystemPasteboardClient: PasteboardClient {
         }
         let snapshot = PasteboardSnapshot(
             items: itemSnapshots,
-            changeCount: pasteboard.changeCount,
+            changeCount: changeCount,
             totalBytes: totalBytes,
             hasPromisedFileURL: false
         )

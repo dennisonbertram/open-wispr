@@ -6,7 +6,7 @@ import OpenWisprKit
 
 /// Local `Qwen3-4B` 4-bit dictation cleanup via `mlx-swift-lm` on the Metal GPU
 /// (`D-09`, `REQ-004`). `/no_think` mode, temperature `0.0`, and
-/// `max_tokens = max(32, rawTokens * 2)`.
+/// `max_tokens` = the largest of 32, twice the words and one and a half times the text's tokens.
 public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
     public static let modelFolderName = "qwen3-4b-4bit"
     public static let defaultIdleTimeoutMs = ModelResidency.idleTimeoutMs
@@ -128,10 +128,12 @@ public actor MLXQwenCleaner: DictationCleaning, LLMTextGenerating {
                     + [.user(prompt)],
                 additionalContext: ["enable_thinking": false]
             ))
+            let source = context.tokenizer.encode(text: rawText, addSpecialTokens: false)
             let tokens = try decoder.generate(
                 prompt: input.text.tokens.reshaped(-1).asArray(Int32.self).map(Int.init),
-                source: context.tokenizer.encode(text: rawText, addSpecialTokens: false),
-                maxTokens: maxTokens,
+                source: source,
+                // Some languages and numbers take more than two tokens a word. Cleanup only takes words out.
+                maxTokens: max(maxTokens, source.count * 3 / 2),
                 context: context
             )
             return context.tokenizer.decode(tokens: tokens, skipSpecialTokens: true)
