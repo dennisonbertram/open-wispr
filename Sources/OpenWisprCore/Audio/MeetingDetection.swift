@@ -7,6 +7,8 @@ import Foundation
 
 public enum BrowserTabCheckResult: Equatable, Sendable {
     case meetURL(url: String, title: String?)
+    /// WhatsApp or Telegram in the browser. It is only a call if there is sound in both directions.
+    case messenger(MeetingPlatform)
     case nonMeeting(url: String, title: String?)
     case unavailable
 }
@@ -93,6 +95,14 @@ public enum MeetingCandidateResolver {
     ]
     public static let zoomBundleIDs: Set<String> = [zoomRootBundleID]
     public static let slackBundleIDs: Set<String> = [slackRootBundleID]
+    public static let faceTimeRootBundleID = "com.apple.FaceTime"
+    public static let personalApps: [String: MeetingPlatform] = [
+        faceTimeRootBundleID: .faceTime,
+        "net.whatsapp.WhatsApp": .whatsApp,
+        "ru.keepcoder.Telegram": .telegram,
+        "org.telegram.desktop": .telegram,
+        "com.tdesktop.Telegram": .telegram
+    ]
     public static let neverMeetingBundleIDs: Set<String> = [
         "com.spotify.client",
         "com.apple.Music",
@@ -103,11 +113,13 @@ public enum MeetingCandidateResolver {
 
     /// Known root bundle IDs (including helper bundles like `com.google.Chrome.helper`).
     public static func knownRoots() -> Set<String> {
-        zoomBundleIDs.union(slackBundleIDs).union(browserBundleIDs)
+        zoomBundleIDs.union(slackBundleIDs).union(browserBundleIDs).union(personalApps.keys)
     }
 
     public static func matchingRoot(forBundleID bundleID: String) -> String? {
         let lowered = bundleID.lowercased()
+        // The macOS service that carries the sound of FaceTime calls, also those from Messages.
+        if lowered == "com.apple.avconferenced" { return faceTimeRootBundleID }
         if let exact = knownRoots().first(where: { $0.lowercased() == lowered }) {
             return exact
         }
@@ -178,7 +190,7 @@ public enum MeetingCandidateResolver {
         case "com.brave.Browser": return "Brave"
         case "com.microsoft.edgemac": return "Microsoft Edge"
         case "company.thebrowser.dia": return "Dia"
-        default: return root
+        default: return personalApps[root]?.rawValue ?? root
         }
     }
 
@@ -196,17 +208,22 @@ public enum MeetingCandidateResolver {
         var zoomMatches: [(AudioProcessSnapshot, String)] = []
         var slackMatches: [(AudioProcessSnapshot, String)] = []
         var browserMatches: [(AudioProcessSnapshot, String)] = []
+        var personalMatches: [(AudioProcessSnapshot, String)] = []
 
         let safariIsRunning = processes.contains {
             $0.bundleID?.caseInsensitiveCompare("com.apple.Safari") == .orderedSame
         }
+        func root(of process: AudioProcessSnapshot) -> String? {
+            rootBundleID(for: process, allByPID: byPID)
+                ?? browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning)
+        }
+        /// A voice message only records. In a call the app plays the other person as well.
+        func isPlaying(_ app: String) -> Bool { processes.contains { $0.isRunningOutput && root(of: $0) == app } }
         for process in processes {
             guard process.isRunningInput else { continue }
             guard process.pid != selfPID else { continue }
             if let bundle = process.bundleID, neverMeetingBundleIDs.contains(bundle) { continue }
-            let resolvedRoot = rootBundleID(for: process, allByPID: byPID)
-                ?? browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning)
-            guard let root = resolvedRoot else { continue }
+            guard let root = root(of: process) else { continue }
             if ignoredBundleIDs.contains(root) { continue }
             if let bundle = process.bundleID, ignoredBundleIDs.contains(bundle) { continue }
             if zoomBundleIDs.contains(root) {
@@ -215,11 +232,15 @@ public enum MeetingCandidateResolver {
                 slackMatches.append((process, root))
             } else if browserBundleIDs.contains(root) {
                 browserMatches.append((process, root))
+            } else if personalApps[root] != nil, isPlaying(root) {
+                personalMatches.append((process, root))
             }
         }
 
         func makeCandidate(platform: MeetingPlatform, root: String, matches: [(AudioProcessSnapshot, String)], defaultTitle: String) -> MeetingCandidate {
-            let title = calendarTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? calendarTitle! : defaultTitle
+            // A personal call has nothing to do with the meeting in the calendar.
+            let isPersonal = MeetingPlatform.personal.contains(platform)
+            let title = !isPersonal && calendarTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? calendarTitle! : defaultTitle
             return MeetingCandidate(
                 platform: platform,
                 bundleID: root,
@@ -227,8 +248,8 @@ public enum MeetingCandidateResolver {
                 title: title,
                 processIDs: matches.map { $0.0.pid },
                 processObjectIDs: matches.compactMap { $0.0.audioObjectID },
-                calendarEventID: calendarEventID,
-                attendees: attendees
+                calendarEventID: isPersonal ? nil : calendarEventID,
+                attendees: isPersonal ? [] : attendees
             )
         }
 
@@ -238,6 +259,9 @@ public enum MeetingCandidateResolver {
         if !slackMatches.isEmpty {
             return makeCandidate(platform: .slackHuddle, root: slackRootBundleID, matches: slackMatches, defaultTitle: "Slack Huddle")
         }
+        if let app = personalMatches.first?.1, let platform = personalApps[app] {
+            return makeCandidate(platform: platform, root: app, matches: personalMatches.filter { $0.1 == app }, defaultTitle: "\(platform.rawValue) Call")
+        }
         // Each browser is judged by its own tab: one showing Meet first, then one that could not be asked.
         let answers = browserMatches.map { (root: $0.1, tab: browserTabs[$0.1] ?? browserTab) }
         for answer in answers {
@@ -245,6 +269,10 @@ public enum MeetingCandidateResolver {
             let tabTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let fallback = (tabTitle?.isEmpty == false ? tabTitle! : "Google Meet")
             return makeCandidate(platform: .googleMeet, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: fallback)
+        }
+        for answer in answers {
+            guard case let .messenger(platform) = answer.tab, isPlaying(answer.root) else { continue }
+            return makeCandidate(platform: platform, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: "\(platform.rawValue) Call")
         }
         if let answer = answers.first(where: { $0.tab == .unavailable }) {
             // Automation permission declined: gracefully fall back to mic-input detection.
@@ -441,7 +469,7 @@ public struct MeetingDetectionEngine: Sendable {
                 if process.bundleID == active.bundleID { return true }
                 if MeetingCandidateResolver.rootBundleID(for: process, allByPID: byPID) == active.bundleID { return true }
                 if let bundle = process.bundleID, bundle.lowercased().hasPrefix(active.bundleID.lowercased() + ".") { return true }
-                if active.platform == .googleMeet,
+                if MeetingCandidateResolver.isBrowserBundle(active.bundleID),
                    MeetingCandidateResolver.browserRoot(for: process, allByPID: byPID, safariIsRunning: safariIsRunning) == active.bundleID {
                     return true
                 }
@@ -449,7 +477,9 @@ public struct MeetingDetectionEngine: Sendable {
             }
             let released = autoStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
             let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
-            if released || silent {
+            // These apps may let go of the microphone while the person is muted. As long as they play, the call goes on.
+            let isMuted = MeetingCandidateResolver.personalApps[active.bundleID] != nil && !silent
+            if released && !isMuted || silent {
                 autoStartedCandidate = nil
                 // Not the user's choice: if the call goes on, it is offered again.
                 offeredApps.remove(active.bundleID)
@@ -633,6 +663,7 @@ public final class BrowserTabChecker {
             if Self.isMeet(url) {
                 return .meetURL(url: url, title: title)
             }
+            if let platform = Self.messenger(url) { return .messenger(platform) }
             sawNonMeeting = true
         }
         if sawNonMeeting { return .nonMeeting(url: "", title: nil) }
@@ -641,6 +672,14 @@ public final class BrowserTabChecker {
 
     static func isMeet(_ url: String) -> Bool {
         URLComponents(string: url)?.host?.lowercased() == "meet.google.com"
+    }
+
+    static func messenger(_ url: String) -> MeetingPlatform? {
+        switch URLComponents(string: url)?.host?.lowercased() {
+        case "web.whatsapp.com": .whatsApp
+        case "web.telegram.org": .telegram
+        default: nil
+        }
     }
 
     static func script(for bundleID: String, appName: String) -> String? {

@@ -25,7 +25,7 @@ OpenWispr is a native Swift/AppKit/SwiftUI macOS app for two things:
 
 - **Fully local by default** — FluidAudio Parakeet on the Apple Neural Engine, Qwen3-4B cleanup and summaries on Metal via MLX, SQLite storage and FTS5 search. **0 bytes outbound by default**, no account, no telemetry.
 - **Push-to-talk that behaves** — Hold `fn` or a custom shortcut. Cold-start capture keeps the first words while the model wakes. Clipboard-preserving insertion restores your pasteboard, and clipboard managers stay untouched.
-- **Meetings without Screen Recording** — CoreAudio Process Taps capture mic + remote call audio; no bot joins, no screen capture. Zoom, Google Meet, and Slack Huddle are detected automatically with a countdown banner, or start a manual recording.
+- **Meetings without Screen Recording** — CoreAudio Process Taps capture mic + remote call audio; no bot joins, no screen capture. Zoom, Google Meet, Slack Huddle, FaceTime (also from Messages), WhatsApp and Telegram calls are detected automatically with a countdown banner, or start a manual recording.
 - **Speaker-aware transcripts** — `You` is always the microphone channel; remote speakers are separated on-device. Rename speakers and voiceprints reconnect them next time.
 - **Names from Google Meet** — A small Chrome extension passes on who Meet shows as speaking, so transcripts say “Ana” in place of “Speaker 2”. Turn it on in Settings → Google Meet.
 - **Summaries, search, export** — Local Qwen summaries for key topics, decisions, and action items; SQLite FTS5 search across meetings; Markdown export.

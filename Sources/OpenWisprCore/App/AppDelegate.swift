@@ -685,7 +685,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 var meetSpeech: [MeetSpeech] = []
                 let audioRoot = DatabaseManager.defaultDataDirectory().appendingPathComponent("audio", isDirectory: true)
                 if let meeting = try? database?.meeting(id: meetingID), let directory = meeting.audioDirectory(in: audioRoot),
-                   ![MeetingPlatform.zoom, .slackHuddle].map(\.rawValue).contains(meeting.platform) {
+                   !MeetingPlatform.notMeet.map(\.rawValue).contains(meeting.platform) {
                     meetSpeech = await Task.detached {
                         MeetSpeakerNames.speech(inAudioDirectory: directory)
                     }.value
