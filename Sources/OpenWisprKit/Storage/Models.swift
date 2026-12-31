@@ -8,9 +8,18 @@ public enum MeetingPlatform: String, Codable, CaseIterable, Sendable {
     case googleMeet = "Google Meet"
     case zoom = "Zoom"
     case slackHuddle = "Slack Huddle"
+    /// Also calls from Messages, and iPhone calls answered on the Mac.
+    case faceTime = "FaceTime"
+    case whatsApp = "WhatsApp"
+    case telegram = "Telegram"
     case manual = "Manual"
     /// Recorded in the room with the Omi pendant.
     case omi = "Omi"
+
+    /// Apps for calls between people. They also use the microphone for voice messages.
+    public static let personal: Set<MeetingPlatform> = [.faceTime, .whatsApp, .telegram]
+    /// These are never a Google Meet call. A recording started by hand may be one.
+    public static let notMeet = personal.union([.zoom, .slackHuddle])
 }
 
 public enum MeetingStatus: String, Codable, Sendable {

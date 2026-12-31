@@ -143,11 +143,12 @@ public enum MeetBridge {
         guard FileManager.default.fileExists(atPath: path),
               let queue = try? DatabaseQueue(path: path, configuration: configuration),
               let directories = try? queue.read({ db in
-                  try String.fetchAll(db, sql: """
+                  let others = MeetingPlatform.notMeet.map(\.rawValue)
+                  return try String.fetchAll(db, sql: """
                       SELECT audio_dir FROM meetings
                       WHERE status = 'recording' AND audio_dir IS NOT NULL
-                        AND platform NOT IN ('Zoom', 'Slack Huddle') ORDER BY started_at DESC
-                      """)
+                        AND platform NOT IN (\(databaseQuestionMarks(count: others.count))) ORDER BY started_at DESC
+                      """, arguments: StatementArguments(others))
               }) else { return nil }
         return directories.lazy.map { URL(fileURLWithPath: $0, isDirectory: true) }.first { directory in
             [TurnChannel.remote, .you].contains { channel in

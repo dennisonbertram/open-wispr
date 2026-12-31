@@ -180,7 +180,7 @@ public struct MeetingsWorkspaceView: View {
             EmptyStateView(
                 page: "Meetings",
                 title: "No meetings yet",
-                message: "Join a call on Zoom, Google Meet or Slack and OpenWispr offers to take notes, with no bot in the call. Or record one yourself.",
+                message: "Join a call on Zoom, Google Meet, Slack, FaceTime, WhatsApp or Telegram and OpenWispr offers to take notes, with no bot in the call. Or record one yourself.",
                 actionTitle: "Record Meeting",
                 action: actions.startRecording
             )

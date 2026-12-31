@@ -193,8 +193,11 @@ public final class MeetingDetector: ObservableObject {
 
     public func ignorePendingApp() {
         guard let candidate = pendingCandidate else { return }
-        try? database?.ignoreApp(bundleID: candidate.bundleID)
-        ignoredBundleIDs.insert(candidate.bundleID)
+        let app = MeetingCandidateResolver.isBrowserBundle(candidate.bundleID)
+            ? MeetingCandidateResolver.messengerApps[candidate.platform] ?? candidate.bundleID
+            : candidate.bundleID
+        try? database?.ignoreApp(bundleID: app)
+        ignoredBundleIDs.insert(app)
         dismissBanner()
     }
 

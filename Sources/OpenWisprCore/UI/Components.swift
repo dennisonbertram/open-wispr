@@ -290,6 +290,9 @@ public struct PlatformBadge: View {
         case .zoom: return "video.fill"
         case .googleMeet: return "video.circle.fill"
         case .slackHuddle: return "bubble.left.and.bubble.right.fill"
+        case .faceTime: return "video.fill"
+        case .whatsApp: return "phone.bubble.fill"
+        case .telegram: return "paperplane.fill"
         case .manual: return "mic.fill"
         case .omi: return "dot.radiowaves.left.and.right"
         }

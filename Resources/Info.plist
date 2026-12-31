@@ -41,13 +41,13 @@
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>OpenWispr uses Bluetooth to record meetings from your Omi pendant once you connect it in Settings. Audio stays on this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>OpenWispr captures meeting audio from Zoom, Google Meet, and Slack Huddles using a CoreAudio process tap. Audio stays on this Mac and no Screen Recording permission is requested.</string>
+    <string>OpenWispr captures meeting audio from Zoom, Google Meet, Slack, FaceTime, WhatsApp and Telegram calls using a CoreAudio process tap. Audio stays on this Mac and no Screen Recording permission is requested.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>OpenWispr can read the current calendar event to suggest a meeting title and attendee names.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>OpenWispr can read your calendar events to suggest meeting titles and attendee names for speaker identification.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>OpenWispr checks the active browser tab URL to confirm you are in a Google Meet call. Only the URL and tab title are read.</string>
+    <string>OpenWispr checks the active browser tab URL to confirm you are in a Google Meet, WhatsApp or Telegram call. Only the URL and tab title are read.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsLocalNetworking</key>
