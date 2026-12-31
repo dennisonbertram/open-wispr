@@ -158,13 +158,18 @@ final class SourceHygieneTests: XCTestCase {
     func testPillMenuPastesTheChosenDictation() throws {
         let dictations = (1...7).map { Dictation(text: "number \($0)\nline", createdAt: Int64(100 - $0)) }
         var pasted: [String] = []
-        let menu = RecentDictationsMenu(dictations: dictations, paste: { pasted.append($0.text) }, copyLast: {}, openHistory: {})
+        var opened: [AppModel.SidebarSection] = []
+        let menu = RecentDictationsMenu(dictations: dictations, paste: { pasted.append($0.text) }, copyLast: {}, open: { opened.append($0) })
         menu.performActionForItem(at: 0)
         menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "number 5 line" }))
         XCTAssertEqual(pasted, ["number 1\nline", "number 5\nline"])
         XCTAssertFalse(menu.items.contains { $0.title.hasPrefix("number 6") }, "Only the last five are offered")
+        for title in ["Open History", "Open OpenWispr"] {
+            menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }))
+        }
+        XCTAssertEqual(opened, [.history, .meetings])
 
-        let empty = RecentDictationsMenu(dictations: [], paste: { _ in }, copyLast: {}, openHistory: {})
+        let empty = RecentDictationsMenu(dictations: [], paste: { _ in }, copyLast: {}, open: { _ in })
         XCTAssertFalse(try XCTUnwrap(empty.items.first).isEnabled)
     }
 

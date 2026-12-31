@@ -25,7 +25,7 @@ public struct FlowBarView: View {
                     .glassCapsuleChrome(tint: EditorialPaper.overlayTint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    .help("Paste a recent dictation")
+                    .help("Paste a recent dictation or open OpenWispr")
             case .listening:
                 // As many bars as the pill is wide, up to its round ends.
                 WaveformBars(levels: levels, barCount: 29, height: 30)
@@ -90,7 +90,7 @@ public struct FlowBarView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.accessibilityLabel)
         .accessibilityAddTraits(state.opensMenu ? .isButton : [])
-        .accessibilityHint(state.opensMenu ? "Shows recent dictations to paste" : "")
+        .accessibilityHint(state.opensMenu ? "Shows recent dictations to paste, and opens OpenWispr" : "")
         .accessibilityAction { if state.opensMenu { openMenu() } }
     }
 }

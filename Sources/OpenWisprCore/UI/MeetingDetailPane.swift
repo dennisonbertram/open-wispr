@@ -8,6 +8,13 @@ struct SpeakerModalContext: Identifiable {
     let mergeCandidates: [String]
 }
 
+/// The transcript rows on screen. A class, so that scrolling does not redraw the page.
+@MainActor private final class ShownRows {
+    var ids: Set<String> = []
+    /// The row to scroll to, until it has shown once. After that the person may scroll away.
+    var sought: String?
+}
+
 /// Right detail pane of `VIEW-04`: summary/transcript tabs, speaker pills,
 /// Identify Speaker modal, room diarization toggle, export & confirmed delete.
 struct MeetingDetailPane: View {
@@ -27,6 +34,8 @@ struct MeetingDetailPane: View {
     @State private var map = VoiceMap()
     @State private var chatMessages: [ChatMessage] = []
     @State private var isConfirmingChatDelete = false
+    @State private var shownRows = ShownRows()
+    @State private var revealing: Task<Void, Never>?
     /// The moment under the pointer, from 0 to 1.
     @State private var pointed: CGFloat?
     @Namespace private var tabs
@@ -83,24 +92,15 @@ struct MeetingDetailPane: View {
             .modifier(FollowsChat(proxy: proxy, chat: model.chat, meetingID: meetingID, messages: $chatMessages, isOn: tab == .ask))
             .onAppear {
                 load()
-                if let highlightedTurnID {
-                    activeHighlightID = highlightedTurnID
-                    tab = .transcript
-                    DispatchQueue.main.async {
-                        withAnimation { proxy.scrollTo(highlightedTurnID, anchor: .center) }
-                    }
-                }
+                if let highlightedTurnID { reveal(highlightedTurnID, proxy) }
             }
             .onChange(of: highlightedTurnID) { _, newValue in
                 guard let newValue else {
                     activeHighlightID = nil
+                    revealing?.cancel()
                     return
                 }
-                activeHighlightID = newValue
-                tab = .transcript
-                DispatchQueue.main.async {
-                    withAnimation { proxy.scrollTo(newValue, anchor: .center) }
-                }
+                reveal(newValue, proxy)
             }
             .onChange(of: model.dataRevision) { _, _ in load() }
             .onChange(of: meetingID) { _, _ in load() }
@@ -111,10 +111,10 @@ struct MeetingDetailPane: View {
                 if isLiveRecording { showLiveVoices() }
             }
             .onChange(of: pointed) { _, new in landscape.pointed = new }
-            .onDisappear { landscape.pointed = nil }
+            .onDisappear { landscape.pointed = nil; revealing?.cancel() }
             .onChange(of: activeHighlightID) { _, id in
                 guard let id, pointed != nil else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                reveal(id, proxy)
             }
         }
         .fadesUnderToolbar()
@@ -136,6 +136,23 @@ struct MeetingDetailPane: View {
     }
 
     // MARK: - Data
+
+    /// Shows the transcript at one row. SwiftUI drops a scroll to a row that is not laid out yet, so this asks until the row shows.
+    private func reveal(_ id: String, _ proxy: ScrollViewProxy) {
+        activeHighlightID = id
+        tab = .transcript
+        shownRows.sought = shownRows.ids.contains(id) ? nil : id
+        revealing?.cancel()
+        revealing = Task {
+            for _ in 0..<10 {
+                await Task.yield()
+                guard !Task.isCancelled, tab == .transcript else { return }
+                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                try? await Task.sleep(for: .milliseconds(300))
+                if shownRows.sought == nil { return }
+            }
+        }
+    }
 
     private func load() {
         guard let database = model.database else { return }
@@ -314,13 +331,8 @@ struct MeetingDetailPane: View {
                 examples: ["What was this meeting about?", "What did we decide?", "What are the action items?"]
             ) { source in
                 guard !source.isSummary else { return tab = .summary }
-                tab = .transcript
-                // The row does not exist until the transcript is showing.
-                let id = source.row(in: turns)
-                DispatchQueue.main.async {
-                    activeHighlightID = id
-                    withAnimation { proxy.scrollTo(id, anchor: .center) }
-                }
+                guard let id = source.row(in: turns) else { return tab = .transcript }
+                reveal(id, proxy)
             }
             if !chatMessages.isEmpty {
                 PaperButton("Delete Conversation", systemImage: "trash", role: .ghost) { isConfirmingChatDelete = true }
@@ -488,6 +500,11 @@ struct MeetingDetailPane: View {
                 .strokeBorder(isHighlighted ? EditorialPaper.brandTeal.opacity(0.55) : Color.clear, lineWidth: GlassDesign.borderWidth)
         )
         .id(turn.id)
+        .onAppear {
+            shownRows.ids.insert(turn.id)
+            if shownRows.sought == turn.id { shownRows.sought = nil }
+        }
+        .onDisappear { shownRows.ids.remove(turn.id) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("[\(DurationFormatter.clock(turn.startMs))] \(turn.speakerName): \(turn.text)")
         .accessibilityValue(isHighlighted ? "Search match" : "")

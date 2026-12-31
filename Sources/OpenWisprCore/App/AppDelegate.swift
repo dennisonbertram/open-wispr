@@ -114,10 +114,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValid
                 dictations: self.model.dictations,
                 paste: { [weak coordinator] in coordinator?.paste($0) },
                 copyLast: { [weak coordinator] in coordinator?.copyLastDictation() },
-                openHistory: { [weak self, weak coordinator] in
+                open: { [weak self, weak coordinator] section in
                     // Opening the window would take the cursor away from a dictation that has just started.
                     guard coordinator?.isDictating != true else { return }
-                    self?.actions.openMainWindow(.history)
+                    self?.actions.openMainWindow(section)
                 }
             ))
         }

@@ -504,14 +504,18 @@ final class OnboardingAndRecoveryTests: XCTestCase {
         // A search hit far down is still scrolled to, though its row did not exist yet.
         window.contentView = NSHostingView(rootView: Pane(model: AppModel(database: database), meeting: meeting, highlighted: "t1500"))
         window.contentView?.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(2))
         func scrollViews(in view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
         }
-        let scroll = try XCTUnwrap(window.contentView.flatMap { scrollViews(in: $0).max { $0.frame.height < $1.frame.height } })
-        let height = try XCTUnwrap(scroll.documentView?.frame.height)
-        let middle = scroll.contentView.bounds.midY / height
-        print("scrolled to \(middle) of \(height)")
+        var middle: CGFloat = 0
+        let shown = ProcessInfo.processInfo.systemUptime
+        // A busy test machine needs more than a moment for the animation.
+        while abs(middle - 0.75) > 0.1, ProcessInfo.processInfo.systemUptime - shown < 15 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            let scroll = try XCTUnwrap(window.contentView.flatMap { scrollViews(in: $0).max { $0.frame.height < $1.frame.height } })
+            middle = scroll.contentView.bounds.midY / (try XCTUnwrap(scroll.documentView?.frame.height))
+        }
+        print("scrolled to \(middle) after \(ProcessInfo.processInfo.systemUptime - shown) s")
         XCTAssertEqual(middle, 0.75, accuracy: 0.1)
     }
 
