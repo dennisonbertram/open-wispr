@@ -1,16 +1,16 @@
 import AppKit
 
-/// The menu that opens from the pill: paste the last dictation, or one of the few before it.
+/// The menu that opens from the pill: paste the last dictation or one of the few before it, or open the app.
 @MainActor
 final class RecentDictationsMenu: NSMenu {
     private let paste: (Dictation) -> Void
     private let copyLast: () -> Void
-    private let openHistory: () -> Void
+    private let open: (AppModel.SidebarSection) -> Void
 
-    init(dictations: [Dictation], paste: @escaping (Dictation) -> Void, copyLast: @escaping () -> Void, openHistory: @escaping () -> Void) {
+    init(dictations: [Dictation], paste: @escaping (Dictation) -> Void, copyLast: @escaping () -> Void, open: @escaping (AppModel.SidebarSection) -> Void) {
         self.paste = paste
         self.copyLast = copyLast
-        self.openHistory = openHistory
+        self.open = open
         super.init(title: "")
         autoenablesItems = false
 
@@ -30,6 +30,7 @@ final class RecentDictationsMenu: NSMenu {
         }
         addItem(.separator())
         add("Open History", "clock", #selector(historyChosen))
+        add("Open OpenWispr", "macwindow", #selector(appChosen))
     }
 
     required init(coder: NSCoder) { fatalError("not used") }
@@ -52,5 +53,6 @@ final class RecentDictationsMenu: NSMenu {
         if let dictation = item.representedObject as? Dictation { paste(dictation) }
     }
     @objc private func copyChosen() { copyLast() }
-    @objc private func historyChosen() { openHistory() }
+    @objc private func historyChosen() { open(.history) }
+    @objc private func appChosen() { open(.meetings) }
 }
