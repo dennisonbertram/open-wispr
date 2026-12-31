@@ -103,6 +103,8 @@ public enum MeetingCandidateResolver {
         "org.telegram.desktop": .telegram,
         "com.tdesktop.Telegram": .telegram
     ]
+    /// What "Ignore" on a call in the browser stands for, so that the browser's Meet calls are still found.
+    static let messengerApps: [MeetingPlatform: String] = [.whatsApp: "net.whatsapp.WhatsApp", .telegram: "ru.keepcoder.Telegram"]
     public static let neverMeetingBundleIDs: Set<String> = [
         "com.spotify.client",
         "com.apple.Music",
@@ -259,9 +261,6 @@ public enum MeetingCandidateResolver {
         if !slackMatches.isEmpty {
             return makeCandidate(platform: .slackHuddle, root: slackRootBundleID, matches: slackMatches, defaultTitle: "Slack Huddle")
         }
-        if let app = personalMatches.first?.1, let platform = personalApps[app] {
-            return makeCandidate(platform: platform, root: app, matches: personalMatches.filter { $0.1 == app }, defaultTitle: "\(platform.rawValue) Call")
-        }
         // Each browser is judged by its own tab: one showing Meet first, then one that could not be asked.
         let answers = browserMatches.map { (root: $0.1, tab: browserTabs[$0.1] ?? browserTab) }
         for answer in answers {
@@ -270,8 +269,13 @@ public enum MeetingCandidateResolver {
             let fallback = (tabTitle?.isEmpty == false ? tabTitle! : "Google Meet")
             return makeCandidate(platform: .googleMeet, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: fallback)
         }
+        if let app = personalMatches.first?.1, let platform = personalApps[app] {
+            return makeCandidate(platform: platform, root: app, matches: personalMatches.filter { $0.1 == app }, defaultTitle: "\(platform.rawValue) Call")
+        }
+        // ponytail: a browser does not say which tab plays. A voice message with music in another tab counts as a call.
         for answer in answers {
-            guard case let .messenger(platform) = answer.tab, isPlaying(answer.root) else { continue }
+            guard case let .messenger(platform) = answer.tab, isPlaying(answer.root),
+                  messengerApps[platform].map(ignoredBundleIDs.contains) != true else { continue }
             return makeCandidate(platform: platform, root: answer.root, matches: browserMatches.filter { $0.1 == answer.root }, defaultTitle: "\(platform.rawValue) Call")
         }
         if let answer = answers.first(where: { $0.tab == .unavailable }) {
@@ -371,6 +375,8 @@ public struct MeetingDetectionEngine: Sendable {
     public var autoStopDelayMs: Int64
     private var debouncer: MeetingDebouncer
     private var autoStopTracker: MeetingAutoStopTracker
+    /// WhatsApp and Telegram may let go of the microphone while muted, but they also play videos after a call.
+    private var mutedStopTracker = MeetingAutoStopTracker(stopDelayMs: 120_000)
     /// Neither listening nor playing: the app has left the call. One that still plays may only be muted.
     private var silentStopTracker = MeetingAutoStopTracker(stopDelayMs: 5000)
     public private(set) var bannerCandidate: MeetingCandidate?
@@ -455,6 +461,7 @@ public struct MeetingDetectionEngine: Sendable {
                     autoStartedCandidate = candidate
                     autoStopTracker.reset(inputActive: true)
                     silentStopTracker.reset(inputActive: true)
+                    mutedStopTracker.reset(inputActive: true)
                     decisions.append(.autoStart(candidate))
                 } else {
                     bannerCandidate = candidate
@@ -477,8 +484,10 @@ public struct MeetingDetectionEngine: Sendable {
             }
             let released = autoStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
             let silent = silentStopTracker.update(inputActive: !ofCall.isEmpty, atMs: atMs)
-            // These apps may let go of the microphone while the person is muted. As long as they play, the call goes on.
-            let isMuted = MeetingCandidateResolver.personalApps[active.bundleID] != nil && !silent
+            let mutedTooLong = mutedStopTracker.update(inputActive: ofCall.contains(where: \.isRunningInput), atMs: atMs)
+            // The service behind FaceTime only plays calls, so its sound means that the call goes on.
+            let isMuted = active.bundleID == MeetingCandidateResolver.faceTimeRootBundleID
+                || MeetingCandidateResolver.personalApps[active.bundleID] != nil && !mutedTooLong
             if released && !isMuted || silent {
                 autoStartedCandidate = nil
                 // Not the user's choice: if the call goes on, it is offered again.
@@ -501,6 +510,7 @@ public struct MeetingDetectionEngine: Sendable {
             autoStartedCandidate = candidate
             autoStopTracker.reset(inputActive: true)
             silentStopTracker.reset(inputActive: true)
+            mutedStopTracker.reset(inputActive: true)
         } else {
             autoStartedCandidate = nil
         }

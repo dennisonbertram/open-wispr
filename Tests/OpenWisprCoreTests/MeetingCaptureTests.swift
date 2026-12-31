@@ -848,6 +848,35 @@ final class MeetingCaptureTests: XCTestCase {
         let call = MeetingCandidateResolver.resolve(processes: [calling], browserTab: .messenger(.whatsApp))
         XCTAssertEqual(call?.platform, .whatsApp)
         XCTAssertEqual(call?.bundleID, "com.google.Chrome")
+        let meetAndTelegram = [Self.chromeOnMic, Self.app("ru.keepcoder.Telegram", mic: true, sound: true)]
+        XCTAssertEqual(MeetingCandidateResolver.resolve(processes: meetAndTelegram, browserTab: Self.meetTab)?.platform, .googleMeet)
+    }
+
+    @MainActor
+    func testIgnoringWhatsAppInTheBrowserKeepsMeet() {
+        var tab = BrowserTabCheckResult.messenger(.whatsApp)
+        let detector = MeetingDetector(database: nil, scanner: { [Self.app("com.google.Chrome", mic: true, sound: true)] }, browserTabProvider: { _ in tab })
+        detector.pollTick(atMs: 0)
+        detector.pollTick(atMs: 2000)
+        XCTAssertEqual(detector.pendingCandidate?.platform, .whatsApp)
+        detector.ignorePendingApp()
+        XCTAssertNil(MeetingCandidateResolver.resolve(
+            processes: [Self.app("com.google.Chrome", mic: true, sound: true)], ignoredBundleIDs: ["net.whatsapp.WhatsApp"], browserTab: tab
+        ))
+        tab = Self.meetTab
+        XCTAssertEqual(MeetingCandidateResolver.resolve(
+            processes: [Self.app("com.google.Chrome", mic: true, sound: true)], ignoredBundleIDs: ["net.whatsapp.WhatsApp"], browserTab: tab
+        )?.platform, .googleMeet)
+    }
+
+    func testAVideoAfterATelegramCallDoesNotRecordForever() {
+        var engine = MeetingDetectionEngine()
+        let call = [Self.app("ru.keepcoder.Telegram", mic: true, sound: true)], video = [Self.app("ru.keepcoder.Telegram", sound: true)]
+        _ = engine.ingest(processes: call, atMs: 0, instantAutoStart: true)
+        XCTAssertEqual(engine.ingest(processes: call, atMs: 2000, instantAutoStart: true).count, 1)
+        XCTAssertEqual(engine.ingest(processes: video, atMs: 3000, instantAutoStart: true, recordingActive: true), [])
+        XCTAssertEqual(engine.ingest(processes: video, atMs: 100_000, instantAutoStart: true, recordingActive: true), [], "Only muted")
+        XCTAssertEqual(engine.ingest(processes: video, atMs: 123_000, instantAutoStart: true, recordingActive: true), [.autoStop])
     }
 
     @MainActor
