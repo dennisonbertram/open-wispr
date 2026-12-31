@@ -19,6 +19,10 @@ final class PanelModel {
     private typealias Place = (document: UUID, before: String)
     /// Where a space that came with a chosen word stands. Punctuation takes its place.
     @ObservationIgnored private var ownSpace: Place?
+    /// Where the finger was for the last letters of the word being typed.
+    @ObservationIgnored private var taps: [(letter: String, tap: Predictor.Tap?)] = []
+    /// The last finished word and its taps. The keyboard learns from them once the person goes on typing.
+    @ObservationIgnored private var finished: (word: String, taps: [Predictor.Tap?])?
     /// The last automatic correction, so that Delete can bring back what was typed.
     @ObservationIgnored private var corrected: (from: String, to: String, place: Place)?
 
@@ -201,11 +205,11 @@ final class PanelModel {
 
     func suggest() {
         guard live.isEmpty else { return }
-        let new = proxy.map { engine.items(before: $0.documentContextBeforeInput ?? "", corrects: corrects) } ?? []
+        let new = proxy.map { engine.items(before: $0.documentContextBeforeInput ?? "", taps: taps, corrects: corrects) } ?? []
         if new != suggestions { suggestions = new }
     }
 
-    func type(_ text: String) {
+    func type(_ text: String, _ tap: Predictor.Tap? = nil) {
         if text == "\n" {
             if returning != nil { return }
             if isStarting { cancel() }
@@ -216,14 +220,24 @@ final class PanelModel {
         stopReturn()
         note = nil
         hideLive()
+        if text == ". " { proxy?.deleteBackward() } // The first of two spaces.
+        let word = Predictor.partial(proxy?.documentContextBeforeInput ?? "")
+        // After the cursor has moved, nothing is known about the letters before it.
+        if Suggestions.plain(word) != taps.map(\.letter).joined() { taps = word.count < 25 ? Suggestions.plain(word).map { (String($0), nil) } : [] }
         var replaced: (from: String, to: String)?
         let ends = text == " " || text == "\n" || text == ". " || (text.count == 1 && ".,?!;:".contains(text))
-        if ends, let better = suggestions.first(where: \.isCorrection), let before = proxy?.documentContextBeforeInput {
-            let word = Predictor.partial(before)
-            if !word.isEmpty {
-                replace(word, with: better.text)
-                replaced = (word, better.text + text)
-            }
+        let better = ends && !word.isEmpty ? suggestions.first(where: \.isCorrection) : nil
+        if let better {
+            replace(word, with: better.text)
+            replaced = (word, better.text + text)
+        }
+        if ends || Predictor.partial(text).isEmpty {
+            if ends, !word.isEmpty { finished = (better?.text ?? word, taps.map(\.tap)) }
+            taps = []
+        } else {
+            if let finished { engine.learnDrift(finished.word, finished.taps) }
+            finished = nil
+            taps.append((Suggestions.plain(text), tap))
         }
         if text.count == 1, ".,?!;:".contains(text), proxy?.documentContextBeforeInput?.hasSuffix(" ") == true, isAt(ownSpace) { proxy?.deleteBackward() }
         ownSpace = nil
@@ -238,9 +252,12 @@ final class PanelModel {
         ownSpace = nil
         if let corrected, proxy?.documentContextBeforeInput?.hasSuffix(corrected.to) == true, isAt(corrected.place) {
             replace(corrected.to, with: corrected.from)
-            engine.keep(corrected.from)
+            engine.keep(corrected.from, isChosen: false)
+            finished = nil
+            taps = []
         } else {
             proxy?.deleteBackward()
+            _ = taps.popLast()
         }
         corrected = nil
         suggest()
@@ -249,7 +266,8 @@ final class PanelModel {
     func choose(_ item: Suggestions.Item) {
         UIDevice.current.playInputClick()
         let word = Predictor.partial(proxy?.documentContextBeforeInput ?? "")
-        if item.isTyped { engine.keep(word) } else { replace(word, with: item.text) }
+        if item.isTyped { engine.keep(word, isChosen: true) } else { replace(word, with: item.text) }
+        taps = []
         proxy?.insertText(" ")
         ownSpace = place
         corrected = nil

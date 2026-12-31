@@ -8,7 +8,8 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
     enum Page { case letters, numbers, symbols }
     enum Shift { case off, on, locked }
 
-    var insert: (String) -> Void = { _ in }
+    /// The text of a key, and for a letter where the finger was.
+    var insert: (String, Predictor.Tap?) -> Void = { _, _ in }
     var deleteBack: () -> Void = {}
     var nextKeyboard: () -> Void = {}
     var talk: () -> Void = {}
@@ -22,7 +23,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
     private(set) var page = Page.letters
     private var shift = Shift.off
     private var caps: [(key: Key, view: UILabel)] = []
-    private var active: (touch: UITouch, index: Int)?
+    private var active: (touch: UITouch, index: Int, point: CGPoint)?
     private var repeating: Timer?
     private var lastShiftTap = Date.distantPast
 
@@ -165,7 +166,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
             UIDevice.current.playInputClick()
             // Recording starts and ends as the finger goes down.
             if caps[index].key == .microphone { talk(); continue }
-            active = (touch, index)
+            active = (touch, index, touch.location(in: self))
             restyle()
             if caps[index].key == .delete {
                 deleteBack()
@@ -188,7 +189,7 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let current = active, touches.contains(current.touch), caps[current.index].key != .delete,
               let index = key(at: current.touch.location(in: self)), index != current.index, ![.delete, .microphone].contains(caps[index].key) else { return }
-        active = (current.touch, index)
+        active = (current.touch, index, current.touch.location(in: self))
         restyle()
     }
 
@@ -208,32 +209,39 @@ final class KeysView: UIView, UIInputViewAudioFeedback {
     }
 
     private func finish() {
-        guard let index = active?.index else { return }
-        let key = caps[index].key
+        guard let active else { return }
+        let key = caps[active.index].key, tap = tap(at: active.point)
         stop()
-        press(key)
+        press(key, tap)
         restyle()
     }
 
-    func press(_ key: Key) {
+    /// A place on the letter keys, counted in keys from the middle of Q.
+    private func tap(at point: CGPoint) -> Predictor.Tap? {
+        guard page == .letters, caps.count > 10 else { return nil }
+        let q = caps[0].view.frame, w = caps[1].view.frame, a = caps[10].view.frame
+        guard w.minX > q.minX, a.minY > q.minY else { return nil }
+        return .init(x: Float((point.x - q.midX) / (w.minX - q.minX)), y: Float((point.y - q.midY) / (a.minY - q.minY)))
+    }
+
+    func press(_ key: Key, _ tap: Predictor.Tap? = nil) {
         switch key {
         case let .text(text):
-            insert(page == .letters && shift != .off ? text.uppercased() : text)
+            insert(page == .letters && shift != .off ? text.uppercased() : text, tap)
             if shift == .on { shift = .off }
             // An apostrophe belongs to a word, so the letters come back.
             if text == "'" { show(.letters) }
         case .space:
             let text = before() ?? ""
             if text.hasSuffix(" "), let last = text.dropLast().last, last.isLetter || last.isNumber {
-                deleteBack()
-                insert(". ")
+                insert(". ", nil) // Takes the place of the space.
             } else {
-                insert(" ")
+                insert(" ", nil)
             }
             show(.letters)
             refreshShift()
         case .newLine:
-            insert("\n")
+            insert("\n", nil)
             refreshShift()
         case .shift:
             let doubleTap = Date().timeIntervalSince(lastShiftTap) < 0.35

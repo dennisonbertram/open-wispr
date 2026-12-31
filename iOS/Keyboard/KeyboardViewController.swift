@@ -17,7 +17,7 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(host.view)
         keys.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keys)
-        keys.insert = { [weak self] in self?.model.type($0) }
+        keys.insert = { [weak self] in self?.model.type($0, $1) }
         keys.talk = { [weak self] in self?.model.pressMicrophone() }
         model.stateChanged = { [weak self] in self?.keys.microphone = $0 }
         model.typed = { [weak self] in self?.keys.refreshShift() }
