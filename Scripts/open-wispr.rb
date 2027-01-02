@@ -2,8 +2,8 @@
 # `zap` mirrors the in-app Uninstall / Wipe All Data (REQ-016 / TEST-015):
 # models + audio + SQLite database, preferences, caches, saved state, and BYO keys.
 cask "open-wispr" do
-  version "1.0.0"
-  sha256 "9ef8efcf3e0c24d43069ab909ebf94614b95148075cd79f7b23632677a7b9e70"
+  version "1.1.0"
+  sha256 "c0839ce6c6d308a3d9b2c8716bba7b49c8cd62cf7dfe0ab1bb366073413179a2"
 
   url "https://github.com/dennisonbertram/open-wispr/releases/download/v#{version}/OpenWispr-#{version}.dmg"
   name "OpenWispr"
