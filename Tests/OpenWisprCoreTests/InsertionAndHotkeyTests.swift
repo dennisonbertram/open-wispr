@@ -104,6 +104,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         probe: MockFocusProbe = MockFocusProbe(),
         bundleID: String? = "com.tinyspeck.slackmacgap",
         secureInput: Bool = false,
+        canPostEvents: Bool = true,
         pasteSucceeds: Bool = true,
         log: EventLog,
         onWait: (@MainActor @Sendable () async -> Void)? = nil,
@@ -115,6 +116,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
             focusedFieldProbe: probe,
             bundleIDProvider: { bundleID },
             isSecureInputEnabled: { secureInput },
+            canPostEvents: { _ in canPostEvents },
             waitForModifierRelease: {
                 log.append("wait")
                 if let onWait { await onWait() }
@@ -323,6 +325,52 @@ final class InsertionAndHotkeyTests: XCTestCase {
     }
 
     @MainActor
+    func testPermissionBlockedFallsBackWithoutTouchingClipboard() async {
+        let mock = MockPasteboard()
+        mock.setString("PROD_KEY_9921")
+        let log = EventLog()
+        let service = makeService(pasteboard: mock, canPostEvents: false, log: log)
+
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
+
+        XCTAssertEqual(outcome, .unfocusedFallback)
+        XCTAssertEqual(service.lastFallbackReason, .permissionBlocked)
+        XCTAssertEqual(mock.clearCalls, 0)
+        XCTAssertEqual(mock.writeCalls, 0)
+        XCTAssertTrue(log.events.isEmpty)
+        XCTAssertEqual(mock.stringValue, "PROD_KEY_9921")
+    }
+
+    @MainActor
+    func testPermissionBlockedAfterModifierWaitFallsBackWithoutTouchingClipboard() async {
+        let mock = MockPasteboard()
+        mock.setString("PROD_KEY_9921")
+        let log = EventLog()
+        var allowed = true
+        let service = CursorInsertionService(
+            pasteboard: mock,
+            axInserter: MockAXInserter(),
+            focusedFieldProbe: MockFocusProbe(),
+            bundleIDProvider: { "com.mitchellh.ghostty" },
+            isSecureInputEnabled: { false },
+            canPostEvents: { _ in allowed },
+            waitForModifierRelease: {
+                log.append("wait")
+                allowed = false
+            },
+            postPasteKeystroke: { log.append("paste"); return true },
+            sleep: { _ in log.append("sleep") }
+        )
+
+        let outcome = await service.insertAtCursor(text: "Test insertion", restoreDelayMs: 400)
+
+        XCTAssertEqual(outcome, .unfocusedFallback)
+        XCTAssertEqual(service.lastFallbackReason, .permissionBlocked)
+        XCTAssertEqual(log.events, ["wait"])
+        XCTAssertEqual(mock.stringValue, "PROD_KEY_9921")
+    }
+
+    @MainActor
     func testAXAllowlistDirectInsertBypassesClipboard() async {
         XCTAssertEqual(
             AXDirectInserter.allowlist,
@@ -516,7 +564,8 @@ final class InsertionAndHotkeyTests: XCTestCase {
             let log = EventLog()
             let service = CursorInsertionService(
                 pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
-                bundleIDProvider: { app }, isSecureInputEnabled: { secure }, waitForModifierRelease: { log.append("wait") },
+                bundleIDProvider: { app }, isSecureInputEnabled: { secure }, canPostEvents: { _ in true },
+                waitForModifierRelease: { log.append("wait") },
                 postUndoKeystroke: { log.append("undo"); return true }, postBackspace: { log.append("back"); return true }
             )
             let deleted = await service.deleteInserted(text) { true }
@@ -532,7 +581,8 @@ final class InsertionAndHotkeyTests: XCTestCase {
         let log = EventLog()
         let service = CursorInsertionService(
             pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
-            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, waitForModifierRelease: {},
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, canPostEvents: { _ in true },
+            waitForModifierRelease: {},
             postPasteKeystroke: { true }, postUndoKeystroke: { log.append("undo"); return true }, sleep: { _ in }
         )
         let coordinator = HotkeyCoordinator(model: model, insertionService: service)
@@ -778,6 +828,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
             focusedFieldProbe: MockFocusProbe(),
             bundleIDProvider: { "com.tinyspeck.slackmacgap" },
             isSecureInputEnabled: { false },
+            canPostEvents: { _ in true },
             waitForModifierRelease: {},
             postPasteKeystroke: { true },
             sleep: { ms in await CursorInsertionDefaults.sleep(milliseconds: ms) }
@@ -869,7 +920,8 @@ final class InsertionAndHotkeyTests: XCTestCase {
     private func pressWhileWriting(model: AppModel, tapMs: Int64 = 5000) async throws -> HotkeyCoordinator {
         let service = CursorInsertionService(
             pasteboard: MockPasteboard(), axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
-            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, waitForModifierRelease: {},
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, canPostEvents: { _ in true },
+            waitForModifierRelease: {},
             postPasteKeystroke: { true }, sleep: { _ in }
         )
         // A long limit for a tap, so that a slow test machine doesn't turn one into a real press.
@@ -930,7 +982,7 @@ final class InsertionAndHotkeyTests: XCTestCase {
         var pastes = 0
         let service = CursorInsertionService(
             pasteboard: pasteboard, axInserter: MockAXInserter(), focusedFieldProbe: MockFocusProbe(),
-            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false },
+            bundleIDProvider: { "com.tinyspeck.slackmacgap" }, isSecureInputEnabled: { false }, canPostEvents: { _ in true },
             waitForModifierRelease: { withUnsafeCurrentTask { $0?.cancel() } }, // A newer dictation cancels it here.
             postPasteKeystroke: { pastes += 1; return true }, sleep: { _ in }
         )

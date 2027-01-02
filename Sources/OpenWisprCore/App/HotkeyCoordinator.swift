@@ -142,9 +142,12 @@ public final class HotkeyCoordinator {
         case .directAX, .transientPaste:
             if !saved { model.flowBarState = .error("Couldn’t save this dictation to History") }
         case .unfocusedFallback:
-            if insertionService.lastFallbackReason == .secureInput {
+            switch insertionService.lastFallbackReason {
+            case .secureInput:
                 model.flowBarState = .toast("Pasting is blocked here. \(remedy)")
-            } else {
+            case .permissionBlocked:
+                model.flowBarState = .toast("Allow OpenWispr in \(ControlPermission.settingsName) to paste here. \(remedy)")
+            case .noFocusedField, nil:
                 model.flowBarState = .toast("No text field focused. Click into one, then click here to paste.")
             }
         case .largeClipboardFallback:
