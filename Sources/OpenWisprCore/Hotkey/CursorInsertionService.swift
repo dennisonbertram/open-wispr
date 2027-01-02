@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon
 import CoreGraphics
 import Foundation
@@ -15,6 +16,7 @@ public enum InsertionOutcome: Equatable, Sendable {
 public enum InsertionFallbackReason: String, Equatable, Sendable {
     case noFocusedField
     case secureInput
+    case permissionBlocked
 }
 
 /// Default real-world helpers for modifier-release waiting, Cmd+V posting, and delay.
@@ -46,6 +48,27 @@ public enum CursorInsertionDefaults {
     @MainActor
     public static func postBackspace() -> Bool { post(key: 51, flags: [], ownAction: "deleteBackward:") }
 
+    /// Returns `false` when macOS will silently drop synthetic key events for the
+    /// frontmost app (Accessibility / System & App Protection Override not granted,
+    /// or macOS 27.3+ Choose Apps excluding this target bundle).
+    @MainActor
+    public static func canPostEvents(to bundleID: String?) -> Bool {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            return true
+        }
+        switch ControlPermission.status {
+        case .granted:
+            return true
+        case .notGranted:
+            return CGPreflightPostEventAccess()
+        case .chosenAppsOnly:
+            guard let bundleID else { return true }
+            return AXIsProcessTrustedWithOptions(
+                ["AXTrustedCheckOptionTargetBundleIdentifier": bundleID] as CFDictionary
+            )
+        }
+    }
+
     @MainActor
     private static func post(key: CGKeyCode, flags: CGEventFlags, ownAction: String) -> Bool {
         // Dictating into OpenWispr itself (e.g. onboarding practice field or
@@ -54,7 +77,7 @@ public enum CursorInsertionDefaults {
         if NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
             return NSApp.sendAction(Selector((ownAction)), to: nil, from: nil)
         }
-        let source = CGEventSource(stateID: .combinedSessionState)
+        let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else {
             return false
@@ -69,12 +92,12 @@ public enum CursorInsertionDefaults {
            let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
            targetPID != ProcessInfo.processInfo.processIdentifier {
             down.postToPid(targetPID)
-            usleep(2_000)
+            usleep(8_000)
             up.postToPid(targetPID)
             return true
         }
         down.post(tap: .cghidEventTap)
-        usleep(2_000)
+        usleep(8_000)
         up.post(tap: .cghidEventTap)
         return true
     }
@@ -103,6 +126,7 @@ public final class CursorInsertionService {
 
     private let bundleIDProvider: @MainActor @Sendable () -> String?
     private let isSecureInputEnabled: @MainActor @Sendable () -> Bool
+    private let canPostEvents: @MainActor @Sendable (String?) -> Bool
     private let waitForModifierRelease: @MainActor @Sendable () async -> Void
     private let postPasteKeystroke: @MainActor @Sendable () -> Bool
     private let postUndoKeystroke: @MainActor @Sendable () -> Bool
@@ -130,6 +154,7 @@ public final class CursorInsertionService {
         focusedFieldProbe: (any FocusedFieldProbing)? = nil,
         bundleIDProvider: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
         isSecureInputEnabled: @escaping @MainActor @Sendable () -> Bool = { IsSecureEventInputEnabled() },
+        canPostEvents: @escaping @MainActor @Sendable (String?) -> Bool = { CursorInsertionDefaults.canPostEvents(to: $0) },
         waitForModifierRelease: @escaping @MainActor @Sendable () async -> Void = {
             await CursorInsertionDefaults.waitForModifierRelease()
         },
@@ -148,6 +173,7 @@ public final class CursorInsertionService {
         self.focusedFieldProbe = focusedFieldProbe ?? defaultAX
         self.bundleIDProvider = bundleIDProvider
         self.isSecureInputEnabled = isSecureInputEnabled
+        self.canPostEvents = canPostEvents
         self.waitForModifierRelease = waitForModifierRelease
         self.postPasteKeystroke = postPasteKeystroke
         self.postUndoKeystroke = postUndoKeystroke
@@ -180,6 +206,12 @@ public final class CursorInsertionService {
             return .directAX
         }
 
+        // 2b. Verify macOS allows posting synthetic Cmd+V to the frontmost app.
+        guard canPostEvents(frontmostBundle) else {
+            lastFallbackReason = .permissionBlocked
+            return .unfocusedFallback
+        }
+
         // 3. No editable focused field: keep text in memory for ⌃⌘C.
         guard focusedFieldProbe.hasEditableFocusedElement() else {
             lastFallbackReason = .noFocusedField
@@ -202,6 +234,10 @@ public final class CursorInsertionService {
         // The cursor may have moved to another app or a password field meanwhile.
         if isSecureInputEnabled() {
             lastFallbackReason = .secureInput
+            return .unfocusedFallback
+        }
+        guard canPostEvents(bundleIDProvider()) else {
+            lastFallbackReason = .permissionBlocked
             return .unfocusedFallback
         }
         guard focusedFieldProbe.hasEditableFocusedElement() else {
@@ -247,7 +283,7 @@ public final class CursorInsertionService {
         guard !Task.isCancelled, !isSecureInputEnabled(), isUntouched() else { return false }
         // Here the text before the cursor can be compared, so nothing is undone blindly.
         if AXDirectInserter.isAllowlisted(bundleID: app) { return axInserter.tryDelete(text: text) }
-        guard focusedFieldProbe.hasEditableFocusedElement() else { return false }
+        guard canPostEvents(app), focusedFieldProbe.hasEditableFocusedElement() else { return false }
         guard let app, Self.terminals.contains(app) else { return postUndoKeystroke() }
         guard text.count <= Self.terminalDeleteLimit, !text.contains(where: \.isNewline) else { return false }
         for _ in text { guard isUntouched(), postBackspace() else { return false } }

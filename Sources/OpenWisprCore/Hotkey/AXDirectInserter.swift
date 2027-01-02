@@ -132,26 +132,12 @@ public final class AXDirectInserter: AXInserting, FocusedFieldProbing {
     }
 
     public func hasEditableFocusedElement() -> Bool {
-        guard let element = focusedElement() else { return false }
-
-        var roleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
-           let role = roleRef as? String {
-            let editableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
-            if editableRoles.contains(role) { return true }
-        }
-
-        var settable: DarwinBoolean = false
-        if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
-           settable.boolValue {
-            return true
-        }
-
-        var editableRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, "AXEditable" as CFString, &editableRef) == .success,
-           let editable = editableRef as? Bool, editable {
-            return true
-        }
-        return false
+        // Many real-world text inputs (Chromium/Electron apps with lazy AX trees,
+        // web contenteditable / canvas editors, GPU terminals like Ghostty/Kitty/
+        // Alacritty/WezTerm, Zed, JetBrains, etc.) do not expose standard AppKit
+        // AX roles or AXEditable. Optimistically allow transient Cmd+V whenever
+        // a frontmost application exists; Secure Input, permission, and
+        // large-clipboard guards still protect sensitive fields and clipboards.
+        NSWorkspace.shared.frontmostApplication != nil
     }
 }
